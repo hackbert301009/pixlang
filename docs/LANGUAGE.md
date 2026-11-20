@@ -473,13 +473,43 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 
 ## 11. Linter
 
-Rules PX001-PX013 plus the linker's LNK codes (see `pixlang/linter/engine.py`
-for the list). Highlights: blocks and included files are analysed; PX001
-accepts `LOAD_GLOB`/`INCLUDE`/`USE` starts; PX005 is order-aware and knows
-variables from `pixlang.toml`; PX008 flags `REPEAT 0` as a warning; PX012
-warns when a bare word silently becomes a string but resembles a defined
-variable; PX013 warns when a `SET` value is a bare image property or command
-name; a crashing rule is reported as PX000 instead of being hidden.
+| Rule | Severity | Checks |
+|------|----------|--------|
+| PX000 | warning | a rule crashed (reported instead of hidden) |
+| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE` or `INCLUDE` |
+| PX002 | warning | no `SAVE` / `SAVE_EACH` |
+| PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
+| PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
+| PX005 | error | a variable is used before anything defines it (see below) |
+| PX006 | info | the same command twice in a row |
+| PX007 | warning | `RESIZE` after a filtering step |
+| PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
+| PX009 | info | empty pipeline |
+| PX010 | warning | `THRESHOLD` before `GRAYSCALE` |
+| PX011 | error | unknown command |
+| PX012 | warning | a bare word becomes a string but looks like a defined variable |
+| PX013 | warning | a `SET` value is a bare image property or command name |
+| PX014 | warning | the same `MEASURE` name twice in one block |
+| PX015 | warning | a `CHECK` that cannot depend on the part |
+| PX016 | warning | a "nothing found" result (`-1`) is used without the test that says whether it is real |
+
+The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
+details of each rule). Blocks and included files are analysed.
+
+PX005 is order-aware: a variable is defined from the `SET`, `FOR`, `MEASURE`
+or command that defines it onwards, and knows the variables of `pixlang.toml`.
+Commands declare the variables they write (`CALIPER` writes `cal_n`,
+`STATS img` writes `img_mean`, ...), so `$cal_n` is fine after `CALIPER` and an
+error before it. The same declarations feed the editor's autocomplete.
+
+PX016 covers two ways of reading a missing value as a real one. `CALIPER` with
+`min_edges 0` no longer stops when there is no edge and reports `cal_dist -1`,
+which passes `ASSERT $cal_dist < 6.1`; the rule asks for a read of `$cal_n`
+after the call. `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
+`$tpl_cy` are `-1` and `$tpl_score` is whatever scored best when nothing was
+found, so using any of them needs a read of `$tpl_found` after the call. A
+later call of the same command ends the range that is searched.
+
 `pixlang run` and `pixlang batch` apply the PX011 and linker error checks
 before executing (after loading plugins); `--no-preflight` skips them.
 `pixlang lint` and `pixlang validate` accept `--var key=value` (repeatable, as

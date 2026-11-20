@@ -25,6 +25,8 @@ Built-in rules:
   PX014  WARNING — the same MEASURE name twice in one block
   PX015  WARNING — CHECK condition has no variable or image value, so it
                    gives the same result on every run
+  PX016  WARNING — a result that reads -1 when nothing was found is used
+                   without testing the variable that says whether it was
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, WITH) and INCLUDEd files are
@@ -43,6 +45,7 @@ from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
     BareIdent,
+    Binary,
     BufStmt,
     Call,
     CheckStmt,
@@ -52,10 +55,12 @@ from pixlang.parser.ast_nodes import (
     ImportStmt,
     IncludeStmt,
     Index,
+    Literal,
     MeasureStmt,
     Pipeline,
     RepeatBlock,
     SetVar,
+    Unary,
     UseStmt,
     VarRef,
     expr_source,
@@ -681,4 +686,109 @@ def rule_px015_constant_check(ctx, flat, registry):
                 f"CHECK {stmt.cond_text} has no variable or image value in it, so it gives "
                 "the same result on every run. Compare a measured value, or use "
                 "IF ... VERDICT FAIL \"reason\" ... ENDIF to reject on purpose.", stmt))
+    return diags
+
+
+@dataclass(frozen=True)
+class MissingValueGuard:
+    """How to tell whether a command's results are real.
+
+    ``variable`` is what a pipeline has to test. With a ``parameter``, only a
+    call that passes it the literal 0 needs the guard (the parameter is the
+    switch that turns "nothing found" from an error into a -1 result). Without
+    one, the command never raises, so the guard is needed as soon as one of its
+    other results is used.
+    """
+    variable: str
+    parameter: Optional[str] = None
+
+
+MISSING_VALUE_GUARDS = {
+    "CALIPER": MissingValueGuard("cal_n", parameter="min_edges"),
+    "FIND_TEMPLATE": MissingValueGuard("tpl_found"),
+}
+
+
+def _constant_number(arg: Any) -> Optional[float]:
+    """The value of a literal number, numeric string or arithmetic on those; else ``None``."""
+    if isinstance(arg, Literal):
+        arg = arg.value
+    if isinstance(arg, str):
+        try:
+            return float(arg)
+        except ValueError:
+            return None
+    if isinstance(arg, (int, float)) and not isinstance(arg, bool):
+        return arg
+    if isinstance(arg, Unary) and arg.op == "-":
+        inner = _constant_number(arg.operand)
+        return None if inner is None else -inner
+    if isinstance(arg, Binary) and arg.op in ("+", "-", "*"):
+        left, right = _constant_number(arg.left), _constant_number(arg.right)
+        if left is None or right is None:
+            return None
+        return {"+": left + right, "-": left - right, "*": left * right}[arg.op]
+    return None
+
+
+def _variables_read(stmts: Iterable[Any]) -> Set[str]:
+    names: Set[str] = set()
+    for stmt in stmts:
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if isinstance(node, VarRef):
+                    names.add(node.var_name)
+                elif isinstance(node, BareIdent):
+                    names.add(node.name)
+    return names
+
+
+def _opts_out_of_errors(info, cmd: Command, guard: MissingValueGuard) -> bool:
+    index = [name for name, _, _ in info.params].index(guard.parameter)
+    return index < len(cmd.args) and _constant_number(cmd.args[index]) == 0
+
+
+@_rule
+def rule_px016_unguarded_missing_value(ctx, flat, registry):
+    """PX016 — -1 results used without testing whether anything was found."""
+    if registry is None:
+        return []
+    diags: List[Diagnostic] = []
+
+    def scan(stmts: List[Any], elsewhere: Set[str]) -> None:
+        ordered = list(walk_statements(stmts))
+        for i, stmt in enumerate(ordered):
+            guard = MISSING_VALUE_GUARDS.get(stmt.name) if isinstance(stmt, Command) else None
+            if guard is None or stmt.name not in registry:
+                continue
+            info = registry.get_info(stmt.name)
+            later = ordered[i + 1:]
+            until_next_call = next(
+                (j for j, s in enumerate(later) if isinstance(s, Command) and s.name == stmt.name),
+                len(later))
+            read = _variables_read(later[:until_next_call]) | elsewhere
+            if guard.variable in read:
+                continue
+            if guard.parameter:
+                if _opts_out_of_errors(info, stmt, guard):
+                    diags.append(_diag(
+                        "PX016", Severity.WARNING,
+                        f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
+                        f"found, but ${guard.variable} is never read afterwards. Missing "
+                        "positions are -1, which passes a test like `< 6.1`; test "
+                        f"${guard.variable} first.", stmt))
+                continue
+            unreliable = sorted((set(info.defines) - {guard.variable}) & read)
+            if unreliable:
+                names = ", ".join(f"${n}" for n in unreliable)
+                diags.append(_diag(
+                    "PX016", Severity.WARNING,
+                    f"{stmt.name} does not stop when nothing is found, so {names} can be -1 "
+                    f"or a poor score, but ${guard.variable} is never read afterwards. "
+                    f"Test ${guard.variable} before using them.", stmt))
+
+    func_reads = _variables_read(walk_statements([s for fn in ctx.funcs.values() for s in fn.body]))
+    scan(ctx.main_body, func_reads)
+    for fn in ctx.funcs.values():
+        scan(fn.body, set())
     return diags

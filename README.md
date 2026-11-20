@@ -334,6 +334,9 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX011 | ERROR | Unknown command name |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
+| PX014 | WARNING | Same `MEASURE` name twice in one block |
+| PX015 | WARNING | `CHECK` condition that cannot depend on the part |
+| PX016 | WARNING | `CALIPER` with `min_edges 0` or `FIND_TEMPLATE` results used without testing `cal_n` / `tpl_found` |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 
