@@ -20,7 +20,8 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 [Buffers, pointers and memory](#8-buffers-pointers-and-memory) ·
 [Builtin functions](#9-builtin-functions) · [Errors](#10-errors-and-diagnostics) ·
 [Linter](#11-linter) · [Configuration](#12-configuration-pixlangtoml) ·
-[Grammar](#13-grammar) · [Compatibility](#14-compatibility-with-v04)
+[Grammar](#13-grammar) · [Compatibility](#14-compatibility-with-v04) ·
+[Blob analysis](#15-blob-analysis) · [Metrology](#16-metrology)
 
 ---
 
@@ -576,3 +577,79 @@ image. Commands that move pixels (`RESIZE`, `CROP`, `ROTATE`, `ROTATE90`,
 is also 0 before any contour search. The `blobs` buffer is a snapshot and is
 not touched by later geometry changes: its coordinates belong to the image
 `BLOBS` saw.
+
+## 16. Metrology
+
+Commands in the `Metrology` category measure; none of them changes the
+image. Results land in variables (like `STATS`) and, for vectors, in typed
+buffers. Read results with a bare name (`ASSERT cal_dist_mm < 6.1`) or `$name`;
+the linter does not yet know which variables a command defines, so `$name`
+may be reported as PX005.
+
+### Conventions
+
+* **Pixel centres.** The pixel with index `i` is centred on coordinate `i`:
+  index 0 is 0.0, an edge between pixels 9 and 10 is at 9.5, a region
+  `x w` covers the centres `x .. x+w-1`, and the width of a blob is counted
+  to the pixel edges. This is the OpenCV drawing convention.
+* **Intensity** is on a 0-255 scale for every depth (uint16 and float images
+  are scaled, colour is converted to gray) so thresholds do not depend on depth.
+* **Angles** are in degrees, measured from the x axis towards the y axis
+  (clockwise on screen, y points down). `ROTATE` is counter-clockwise, so
+  `ROTATE $rect_angle expand` levels a part measured by `FIT_RECT`.
+* **Regions** must lie inside the image: a fixture that drifts out of frame is
+  an error, never silently clamped. Coordinates are relative to the current
+  image (inside `ROI` that is the cropped region).
+* **Missing results** are never `NaN`: positions are `-1` (real edge
+  positions are at least 0.5) and scores `0`. `CALIPER` raises when it finds
+  fewer than `min_edges` edges (default 1), so a lost part stops the run;
+  use `min_edges 0` to branch on `cal_n` instead, and then test `cal_n`
+  before comparing a position (`cal_dist < 6.1` is true for a missing `-1`).
+  `FIND_TEMPLATE` reports `tpl_found = 0`.
+* **Calibration.** `CALIBRATE` / `CALIBRATE_FROM` define `mm_per_px` and
+  `px_per_mm`. A command that measures a length (`CALIPER`) also writes a
+  `..._mm` variable while `mm_per_px` is defined; blob analysis writes
+  `<prefix>_area_mm2` in the same situation.
+
+| Command | Writes |
+|---------|--------|
+| `CALIBRATE <mm_per_px>` | `mm_per_px`, `px_per_mm` |
+| `CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm>` | same, from two points a known distance apart |
+| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1]` | `cal_n`, `cal_pos1`, `cal_pos2` (two strongest edges in scan order), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
+| `LINE_PROFILE <x1> <y1> <x2> <y2> [width=1]` | buffer `profile` (1 x N, read `profile[0, i]`), `profile_len`, `profile_min`, `profile_max`, `profile_mean` |
+| `FIT_RECT` | `rect_cx`, `rect_cy`, `rect_w` (>= `rect_h`), `rect_h`, `rect_angle` in (-90, 90] |
+| `FIT_CIRCLE` | `circle_cx`, `circle_cy`, `circle_r`, `circle_err` |
+| `FIND_TEMPLATE <path> [min_score=0.8] [search_x search_y search_w search_h]` | `tpl_found`, `tpl_score`, `tpl_x`, `tpl_y`, `tpl_cx`, `tpl_cy` |
+
+**CALIPER** averages the rectangle across the scan direction (`h`: left to
+right, `v`: top to bottom), smooths with a Gaussian of `sigma` pixels and
+takes the peaks of the gradient that reach `threshold` gray levels per pixel;
+each peak is refined to sub-pixel with a parabola. Polarity is along the scan
+direction: `dark_to_bright` is a rising intensity. The gradient peak of a
+step of height H is about 0.4 H / sigma, so lower the threshold when raising
+sigma. `cal_edges` is removed when no edge is found. On clean synthetic edges
+the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
+stays below 0.01 and 0.03 px.
+
+**FIT_RECT** and **FIT_CIRCLE** use the largest 8-connected blob of nonzero
+pixels (threshold first). `rect_angle` is the direction of the long side; for
+a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
+rotation that levels it. The circle radius is that of the pixel edge.
+
+**FIND_TEMPLATE** matches translation only, on gray, with normalised
+cross-correlation (brightness and contrast changes do not matter).
+`tpl_x`, `tpl_y` are the centre of the template's top-left pixel and
+`tpl_cx`, `tpl_cy` the centre of the template, all sub-pixel. They are
+floats; use `round()` where an integer is needed. Only the best match is
+reported.
+
+```
+CALIBRATE_FROM 20 40 120 40 5            # 100 px are 5 mm
+FIND_TEMPLATE "fixture.png" 0.85
+ASSERT tpl_found == 1 "fixture not found"
+SET top round(tpl_y) + 10                # no coordinate frame yet: offset by hand
+CALIPER (round($tpl_x) + 40) $top 200 60 h any 20 1.5 2
+ASSERT cal_dist_mm > 5.95 and cal_dist_mm < 6.05
+```
+
+A complete example is `examples/v05/measure_width.pxl`.
