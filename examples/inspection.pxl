@@ -1,0 +1,30 @@
+# Inspection verdict: measure, check, report.
+#
+# MEASURE records a named number (and sets $name), CHECK records pass or fail
+# and keeps going, so every problem is reported and the annotated image is
+# still saved. ASSERT stays for preconditions that make the rest pointless.
+#
+# Run:   pixlang run examples/inspection.pxl --report out/inspection.json
+# Exit:  0 PASS, 1 FAIL (part rejected), 2 ERROR (could not run)
+
+SET mm_per_px 0.05
+SET min_parts  1
+SET max_parts  500
+
+LOAD "examples/sample.jpg"
+ASSERT width > 0 "no image loaded"
+RESIZE 640 480
+
+MEASURE width_px width px
+MEASURE width_mm ($width_px * $mm_per_px) mm
+CHECK 30 <= $width_mm <= 34 "width $width_mm:.2f mm is out of tolerance"
+
+GRAYSCALE
+BLUR 5
+THRESHOLD_OTSU
+FIND_CONTOURS
+MEASURE parts contour_count
+CHECK $min_parts <= $parts <= $max_parts "found $parts parts"
+DRAW_BOUNDING_BOXES
+
+SAVE "examples/inspection_out.png"

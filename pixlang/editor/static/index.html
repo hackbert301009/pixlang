@@ -239,6 +239,7 @@
       <section class="bottom-panel" id="bottom-panel">
         <div class="tabs" role="tablist" aria-label="Bottom panel">
           <button class="tab" role="tab" id="tab-problems" data-bottom="problems" aria-selected="true" aria-controls="bp-problems">Problems <span class="badge" id="badge-problems">0</span></button>
+          <button class="tab" role="tab" id="tab-results" data-bottom="results" aria-selected="false" aria-controls="bp-results">Results <span class="badge verdict-badge" id="badge-results" hidden></span></button>
           <button class="tab" role="tab" id="tab-output" data-bottom="output" aria-selected="false" aria-controls="bp-output">Output</button>
           <button class="tab" role="tab" id="tab-timing" data-bottom="timing" aria-selected="false" aria-controls="bp-timing">Timing</button>
           <span class="tabs-spacer"></span>
@@ -247,6 +248,7 @@
         </div>
         <div class="bp-body">
           <div class="bp-view scroll" id="bp-problems" role="tabpanel" aria-labelledby="tab-problems"></div>
+          <div class="bp-view scroll" id="bp-results" role="tabpanel" aria-labelledby="tab-results" hidden></div>
           <div class="bp-view scroll" id="bp-output" role="tabpanel" aria-labelledby="tab-output" hidden><pre class="output" id="output-pre"></pre></div>
           <div class="bp-view scroll" id="bp-timing" role="tabpanel" aria-labelledby="tab-timing" hidden></div>
         </div>

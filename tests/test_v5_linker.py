@@ -493,6 +493,6 @@ class TestLinkCLI:
     def test_run_reports_syntax_error_with_caret(self, tmp_path):
         main = write(tmp_path, "m.pxl", "BLUR 3\nEND\n")
         r = self.cli("run", str(main))
-        assert r.returncode == 1
+        assert r.returncode == 2
         err = r.stdout + r.stderr
         assert "END without REPEAT" in err and "^" in err

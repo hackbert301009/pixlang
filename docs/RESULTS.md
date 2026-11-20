@@ -1,0 +1,186 @@
+# Results, checks and verdicts
+
+An inspection pipeline answers two questions: what did we measure, and is the
+part good. `MEASURE` records a named number, `CHECK` records a pass or a fail,
+and the run ends with one verdict. Nothing stops at the first problem, so a
+rejected part still gets its annotated image and every failure is reported.
+
+```
+LOAD_GLOB "parts/*.png"
+...
+MEASURE width_mm ($px * $mm_per_px) mm
+CHECK 14.75 <= $width_mm <= 15.25 "width $width_mm:.3f out of tolerance"
+CHECK contour_count == 7 "expected 7 parts, found $n"
+SAVE_EACH "out/{stem}.png"
+```
+
+```
+$ pixlang run inspection.pxl
+  width_mm  16.02 mm
+  ✗  14.75 <= $width_mm <= 15.25 — width 16.020 out of tolerance  [14.75, 16.02, 15.25]
+  ✓  contour_count == 7
+  Verdict: FAIL
+```
+
+## Statements
+
+| Statement | Effect |
+|-----------|--------|
+| `MEASURE name <expr> [unit]` | records `{name, value, unit}` and sets `$name` (like `SET`) |
+| `CHECK <condition> ["message"]` | records pass or fail; the run continues |
+| `VERDICT` | marks the end of the checks; does nothing |
+| `VERDICT FAIL "reason"` | records a failed check from logic, for example inside an `IF` |
+| `ASSERT <condition> ["message"]` | a precondition: a failure stops the run and counts as FAIL |
+
+**MEASURE.** The value is a bare expression or one in parentheses, as after
+`SET`. The optional unit is a bare word (`mm`) or a string (`"%"`). The value
+must be a single number, bool or string; a buffer is an error (read one element
+first: `$buf[0]`). Bare words in the value name image properties, as in
+`ASSERT`: `MEASURE parts contour_count`. Measuring the same name again, in a
+loop or from a `FUNC` called twice, records another entry; reports keep them
+all, the CSV keeps the last value.
+
+**CHECK.** The condition is the `ASSERT` grammar, chained comparisons included
+(`14.75 <= $w <= 15.25`). Legacy image subjects work too (`CHECK width == 640`).
+Every operand of a comparison is evaluated once, even after an earlier part of
+a chain failed, so the report can show the actual value next to its limits. A
+runtime error inside the condition (an undefined variable) is an error, not a
+failed check. The message is interpolated as in `ASSERT` messages
+(`$name`, `${name}`, `$name:.2f`, `$$`); it is recorded only when the check
+fails, and is `null` otherwise.
+
+**VERDICT FAIL.** It exists so a decision made in logic does not have to be
+written as `CHECK false`, which the linter flags (PX015).
+
+**ASSERT.** Unchanged: a failed `ASSERT` raises, stops the pipeline, prints its
+message on stderr and is recorded as a failed check whose message is the
+assert's message (or what was compared). Passing asserts are not recorded.
+
+## Verdict
+
+| Verdict | Meaning | Exit code |
+|---------|---------|-----------|
+| `PASS` | the run completed and no check or assert failed | 0 |
+| `FAIL` | the run was an inspection and rejected the part | 1 |
+| `ERROR` | the pipeline could not run to the end (syntax, link or runtime error, missing file, bad option) | 2 |
+
+`ERROR` wins over `FAIL`: a run that did not finish proves nothing about the
+part, even when a check had already failed. A pipeline without `MEASURE` or
+`CHECK` is `PASS` when it completes.
+
+`pixlang batch` (or `run` on a `LOAD_GLOB` pipeline) runs every file, never
+stopping at a failure, and exits 0 only when every file passed; otherwise 2 if
+any file errored, else 1. Each file gets a line and the batch a summary:
+
+```
+  ✓  PASS   [1/3] a.png
+  ✗  FAIL   [2/3] b.png  → b is 5 wide
+  ✓  PASS   [3/3] c.png
+
+  3 files: 2 pass, 1 fail, 0 error
+```
+
+## Reports
+
+```
+pixlang run inspection.pxl --report out/result.json --report out/result.csv
+pixlang batch inspection.pxl --report "reports/{stem}.json" --report summary.csv
+```
+
+`--report FILE` is repeatable and picks the format by extension: `.json`,
+`.csv` or `.txt` (case-insensitive; anything else is refused before the
+pipeline runs). Parent directories are created and the file is written
+atomically (a temporary file in the same directory, then a rename), so a reader
+never sees half a report. A pipeline cannot name a report path; only the
+command line can.
+
+In a batch, `{stem}`, `{name}` (the input file name without extension),
+`{ext}`, `{dir}`, `{index}` (zero-based) and `{index1}` in the path write one
+file per input. Without a field, the batch writes one file: a JSON array of
+runs, one CSV with a row per input, one text file with every summary. For
+`run`, the fields refer to the pipeline file.
+
+### JSON
+
+```json
+{
+  "schema": 1,
+  "pipeline": "inspection.pxl",
+  "input": null,
+  "verdict": "PASS",
+  "duration_ms": 12.3,
+  "results": [
+    {"name": "width_mm", "value": 15.01, "unit": "mm", "line": 12, "file": null}
+  ],
+  "checks": [
+    {"text": "14.75 <= $width_mm <= 15.25", "passed": true, "message": null,
+     "operands": [14.75, 15.01, 15.25], "line": 13, "file": null}
+  ],
+  "error": null
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `schema` | integer; incremented only when a field changes meaning or is removed |
+| `pipeline` | the pipeline path as given on the command line |
+| `input` | the batch input file, `null` for `run` |
+| `verdict` | `"PASS"`, `"FAIL"` or `"ERROR"` |
+| `duration_ms` | wall time of the run, one decimal |
+| `results[]` | every `MEASURE` in execution order: `name`, `value` (number, bool or string; `null` for NaN or infinity), `unit` (`null` when none), `line` |
+| `checks[]` | every `CHECK`, failed `ASSERT` and `VERDICT FAIL` in execution order: `text` (the condition as written, `VERDICT FAIL` for a forced reject), `passed`, `message` (interpolated; `null` when the check passed or has none), `operands` (the evaluated comparison operands, `[]` for a condition that is not a comparison), `line` |
+| `error` | the error message of an `ERROR` run, otherwise `null` |
+
+`file` is `null` for statements in the pipeline itself and the path of the
+module for statements executed from an imported or included file; `line` is
+the line in that file. In a batch without a template the document is an array
+of these objects.
+
+### CSV
+
+One row per run (a batch has one row per input). Columns:
+`input,verdict,<measure names...>,failed_checks,error`. The measure columns are
+the union of the measure names over all rows, in the order they first appear;
+a run that did not record a name leaves the cell empty. A name that equals a
+fixed column is written as `measure_<name>`. `failed_checks` joins the message
+(or the text when there is no message) of every failed check with `; `; `error`
+holds the first line of the error message. Values are written in full
+precision, bools as `true` / `false`.
+
+### Text
+
+The console summary, one block per input.
+
+## Console summary
+
+Every `run` ends with the same summary the text report contains: one line per
+measurement (`width_mm  15.0123 mm`, six significant digits) and per check
+(`✓` or `✗` with message and values), then `Verdict: PASS|FAIL|ERROR`. Colours
+are used only on a terminal and never when `NO_COLOR` is set. Errors are
+explained on stderr as before.
+
+## Python
+
+```python
+ex = Executor(registry)
+try:
+    ex.run(pipeline)
+except PixAssertionError:
+    pass
+ex.verdict      # Verdict.PASS / FAIL / ERROR
+ex.results      # tuple of Measurement and Check (frozen dataclasses)
+ex.report()     # RunReport: what the CLI prints and writes
+```
+
+`pixlang.executor.reports.write_reports(specs, reports, batch=..., guard=...)`
+writes files; with a `PathGuard` every target is confined after the template
+fields are filled in, which is how an embedder that lets a user choose paths
+must call it.
+
+## Editor
+
+After a run, the bottom panel's **Results** tab shows the verdict (a badge with
+text and icon), a table of measurements and the checks with their messages and
+values; clicking a row jumps to its line. The same data is in the `/api/run`
+response and the debugger's final payload as `verdict`, `results` and `checks`
+(file names relative to the workspace).

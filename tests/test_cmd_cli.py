@@ -38,14 +38,14 @@ def test_no_ansi_and_no_banner_when_piped(tmp_path, img):
 def test_errors_go_to_stderr(tmp_path, img):
     (tmp_path / "p.pxl").write_text('LOAD "in.png"\nTRESHOLD 5\n')
     r = cli("run", "p.pxl", cwd=tmp_path)
-    assert r.returncode == 1
+    assert r.returncode == 2
     assert "THRESHOLD" in r.stderr and "Error" not in r.stdout
 
 
 def test_syntax_error_reported_cleanly(tmp_path):
     (tmp_path / "p.pxl").write_text("@@@\n")
     r = cli("run", "p.pxl", cwd=tmp_path)
-    assert r.returncode == 1 and "Traceback" not in r.stderr
+    assert r.returncode == 2 and "Traceback" not in r.stderr
     assert "p.pxl" in r.stderr
 
 
@@ -60,7 +60,7 @@ def test_var_overrides(tmp_path, img):
 def test_bad_var_spec(tmp_path, img):
     (tmp_path / "p.pxl").write_text('LOAD "in.png"\n')
     r = cli("run", "p.pxl", "--var", "nokey", cwd=tmp_path)
-    assert r.returncode == 1 and "KEY=VALUE" in r.stderr
+    assert r.returncode == 2 and "KEY=VALUE" in r.stderr
 
 
 PLUGIN = ("def register(registry):\n"
@@ -72,7 +72,7 @@ def test_local_plugin_requires_trust(tmp_path, img):
     (tmp_path / "p.pxl").write_text('LOAD "in.png"\nLOCALCMD\n')
     (tmp_path / "p.plugins.py").write_text(PLUGIN)
     r = cli("run", "p.pxl", cwd=tmp_path)
-    assert r.returncode == 1
+    assert r.returncode == 2
     assert "--trust-plugins" in r.stderr
     r = cli("run", "p.pxl", "--trust-plugins", cwd=tmp_path)
     assert r.returncode == 0, r.stderr
@@ -89,7 +89,7 @@ def test_batch_subcommand_and_mode(tmp_path):
     assert r.returncode == 0, r.stderr
     assert sorted(p.name for p in (tmp_path / "o").iterdir()) == ["0.png", "1.png"]
     (tmp_path / "q.pxl").write_text('LOAD "in/0.png"\n')
-    assert cli("batch", "q.pxl", cwd=tmp_path).returncode == 1
+    assert cli("batch", "q.pxl", cwd=tmp_path).returncode == 2
 
 
 def test_new_scaffold_runs_as_printed(tmp_path):
