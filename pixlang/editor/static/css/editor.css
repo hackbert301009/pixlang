@@ -1139,9 +1139,14 @@ button.check-row:hover { background: var(--bg-3); }
   .sidebar { position: static; width: auto; max-width: none; transform: none !important; box-shadow: none; border: 0; visibility: visible !important; }
   .app:not([data-view="files"]) .sidebar { display: none; }
   .app:not([data-view="code"]):not([data-view="problems"]) .center { display: none; }
-  .app[data-view="code"] .center { grid-template-rows: minmax(0, 1fr) 0 0; }
+  /* the splitter is display:none here, so the center grid has two rows; the
+     column must not grow with the bottom tabs (352px of buttons) */
+  .center { grid-template-columns: minmax(0, 1fr); }
+  .bottom-panel .tabs { gap: 0; padding: 0 var(--sp-1); }
+  .bottom-panel .tab { padding: 0 6px; gap: 4px; }
+  .app[data-view="code"] .center { grid-template-rows: minmax(0, 1fr) 0; }
   .app[data-view="code"] .bottom-panel { display: none; }
-  .app[data-view="problems"] .center { grid-template-rows: 0 0 minmax(0, 1fr); }
+  .app[data-view="problems"] .center { grid-template-rows: 0 minmax(0, 1fr); }
   .app[data-view="problems"] .editor-pane { visibility: hidden; }
   .app[data-view="problems"] #btn-toggle-bottom { display: none; }
   .app[data-view="problems"] .bp-body { display: block !important; }

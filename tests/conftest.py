@@ -8,6 +8,7 @@ import threading
 import pytest
 
 TOKEN = "browser-test-token"
+PAGE_TIMEOUT_MS = 5000
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +49,7 @@ def serve_editor(tmp_path):
 def open_editor(browser, url, name, *, theme="dark", viewport=(1280, 800)):
     """Open workspace file *name*; script errors collect in ``page.script_errors``."""
     page = browser.new_page(viewport={"width": viewport[0], "height": viewport[1]})
+    page.set_default_timeout(PAGE_TIMEOUT_MS)
     page.script_errors = []
     page.on("pageerror", lambda exc: page.script_errors.append(str(exc)))
     page.on("console", lambda msg: page.script_errors.append(msg.text) if msg.type == "error" else None)
