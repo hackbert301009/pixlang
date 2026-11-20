@@ -9,7 +9,6 @@
 [![CI](https://github.com/hackbert301009/pixlang/actions/workflows/ci.yml/badge.svg)](https://github.com/hackbert301009/pixlang/actions)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-799%20passing-brightgreen)]()
 
 ---
 
@@ -45,16 +44,18 @@ SAVE "output/result.png"
 | Category | Feature |
 |---|---|
 | **Language** | Expressions (`+ - * / & \| ^ << >>`), `IF/ELIF/ELSE`, `WHILE`, `FOR`, `REPEAT`, `FUNC`/`RETURN`, typed **buffers & pointers** (`ALLOC`, `&buf[..]`, `*p`), **modules + linker** (`IMPORT`/`EXPORT`) — see [docs/LANGUAGE.md](docs/LANGUAGE.md) |
-| **Editor** | Browser IDE: autocomplete, hover docs, live lint, compare slider, flow diagram, dark/light theme |
+| **Editor** | Browser IDE: autocomplete, hover docs, live lint, compare slider, flow diagram, step debugger, a Results tab with the verdict, dark/light theme, phone layout |
 | **Composition** | `INCLUDE` sub-pipelines with shared context |
 | **Validation** | `ASSERT` runtime checks (width, height, channels, min, max, contour_count); `MEASURE` / `CHECK` results, a PASS / FAIL / ERROR verdict, JSON / CSV reports and exit codes ([docs/RESULTS.md](docs/RESULTS.md)) |
+| **Blobs** | `BLOBS` measures the connected objects of a mask into a table (area, centroid, box, angle, circularity, ...), `SORT_BLOBS`, `DRAW_BLOBS` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#15-blob-analysis) |
+| **Metrology** | `CALIBRATE`, sub-pixel `CALIPER`, `LINE_PROFILE`, `FIT_RECT`, `FIT_CIRCLE`, `FIND_TEMPLATE` with results in mm — see [docs/LANGUAGE.md](docs/LANGUAGE.md#16-metrology) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 13 rules, `pixlang lint`, integrated into watch mode |
-| **Watch** | `pixlang watch` — file-change polling with auto-rerun |
+| **Linter** | 16 rules, `pixlang lint`, integrated into watch mode |
+| **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
-| **71 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Depth · Bitwise · LUT · Channels · Raw/embedded |
+| **81 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · Depth · Bitwise · LUT · Channels · Raw/embedded |
 
 ---
 
@@ -256,6 +257,8 @@ Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}`
 
 **Raw / embedded:** `SAVE_RAW` `LOAD_RAW` `EXPORT_C_ARRAY` `BYTESWAP` — e.g. `DITHER` + `EXPORT_C_ARRAY "logo.h" logo gray8` turns an image into a C header for microcontrollers
 
+**Blobs / Metrology:** `BLOBS` `SORT_BLOBS` `DRAW_BLOBS` `CALIBRATE` `CALIBRATE_FROM` `CALIPER` `LINE_PROFILE` `FIT_RECT` `FIT_CIRCLE` `FIND_TEMPLATE`
+
 **More CV:** `STATS` `CLAHE` `FILTER2D` `SOBEL` `LAPLACIAN` `MORPH` `PAD` `ROTATE90` `WARP_PERSPECTIVE` `CONNECTED_COMPONENTS` `ABSDIFF`
 
 </details>
@@ -325,7 +328,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX002 | WARNING | No SAVE — output never written |
 | PX003 | WARNING | FIND_CONTOURS without a draw command |
 | PX004 | ERROR | OVERLAY references undefined CHECKPOINT |
-| PX005 | ERROR | `$variable` used but never SET |
+| PX005 | ERROR | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it) |
 | PX006 | INFO | Identical consecutive commands |
 | PX007 | WARNING | RESIZE after filtering step |
 | PX008 | ERROR | REPEAT with count ≤ 0 |
@@ -370,7 +373,7 @@ pixlang editor --workspace ./proj   # confine file access to a directory
 pixlang editor --timeout 60 --no-plugins
 ```
 
-- **Editor:** syntax highlighting, autocomplete (commands with argument snippets, keywords, `$variables`, buffers, `FUNC` names), hover docs, live lint markers and search (CodeMirror 6).
+- **Editor:** syntax highlighting, autocomplete (commands with argument snippets, keywords, `$variables` including those commands write such as `$cal_n`, buffers, `FUNC` names), hover docs, live lint markers and search (CodeMirror 6).
 - **Running:** `Ctrl/Cmd+Enter` or *Auto* re-run. The preview supports zoom/pan, a before/after compare slider and a strip of every `CHECKPOINT`/buffer.
 - **Feedback:** Problems panel (lint + runtime errors with line/col, click to jump), Output and per-command Timing.
 - **Flow:** live flow diagram with nested `IF/ELIF/ELSE`, loops, `ROI`/`WITH` and `FUNC` blocks and per-step timing.
@@ -387,7 +390,7 @@ to rebuild them see `pixlang/editor/static/vendor/BUILD.md`.
 ## Testing
 
 ```bash
-pytest                      # 903 tests
+pytest                      # whole suite
 pytest --cov=pixlang        # with coverage
 pytest tests/test_editor.py tests/test_editor_v5.py tests/test_editor_debug.py  # editor + debugger API
 pytest tests/test_v4.py     # v0.4 only
