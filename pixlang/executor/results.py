@@ -35,6 +35,12 @@ class Check:
 
 Result = Union[Measurement, Check]
 
+# Process exit codes of `pixlang run` / `batch`; scripts tell a rejected part
+# from a pipeline that could not run.
+EXIT_PASS = 0
+EXIT_FAIL = 1
+EXIT_ERROR = 2
+
 
 def verdict_of(results: Iterable[Result], error: Optional[BaseException]) -> Verdict:
     """ERROR beats FAIL: a run that did not finish proves nothing about the part."""
@@ -43,6 +49,14 @@ def verdict_of(results: Iterable[Result], error: Optional[BaseException]) -> Ver
     if any(isinstance(r, Check) and not r.passed for r in results):
         return Verdict.FAIL
     return Verdict.PASS
+
+
+def exit_code(verdicts: Iterable[Verdict]) -> int:
+    """The worst verdict decides: ERROR over FAIL over PASS."""
+    seen = set(verdicts)
+    if Verdict.ERROR in seen:
+        return EXIT_ERROR
+    return EXIT_FAIL if Verdict.FAIL in seen else EXIT_PASS
 
 
 @dataclass(frozen=True)

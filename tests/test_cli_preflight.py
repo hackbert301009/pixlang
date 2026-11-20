@@ -20,7 +20,7 @@ def fails(*argv):
 
 def test_unknown_command_is_reported_before_the_first_command_runs(workdir, capsys):
     (workdir / "p.pxl").write_text('LOAD "missing.png"\nTRESHOLD 128\n')
-    assert fails("run", "p.pxl") == 1
+    assert fails("run", "p.pxl") == 2
     err = capsys.readouterr().err
     assert "p.pxl:2:1" in err
     assert "Unknown command 'TRESHOLD'" in err
@@ -30,7 +30,7 @@ def test_unknown_command_is_reported_before_the_first_command_runs(workdir, caps
 
 def test_every_unknown_command_is_listed(workdir, capsys):
     (workdir / "p.pxl").write_text('LOAD "missing.png"\nBLURR 3\nTRESHOLD 1\n')
-    assert fails("run", "p.pxl") == 1
+    assert fails("run", "p.pxl") == 2
     err = capsys.readouterr().err
     assert "p.pxl:2:1" in err and "p.pxl:3:1" in err
 
@@ -39,14 +39,14 @@ def test_unknown_command_inside_a_block_and_a_func(workdir, capsys):
     (workdir / "p.pxl").write_text(
         'LOAD "missing.png"\nFUNC HELPER\n  BLURR 3\nENDFUNC\n'
         'IF 1 == 1\n  GRAYSCAL\nENDIF\n')
-    assert fails("run", "p.pxl") == 1
+    assert fails("run", "p.pxl") == 2
     err = capsys.readouterr().err
     assert "p.pxl:3:3" in err and "p.pxl:6:3" in err
 
 
 def test_link_error_is_reported_before_execution(workdir, capsys):
     (workdir / "p.pxl").write_text('LOAD "missing.png"\nIMPORT "nothing_here.pxl"\n')
-    assert fails("run", "p.pxl") == 1
+    assert fails("run", "p.pxl") == 2
     err = capsys.readouterr().err
     assert "nothing_here.pxl" in err
     assert "missing.png" not in err
@@ -54,7 +54,7 @@ def test_link_error_is_reported_before_execution(workdir, capsys):
 
 def test_no_preflight_restores_run_time_discovery(workdir, capsys):
     (workdir / "p.pxl").write_text('LOAD "missing.png"\nTRESHOLD 128\n')
-    assert fails("run", "p.pxl", "--no-preflight") == 1
+    assert fails("run", "p.pxl", "--no-preflight") == 2
     assert "missing.png" in capsys.readouterr().err
 
 
@@ -67,7 +67,7 @@ def test_valid_pipeline_still_runs(workdir, capsys):
 
 def test_batch_runs_the_preflight_too(workdir, capsys):
     (workdir / "p.pxl").write_text('LOAD_GLOB "in/*.png"\nTRESHOLD 1\n')
-    assert fails("batch", "p.pxl") == 1
+    assert fails("batch", "p.pxl") == 2
     assert "p.pxl:2:1" in capsys.readouterr().err
 
 

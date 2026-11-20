@@ -43,6 +43,9 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional
 import cv2
 
 from pixlang.commands.limits import check_image_file
+from pixlang.executor.reports import format_value
+from pixlang.executor.results import RunReport, Verdict, exit_code
+from pixlang.parser.errors import PixAssertionError
 
 if TYPE_CHECKING:
     from pixlang.commands.registry import CommandRegistry
@@ -267,6 +270,11 @@ class BatchRunner:
         self.pipeline_path  = Path(pipeline_path) if pipeline_path else None
         self.variables      = dict(variables or {})
         self.stream         = stream
+        self.reports: List[RunReport] = []
+
+    @property
+    def exit_code(self) -> int:
+        return exit_code(r.verdict for r in self.reports)
 
     @property
     def pipeline_dir(self) -> Path:
@@ -303,8 +311,11 @@ class BatchRunner:
         out = self.stream if self.stream is not None else sys.stdout
         st = Style(out)
 
+        self.reports = []
         if not find_glob_commands(self.pipeline):
-            self._executor().run(self.pipeline)
+            ex = self._executor()
+            ex.run(self.pipeline)
+            self.reports.append(ex.report())
             return {"total": 1, "ok": 1, "failed": 0, "files": []}
 
         batch_files = self.discover()
@@ -320,22 +331,43 @@ class BatchRunner:
 
         for idx, file_path in enumerate(batch_files):
             label = f"[{idx+1}/{len(batch_files)}] {file_path.name}"
+            ex = self._executor()
+            failure = None
             try:
-                ex = self._executor()
                 ex.context["batch_files"] = batch_files
                 ex.context["batch_override"] = file_path
                 _update_batch_ctx(ex.context, file_path, idx)
                 ex.run(self.pipeline)
                 results["ok"] += 1
                 results["files"].append({"path": str(file_path), "ok": True})
-                print(f"  {st.green}✓{st.reset}  {label}", file=out)
-            except Exception as e:
+            except Exception as e:      # one bad file must not end the batch
+                failure = e
                 results["failed"] += 1
                 results["files"].append({"path": str(file_path), "ok": False, "error": str(e)})
-                print(f"  {st.red}✗{st.reset}  {label}  → {e}", file=out)
+            rejected = isinstance(failure, PixAssertionError)
+            report = ex.report(input_path=str(file_path),
+                               error=None if rejected else failure)
+            self.reports.append(report)
+            print(self._file_line(report, label, st), file=out)
 
-        print(f"\n  Done: {results['ok']} ok, {results['failed']} failed\n", file=out)
+        counts = {v: sum(r.verdict is v for r in self.reports) for v in Verdict}
+        print(f"\n  {len(batch_files)} files: {counts[Verdict.PASS]} pass, "
+              f"{counts[Verdict.FAIL]} fail, {counts[Verdict.ERROR]} error\n", file=out)
         return results
+
+    @staticmethod
+    def _file_line(report: RunReport, label: str, st) -> str:
+        if report.verdict is Verdict.PASS:
+            return f"  {st.green}✓{st.reset}  PASS   {label}"
+        if report.verdict is Verdict.ERROR:
+            first = (report.error or "").splitlines()[0] if report.error else ""
+            return f"  {st.yellow}✗{st.reset}  ERROR  {label}  → {first}"
+        failed = report.failed_checks
+        why = failed[0].message or failed[0].text
+        more = f" (+{len(failed) - 1} more)" if len(failed) > 1 else ""
+        values = (f"  [{', '.join(format_value(v) for v in failed[0].operands)}]"
+                  if failed[0].operands and not failed[0].message else "")
+        return f"  {st.red}✗{st.reset}  FAIL   {label}  → {why}{values}{more}"
 
 
 def _flatten_commands(stmts) -> list:
