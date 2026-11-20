@@ -28,6 +28,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from .confine import PATH_MODES, PATH_PARAM_NAMES
 
 PRESERVES_GEOMETRY = "preserves"
@@ -37,6 +39,9 @@ GEOMETRY_MODES = (PRESERVES_GEOMETRY, CHANGES_GEOMETRY)
 # Metadata keys whose values are pixel coordinates (or counts of such things) of
 # one particular image; they are meaningless once the pixel grid changes.
 GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels")
+
+# The label image is as large as the region it was computed on, so it cannot be moved.
+UNTRANSLATABLE_META_KEYS = ("labels",)
 
 _SKIP_PARAMS = ("image", "_ctx")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -522,6 +527,22 @@ def _settle_geometry(info: CommandInfo, image: Any, result: Any) -> Any:
     if not stale:
         return result
     return {k: v for k, v in result.items() if k not in stale}
+
+
+def translate_geometry(meta: dict, dx: int, dy: int) -> dict:
+    """Copy of *meta* with contours and components moved by (dx, dy) and the label image dropped.
+
+    For metadata computed on a sub-region of an image, to express it in the
+    coordinates of the whole image.
+    """
+    out = {k: v for k, v in meta.items() if k not in UNTRANSLATABLE_META_KEYS}
+    if "contours" in out:
+        out["contours"] = [c + np.array([dx, dy], dtype=c.dtype) for c in out["contours"]]
+    if "components" in out:
+        out["components"] = [
+            {**c, "x": c["x"] + dx, "y": c["y"] + dy, "cx": c["cx"] + dx, "cy": c["cy"] + dy}
+            for c in out["components"]]
+    return out
 
 
 def _size(wrapped: dict) -> Optional[Tuple[int, ...]]:

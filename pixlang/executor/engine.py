@@ -40,7 +40,7 @@ import numpy as np
 from pixlang.commands.builtin import _unwrap, _wrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
-from pixlang.commands.registry import CommandRegistry
+from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
 from pixlang.executor.interpolation import interpolate
 from pixlang.parser.ast_nodes import (
     AllocStmt,
@@ -922,7 +922,8 @@ class Executor:
 
         region = img[y1:y2, x1:x2].copy()
         roi_image = _wrap(region)
-        roi_image.update(meta)
+        # coordinates of the whole image mean nothing inside the crop
+        roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
         self.image = roi_image
         self._exec_block(stmt.body)
@@ -930,7 +931,8 @@ class Executor:
 
         canvas = img.copy()
         canvas, processed_region = _fit_channels(canvas, processed_region)
-        if processed_region.shape[:2] != (y2 - y1, x2 - x1):
+        resized = processed_region.shape[:2] != (y2 - y1, x2 - x1)
+        if resized:
             import cv2
             processed_region = cv2.resize(
                 processed_region, (x2 - x1, y2 - y1), interpolation=cv2.INTER_LINEAR)
@@ -938,7 +940,10 @@ class Executor:
 
         result = _wrap(canvas)
         result.update(meta)
-        result.update(processed_meta)
+        found = {k: v for k, v in processed_meta.items() if k in GEOMETRIC_META_KEYS}
+        result.update({k: v for k, v in processed_meta.items() if k not in found})
+        if found and not resized:
+            result.update(translate_geometry(found, x1, y1))
         self.image = result
 
     # ── Buffers & pointers ────────────────────────────────────────────────────

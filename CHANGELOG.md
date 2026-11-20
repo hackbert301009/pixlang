@@ -28,6 +28,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- **Contours found inside `ROI` now line up with the image.** They stayed in the region's own coordinates after `ROI_RESET`, so `DRAW_BOUNDING_BOXES` drew them in the wrong place. Contours and the `CONNECTED_COMPONENTS` component list are moved by the region's offset; the label image (as small as the region) is dropped, as is anything the body produced after resizing the region. Contours of the whole image are no longer visible inside the `ROI` body.
 - **Contours no longer outlive their image.** After `RESIZE`, `CROP`, `ROTATE`, `ROTATE90`, `FLIP`, `PAD`, `AUTO_CROP` or `WARP_PERSPECTIVE`, `_.contour_count` kept reporting the contours of the old geometry; contours and `CONNECTED_COMPONENTS` results are now dropped when a command changes geometry. A plugin command that does not declare `geometry="preserves"` is treated as changing it, so it also drops them.
 - **Chained comparisons now work.** `ASSERT 0 < $n < 10` used to parse as `(0 < n) < 10` and always passed; it now means `0 < n and n < 10` with the middle operand evaluated once. Comparing a bool with a number using `<`, `>`, `<=` or `>=` is now an error (`==` / `!=` still work).
 

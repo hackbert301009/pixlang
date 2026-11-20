@@ -605,7 +605,18 @@ image. Commands that move pixels (`RESIZE`, `CROP`, `ROTATE`, `ROTATE90`,
 `FLIP`, `PAD`, `AUTO_CROP`, `WARP_PERSPECTIVE`, the loaders) drop them, so
 `_.contour_count` is 0 afterwards; commands that keep geometry (`BLUR`,
 `THRESHOLD`, `MORPH`, `CVT_COLOR`, drawing ...) keep them. `_.contour_count`
-is also 0 before any contour search. The `blobs` buffer is a snapshot and is
+is also 0 before any contour search.
+
+`ROI` is a crop for the body: contours and components of the whole image are
+not visible inside it (`_.contour_count` is 0 until the body finds some), and
+what the body finds is moved back by the region's offset at `ROI_RESET`, so
+`FIND_CONTOURS` inside a `ROI` followed by `DRAW_BOUNDING_BOXES` after
+`ROI_RESET` draws where the parts are. Contours and the component list are
+translated; the label image of `CONNECTED_COMPONENTS` is as small as the region
+and is dropped, and nothing is kept when the body resized the region. Contours
+found before the `ROI` stay as they were unless the body finds new ones.
+`WITH *p` runs on a copy without metadata and leaves the image's contours
+alone. The `blobs` buffer is a snapshot and is
 not touched by later geometry changes: its coordinates belong to the image
 `BLOBS` saw.
 
