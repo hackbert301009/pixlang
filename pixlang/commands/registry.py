@@ -29,6 +29,14 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from .confine import PATH_MODES, PATH_PARAM_NAMES
 
+PRESERVES_GEOMETRY = "preserves"
+CHANGES_GEOMETRY = "changes"
+GEOMETRY_MODES = (PRESERVES_GEOMETRY, CHANGES_GEOMETRY)
+
+# Metadata keys whose values are pixel coordinates (or counts of such things) of
+# one particular image; they are meaningless once the pixel grid changes.
+GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels")
+
 _SKIP_PARAMS = ("image", "_ctx")
 _TYPE_NAMES = {int: "int", float: "float", str: "str", bool: "bool"}
 _TRUE = {"true", "yes", "on", "1"}
@@ -47,6 +55,7 @@ class CommandInfo:
     origin: str = ""   # loader-level source used by unregister_source()
     paths: Dict[str, str] = field(default_factory=dict)   # parameter -> read|write|glob|template
     shadowed: Optional[CommandInfo] = field(default=None, repr=False)
+    geometry: str = CHANGES_GEOMETRY   # see CommandRegistry.register
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -147,13 +156,26 @@ class CommandRegistry:
     # ── Registration ─────────────────────────────────────────────────────────
 
     def register(self, name: str, *, source: str = "builtin", allow_override: bool = False,
-                 category: Optional[str] = None, paths: Optional[Dict[str, str]] = None):
+                 category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
+                 geometry: str = CHANGES_GEOMETRY):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
         (``read``, ``write``, ``glob`` or ``template``). Embedders that
         restrict file access rely on it.
+
+        ``geometry`` says whether output pixels stay at the coordinates of the
+        input pixels (``"preserves"``: filters, colour and depth changes,
+        drawing) or move (``"changes"``: resize, crop, rotate, ...). After a
+        changing command the metadata that holds coordinates (contours, components,
+        labels) is dropped. The default is ``"changes"``: a command that forgets
+        to declare costs a re-run of FIND_CONTOURS, while the opposite default
+        would silently report coordinates that no longer match the image.
         """
+        if geometry not in GEOMETRY_MODES:
+            raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
+                             f"{', '.join(GEOMETRY_MODES)}, got {geometry!r}")
+
         def decorator(fn: Callable) -> Callable:
             key = name.upper()
             existing = self._commands.get(key)
@@ -175,6 +197,7 @@ class CommandRegistry:
                 name=key, fn=fn, source=source, doc=doc,
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
+                geometry=geometry,
             )
             return fn
         return decorator
@@ -250,7 +273,9 @@ class CommandRegistry:
           3. coerces args to the annotated types (int/float/str/bool),
           4. passes ``_ctx`` only to commands that declare it,
           5. re-attaches the input's metadata if the command returned a bare
-             array (unless the command is marked ``fresh_image``).
+             array (unless the command is marked ``fresh_image``),
+          6. drops the carried-over geometric metadata when the command changes
+             geometry or the output has a different size.
         """
         info = self.get_info(name)
         args = list(args)
@@ -266,7 +291,7 @@ class CommandRegistry:
             result = info.fn(image, *args, _ctx=ctx if ctx is not None else {})
         else:
             result = info.fn(image, *args)
-        return _carry_meta(info.fn, image, result)
+        return _settle_geometry(info, image, _carry_meta(info.fn, image, result))
 
     # ── Introspection ─────────────────────────────────────────────────────────
 
@@ -434,3 +459,22 @@ def _carry_meta(fn: Callable, image: Any, result: Any) -> Any:
     wrapped = {k: v for k, v in image.items() if k != "_image"}
     wrapped["_image"] = result
     return wrapped
+
+
+def _settle_geometry(info: CommandInfo, image: Any, result: Any) -> Any:
+    if not isinstance(image, dict) or not isinstance(result, dict):
+        return result
+    moved = info.geometry == CHANGES_GEOMETRY or _size(result) != _size(image)
+    if not moved:
+        return result
+    # identity check: metadata the command attached for its own output stays
+    stale = [k for k in GEOMETRIC_META_KEYS
+             if k in result and k in image and result[k] is image[k]]
+    if not stale:
+        return result
+    return {k: v for k, v in result.items() if k not in stale}
+
+
+def _size(wrapped: dict) -> Optional[Tuple[int, ...]]:
+    pixels = wrapped.get("_image")
+    return pixels.shape[:2] if hasattr(pixels, "shape") else None

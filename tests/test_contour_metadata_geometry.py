@@ -37,7 +37,25 @@ def test_contours_survive_a_non_geometric_command(image_path):
     assert contour_count_after(image_path, "BLUR 3") == 1
 
 
-@pytest.mark.xfail(strict=True, reason="geometry commands keep the contours of the old image")
 @pytest.mark.parametrize("step", GEOMETRY_COMMANDS)
 def test_contours_are_dropped_after_geometry_change(image_path, step):
     assert contour_count_after(image_path, step) == 0
+
+
+def test_contour_count_is_zero_before_any_contour_search(image_path):
+    ex = Executor(registry=registry)
+    ex.run(parse(f'LOAD "{image_path}"\nSET n _.contour_count\nASSERT _.contour_count == 0\n'))
+    assert ex.context["vars"]["n"] == 0
+
+
+@pytest.mark.parametrize("step", GEOMETRY_COMMANDS)
+def test_component_labels_are_dropped_after_geometry_change(image_path, step):
+    ex = Executor(registry=registry)
+    ex.run(parse(f'LOAD "{image_path}"\nCONNECTED_COMPONENTS\n{step}\n'))
+    assert "labels" not in ex.image and "components" not in ex.image
+
+
+def test_component_labels_survive_a_non_geometric_command(image_path):
+    ex = Executor(registry=registry)
+    ex.run(parse(f'LOAD "{image_path}"\nCONNECTED_COMPONENTS\nBLUR 3\n'))
+    assert ex.image["component_count"] == 1

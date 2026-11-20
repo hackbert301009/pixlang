@@ -500,3 +500,79 @@ comparison := operand (('==' | '!=' | '<' | '>' | '<=' | '>=') operand)+   # cha
   nodes.
 * Not in v0.5 (next steps): a bytecode / IR backend, an on-disk compile
   cache, and pointer arithmetic.
+
+## 15. Blob analysis
+
+`BLOBS`, `SORT_BLOBS` and `DRAW_BLOBS` count and measure the objects of a
+binary mask, with a size filter.
+
+```
+THRESHOLD_OTSU
+BLOBS 50                      # ignore anything under 50 px
+ASSERT blobs_n == 6 "expected six parts"
+SORT_BLOBS x                  # slot 0 is the leftmost blob
+SET first_width blobs[0, 3]
+DRAW_BLOBS
+```
+
+`BLOBS [min_area=0] [max_area=0] [polarity=bright] [connectivity=8]`
+
+* The image must be a mask: every non-zero pixel has the same value (255, 1,
+  65535, 1.0 ...) and counts as foreground. `polarity=dark` makes the **zero**
+  pixels foreground instead. A grayscale or colour image with several non-zero
+  levels is rejected with a pointer to `THRESHOLD` / `THRESHOLD_OTSU`: an
+  automatic Otsu level would silently change results with the lighting.
+  Colour and BGRA masks are reduced to gray first (alpha is ignored).
+* `min_area` and `max_area` are inclusive and in **pixels**; `max_area=0` means
+  no upper limit. `connectivity` is 4 or 8 (diagonal pixels touch).
+* The image is left unchanged. The kept blobs' outer contours are attached to
+  it, so `_.contour_count`, `DRAW_BOUNDING_BOXES` and `DRAW_CONTOURS` work on
+  them. Any earlier contours are replaced.
+* Variables: `blobs_n` (blobs kept) and `blobs_total_area` (pixels, holes
+  excluded).
+* Buffer `blobs`: float64, one row per kept blob, **largest area first** (equal
+  areas in reading order), replaced by every `BLOBS` run. Zero blobs give a
+  buffer with zero rows (`blobs.height == 0`); `ALLOC` still refuses empty
+  buffers, `BLOBS` is the only way to get one. Use another `BUF name blobs`
+  before the next `BLOBS` to keep a second analysis.
+
+| col | name | meaning |
+|----:|------|---------|
+| 0 | `x` | left edge of the bounding box (px) |
+| 1 | `y` | top edge |
+| 2 | `w` | box width |
+| 3 | `h` | box height |
+| 4 | `cx` | centroid x (pixel centres are integers) |
+| 5 | `cy` | centroid y |
+| 6 | `area` | pixel count; holes are not counted |
+| 7 | `perimeter` | length of the outer contour through pixel centres; holes ignored |
+| 8 | `angle` | direction of the long side of the minimum-area rectangle, `[0, 180)` degrees, measured from the x axis towards the bottom of the image; squares report `[0, 90)` |
+| 9 | `circularity` | `4*pi*area / perimeter^2`, at most 1; 0 for a single pixel |
+| 10 | `aspect` | long side / short side of that rectangle, at least 1 |
+
+Calibration hook: when the variable `mm_per_px` is set to a positive number
+(for example by a calibration step, or `SET mm_per_px 0.05`) `BLOBS` appends
+two columns, `11` = `area_mm2` and `12` = `perimeter_mm`, and sets
+`blobs_total_area_mm2`. Without it the table has 11 columns and no mm names.
+
+`SORT_BLOBS <column> [asc|desc]` reorders the `blobs` table **and** the image's
+contours by a column name (`x y w h cx cy area perimeter angle circularity
+aspect`). A buffer's rows cannot be permuted from the language, hence the
+command. Ties keep their order. It fails if the image's contours are not the
+ones `BLOBS` produced.
+
+`DRAW_BLOBS [thickness=2] [numbers=1]` outlines every blob of the image in the
+colour of its index (a fixed palette, so index 0 is always the same colour)
+and writes the index next to it; `numbers=0` omits the digits. Gray, BGRA,
+16-bit and float images are handled as in `DRAW_BOUNDING_BOXES`.
+
+### Contours and geometry
+
+Contours (and `CONNECTED_COMPONENTS` results) are pixel coordinates of one
+image. Commands that move pixels (`RESIZE`, `CROP`, `ROTATE`, `ROTATE90`,
+`FLIP`, `PAD`, `AUTO_CROP`, `WARP_PERSPECTIVE`, the loaders) drop them, so
+`_.contour_count` is 0 afterwards; commands that keep geometry (`BLUR`,
+`THRESHOLD`, `MORPH`, `CVT_COLOR`, drawing ...) keep them. `_.contour_count`
+is also 0 before any contour search. The `blobs` buffer is a snapshot and is
+not touched by later geometry changes: its coordinates belong to the image
+`BLOBS` saw.

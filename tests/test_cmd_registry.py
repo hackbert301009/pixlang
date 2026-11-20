@@ -88,7 +88,7 @@ def test_metadata(reg):
 
 
 def test_invoke_carries_meta(reg):
-    @reg.register("ID")
+    @reg.register("ID", geometry="preserves")
     def _id(image):
         return np.zeros((2, 2), np.uint8)
 
