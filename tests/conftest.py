@@ -1,0 +1,60 @@
+"""Fixtures for tests that drive the editor in a real browser."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+
+import pytest
+
+TOKEN = "browser-test-token"
+
+
+@pytest.fixture(scope="module")
+def chromium():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(executable_path=os.environ.get("PIXLANG_TEST_CHROMIUM"))
+        except sync_api.Error as exc:
+            pytest.skip(f"Chromium is not available: {str(exc).splitlines()[0]}")
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def serve_editor(tmp_path):
+    """Start an editor on tmp_path; the factory writes the given files and returns its URL."""
+    pytest.importorskip("flask")
+    from werkzeug.serving import make_server
+
+    from pixlang.editor.server import create_app
+
+    servers = []
+
+    def start(files):
+        for name, content in files.items():
+            (tmp_path / name).write_text(content)
+        server = make_server("127.0.0.1", 0, create_app(tmp_path, token=TOKEN), threaded=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    yield start
+    for server in servers:
+        server.shutdown()
+
+
+def open_editor(browser, url, name, *, theme="dark", viewport=(1280, 800)):
+    """Open workspace file *name*; script errors collect in ``page.script_errors``."""
+    page = browser.new_page(viewport={"width": viewport[0], "height": viewport[1]})
+    page.script_errors = []
+    page.on("pageerror", lambda exc: page.script_errors.append(str(exc)))
+    page.on("console", lambda msg: page.script_errors.append(msg.text) if msg.type == "error" else None)
+    session = {"file": {"kind": "workspace", "path": name, "name": name}}
+    page.add_init_script(
+        f"localStorage.setItem('pixlang.session', {json.dumps(json.dumps(session))});"
+        f"localStorage.setItem('pixlang.theme', {json.dumps(theme)});")
+    page.goto(url)
+    page.wait_for_selector(".cm-content", timeout=15000)
+    return page

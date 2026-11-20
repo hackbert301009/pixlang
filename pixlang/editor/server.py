@@ -800,6 +800,8 @@ def _command_meta(info: Any) -> dict:
         "doc": doc_body,
         "params": params,
         "source": getattr(info, "source", "builtin"),
+        "defines": list(info.defines),
+        "buffers": list(info.buffers),
     }
 
 

@@ -51,3 +51,10 @@ def test_editor_run_survives_the_result_buffers(tmp_path):
         body = client.post("/api/run", json={"code": code, "filename": "m.pxl"}).get_json()
     assert body["ok"], body
     assert {"cal_edges", "profile"} <= {c["name"] for c in body["checkpoints"]}
+
+
+def test_declared_variables_and_buffers_are_listed(language):
+    caliper = language["CALIPER"]
+    assert "cal_n" in caliper["defines"] and caliper["buffers"] == ["cal_edges"]
+    assert language["STATS"]["defines"][0] == "{prefix}_mean"
+    assert language["BLUR"]["defines"] == [] and language["BLUR"]["buffers"] == []
