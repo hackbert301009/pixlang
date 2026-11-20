@@ -174,7 +174,18 @@ not defined (the failure itself is still reported). Use `${i}` before text
 that could be read as a format spec: `"slot ${i}:empty"`. A message without
 `$` is used as is. Interpolation applies to `ASSERT` messages only; command
 arguments are not interpolated. The "but got" part of a failure shows floats
-with 6 significant digits (`got 339`, not `got 338.99999999999994`).
+with 6 significant digits (`got 339`, not `got 338.99999999999994`), unless
+that would look the same as the value it was compared with: `ASSERT $area == 6`
+with 6.000000000000001 says `but got 6.000000000000001`. A failed `CHECK` lists
+its operands the same way; the `operands` of a JSON report are always exact.
+
+Measured values carry rounding noise, so an `==` on one fails for no visible
+reason. Compare against a range, using the chained form:
+
+```
+ASSERT 5.999 < $area_mm < 6.001
+CHECK 14.75 <= $width_mm <= 15.25 "width $width_mm:.3f out of tolerance"
+```
 
 ### Results and verdicts
 

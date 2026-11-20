@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional
 import cv2
 
 from pixlang.commands.limits import check_image_file
-from pixlang.executor.reports import format_value
+from pixlang.executor.reports import format_operands
 from pixlang.executor.results import RunReport, Verdict, exit_code
 from pixlang.parser.errors import PixAssertionError
 
@@ -367,7 +367,7 @@ class BatchRunner:
         failed = report.failed_checks
         why = failed[0].message or failed[0].text
         more = f" (+{len(failed) - 1} more)" if len(failed) > 1 else ""
-        values = (f"  [{', '.join(format_value(v) for v in failed[0].operands)}]"
+        values = (f"  [{format_operands(failed[0])}]"
                   if failed[0].operands and not failed[0].message else "")
         return f"  {st.red}✗{st.reset}  FAIL   {label}  → {why}{values}{more}"
 

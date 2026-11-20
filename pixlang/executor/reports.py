@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from pixlang._style import Style
 from pixlang.commands.confine import PathGuard
-from pixlang.executor.engine import DISPLAY_DIGITS
+from pixlang.executor.engine import display_value
 from pixlang.executor.results import Check, Measurement, RunReport, Verdict
 
 REPORT_SCHEMA = 1
@@ -33,12 +33,16 @@ def plain_style() -> Style:
     return style
 
 
-def format_value(value: Any) -> str:
+def format_value(value: Any, compared: Sequence[Any] = ()) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float):
-        return f"{value:.{DISPLAY_DIGITS}g}"
+        return display_value(value, compared)
     return str(value)
+
+
+def format_operands(check: Check) -> str:
+    return ", ".join(format_value(v, check.operands) for v in check.operands)
 
 
 def format_summary(report: RunReport, style: Optional[Style] = None) -> str:
@@ -65,7 +69,7 @@ def _failure_text(check: Check) -> str:
     if check.message:
         text += f" — {check.message}"
     if check.operands:
-        text += f"  [{', '.join(format_value(v) for v in check.operands)}]"
+        text += f"  [{format_operands(check)}]"
     return text
 
 

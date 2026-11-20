@@ -82,3 +82,40 @@ def test_message_must_be_a_string_literal():
 def test_variable_as_message_is_rejected_with_the_same_hint():
     with pytest.raises(PixSyntaxError, match="string literal"):
         parse('SET m "x"\nASSERT 1 == 2 $m\n')
+
+
+SIX_ISH = "SET area_mm (6 + 0.000000000000001)\n"
+
+
+def test_float_that_rounds_to_its_limit_is_shown_in_full():
+    text = failure(SIX_ISH + "ASSERT $area_mm == 6")
+    assert "but got 6.000000000000001" in text
+    assert "== 6," in text
+
+
+def test_float_that_rounds_differently_keeps_the_short_form():
+    text = failure("SET v 6.5\nASSERT $v == 6")
+    assert text.endswith("but got 6.5")
+
+
+def test_both_sides_are_shown_in_full_when_both_round_alike():
+    text = failure("SET a (0.1 + 0.2)\nASSERT $a == 0.3")
+    assert "== 0.3," in text and "but got 0.30000000000000004" in text
+
+
+def test_a_check_that_fails_on_other_values_keeps_the_short_form():
+    from pixlang.executor.reports import format_summary
+
+    ex = Executor(registry=registry)
+    ex.run(parse("SET a 0.5\nCHECK $a == 0.25\n"))
+    assert "[0.5, 0.25]" in format_summary(ex.report())
+
+
+def test_check_report_keeps_raw_operands_and_console_shows_the_distinguishing_digits():
+    from pixlang.executor.reports import format_summary, report_dict
+
+    ex = Executor(registry=registry)
+    ex.run(parse(SIX_ISH + "CHECK $area_mm == 6\n"))
+    report = ex.report()
+    assert report_dict(report)["checks"][0]["operands"] == [6.000000000000001, 6]
+    assert "[6.000000000000001, 6]" in format_summary(report)

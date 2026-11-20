@@ -33,7 +33,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -840,19 +840,19 @@ class Executor:
         comparison = isinstance(cond, Binary) and cond.op in memory._COMPARE
         actual = operands[0] if comparison else None
         if comparison:
-            desc = f"{_cond_text(cond.left)} {cond.op} {_short(operands[1])}"
+            desc = f"{_cond_text(cond.left)} {cond.op} {display_value(operands[1], operands)}"
         else:
             desc = stmt.cond_text or expr_source(cond)
 
         if self.verbose:
             tick = "✓" if passed else "✗"
-            got = f"  (actual={_short(actual)})" if actual is not None else ""
+            got = f"  (actual={display_value(actual, operands)})" if actual is not None else ""
             print(f"  {tick}  ASSERT {desc}{got}  {'OK' if passed else 'FAIL'}")
 
         if not passed:
             message = interpolate(stmt.message, self._lookup, _short)
             custom = f" — {message}" if message else ""
-            got = f", but got {_short(actual)}" if actual is not None else ""
+            got = f", but got {display_value(actual, operands)}" if actual is not None else ""
             self._record(Check(
                 text=stmt.cond_text or desc, passed=False,
                 message=message or f"{desc}{got}",
@@ -1354,6 +1354,23 @@ def _cond_text(node: Any) -> str:
     text = expr_source(node)
     if isinstance(node, Binary) and text.startswith("(") and text.endswith(")"):
         text = text[1:-1]
+    return text
+
+
+def display_value(v: Any, compared: Sequence[Any] = ()) -> str:
+    """Compact display of a value, in full when rounding would hide how it differs from *compared*.
+
+    A measured 6.000000000000001 shown as 6 next to a limit of 6 explains
+    nothing, so a float whose short text equals that of a different compared
+    number is written with its shortest round-trip digits.
+    """
+    text = _short(v)
+    if not isinstance(v, (float, np.floating)):
+        return text
+    numbers = (o for o in compared
+               if isinstance(o, (int, float, np.number)) and not isinstance(o, bool))
+    if any(o != v and _short(o) == text for o in numbers):
+        return repr(float(v))
     return text
 
 
