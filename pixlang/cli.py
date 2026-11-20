@@ -203,9 +203,13 @@ def _cmd_run(args, force_batch: bool = False):
     from pixlang import Executor, registry
     from pixlang.batch.engine import BatchRunner, find_glob_commands
     from pixlang.config import load_config
-    from pixlang.executor.reports import ReportError, format_summary, validate_report_spec
+    from pixlang.executor.reports import (
+        ReportError,
+        format_summary,
+        report_for,
+        validate_report_spec,
+    )
     from pixlang.executor.results import EXIT_ERROR, exit_code
-    from pixlang.parser import PixAssertionError
 
     path = _require_file(args.file, EXIT_ERROR)
     cfg  = load_config(path)
@@ -260,8 +264,7 @@ def _cmd_run(args, force_batch: bool = False):
         failure = e
         _print_error(_failure_message(e, verbose))
 
-    rejected = isinstance(failure, PixAssertionError)     # recorded as a failed check
-    report = ex.report(error=None if rejected else failure)
+    report = report_for(ex, failure)
     print()
     print(format_summary(report, Style()), end="")
     _write_reports(args.report, [report], batch=False)
@@ -349,15 +352,16 @@ def _cmd_lint(filepath, var_specs=()):
 def _cmd_watch(args):
     from pixlang import registry
     from pixlang.config import load_config
+    from pixlang.executor.results import EXIT_ERROR
     from pixlang.watcher import Watcher
 
-    path = _require_file(args.file)
+    path = _require_file(args.file, EXIT_ERROR)
     cfg = load_config(path)
     loader = _make_loader(args, path, cfg)
     Watcher(path, registry, verbose=args.verbose or cfg.verbose,
             interval=args.interval, lint=not args.no_lint,
             plugin_loader=loader if loader is not None else False,
-            variables=_variables(cfg, args.var)).run()
+            variables=_variables(cfg, args.var, EXIT_ERROR)).run()
 
 
 # ── validate ──────────────────────────────────────────────────────────────────

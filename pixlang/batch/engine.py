@@ -43,9 +43,8 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional
 import cv2
 
 from pixlang.commands.limits import check_image_file
-from pixlang.executor.reports import format_operands
+from pixlang.executor.reports import format_operands, report_for
 from pixlang.executor.results import RunReport, Verdict, exit_code
-from pixlang.parser.errors import PixAssertionError
 
 if TYPE_CHECKING:
     from pixlang.commands.registry import CommandRegistry
@@ -346,9 +345,7 @@ class BatchRunner:
                 failure = e
                 results["failed"] += 1
                 results["files"].append({"path": str(file_path), "ok": False, "error": str(e)})
-            rejected = isinstance(failure, PixAssertionError)
-            report = ex.report(input_path=str(file_path),
-                               error=None if rejected else failure)
+            report = report_for(ex, failure, input_path=str(file_path))
             self.reports.append(report)
             print(self._file_line(report, label, st), file=out)
 

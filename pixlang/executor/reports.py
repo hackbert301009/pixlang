@@ -14,6 +14,7 @@ from pixlang._style import Style
 from pixlang.commands.confine import PathGuard
 from pixlang.executor.engine import display_value
 from pixlang.executor.results import Check, Measurement, RunReport, Verdict
+from pixlang.parser import PixAssertionError
 
 REPORT_SCHEMA = 1
 DURATION_DIGITS = 1
@@ -43,6 +44,16 @@ def format_value(value: Any, compared: Sequence[Any] = ()) -> str:
 
 def format_operands(check: Check) -> str:
     return ", ".join(format_value(v, check.operands) for v in check.operands)
+
+
+def report_for(executor, failure: Optional[BaseException], **fields) -> RunReport:
+    """The report of a run that ended with *failure* (or none).
+
+    A failed ASSERT is already recorded as a failed check, so it is a FAIL
+    verdict and not an error.
+    """
+    rejected = isinstance(failure, PixAssertionError)
+    return executor.report(error=None if rejected else failure, **fields)
 
 
 def format_summary(report: RunReport, style: Optional[Style] = None) -> str:
