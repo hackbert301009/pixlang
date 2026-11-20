@@ -613,9 +613,9 @@ not touched by later geometry changes: its coordinates belong to the image
 
 Commands in the `Metrology` category measure; none of them changes the
 image. Results land in variables (like `STATS`) and, for vectors, in typed
-buffers. Read results with a bare name (`ASSERT cal_dist_mm < 6.1`) or `$name`;
-the linter does not yet know which variables a command defines, so `$name`
-may be reported as PX005.
+buffers. Read results with `$name` (`ASSERT $cal_dist_mm < 6.1`) or a bare
+name. Every command declares what it writes, so the linter (PX005) and the
+editor's autocomplete know `$cal_n` after `CALIPER` and not before.
 
 ### Conventions
 

@@ -16,9 +16,9 @@ CALIBRATE_FROM 20 40 120 40 5
 
 # Both edges must be found (min_edges 2), otherwise the run stops here.
 CALIPER 20 10 200 60 h any 20 1.5 2
-ASSERT cal_n == 2
-ASSERT cal_pos1 > 59 and cal_pos1 < 60
-ASSERT cal_dist_mm > 5.95 and cal_dist_mm < 6.05 "width out of tolerance"
+ASSERT $cal_n == 2
+ASSERT 59 < $cal_pos1 < 60
+ASSERT 5.95 < $cal_dist_mm < 6.05 "width out of tolerance"
 
 PRINT_INFO
 SAVE "examples/v05/out/measure_width.png"

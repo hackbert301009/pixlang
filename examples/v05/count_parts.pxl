@@ -22,13 +22,12 @@ SET tray[140:141, 300:301] 255
 USE tray
 
 BLOBS $GOOD_MIN_AREA
-ASSERT blobs_n == $EXPECTED_PARTS "expected $EXPECTED_PARTS parts, found $blobs_n"
-ASSERT blobs_total_area == 5 * 1600
+ASSERT $blobs_n == $EXPECTED_PARTS "expected $EXPECTED_PARTS parts, found $blobs_n"
+ASSERT $blobs_total_area == 5 * 1600
 
 SORT_BLOBS x                        # slot 0 is the leftmost part
 ASSERT blobs[0, 0] == 20 and blobs[4, 0] == 340
 
 DRAW_BLOBS
-SET found blobs_n
-DRAW_TEXT ("parts: " + $found) 10 150 0.6 255 255 255 1 "simplex"
+DRAW_TEXT ("parts: " + $blobs_n) 10 150 0.6 255 255 255 1 "simplex"
 SAVE "examples/v05/out/count_parts.png"
