@@ -6,6 +6,8 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Added
+- **Blob analysis.** `BLOBS [min_area] [max_area] [polarity] [connectivity]` measures the connected components of a binary mask into the float64 buffer `blobs` (x, y, w, h, cx, cy, area, perimeter, angle, circularity, aspect; largest first) and sets `blobs_n` / `blobs_total_area`; the kept contours are attached to the image for `DRAW_BOUNDING_BOXES`, `DRAW_CONTOURS` and `_.contour_count`. With a variable `mm_per_px`, millimetre columns are appended. `SORT_BLOBS <column> [asc|desc]` orders the table and contours (left to right: `SORT_BLOBS x`), `DRAW_BLOBS [thickness] [numbers]` draws them numbered. See `docs/LANGUAGE.md` section 15 and `examples/v05/count_parts.pxl`.
+- Commands declare `geometry="preserves"|"changes"` when registered (default `"changes"`).
 - **Editor step debugger.** Breakpoints (gutter click / `F9`, optional condition as a PixLang expression), Continue / Step Over / Step Into / Step Out / Pause / Stop (`F8`, `F10`, `F11`, `Shift+F11`, `F6`, `Shift+F5`; start with `Ctrl/Cmd+Shift+D`). A Debug side view shows the call stack, typed variables, user Watch expressions (read-only evaluation: assignments, commands and FUNC calls are rejected), buffers with change-aware thumbnails and breakpoints; the current line, preview image, flow diagram, Output and Timing follow each pause. Sessions run under the normal sandbox, count only running time towards the run timeout and are stopped after 10 idle minutes.
 - Editor API: `POST /api/debug/start`, `GET /api/debug/<id>/state?wait=<seq>&timeout=<s>` (long-poll), `POST /api/debug/<id>/{control,breakpoints,watch,evaluate}`, `POST /api/debug/stop`. The final state carries the same payload as `/api/run`.
 - `pixlang run` / `batch` check the pipeline before executing anything: unknown commands (with did-you-mean) and link errors are reported as `file:line:col` up front instead of after a slow `LOAD`. Plugins are loaded first, honouring the trust model. `--no-preflight` skips the check.
@@ -20,6 +22,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- **Contours no longer outlive their image.** After `RESIZE`, `CROP`, `ROTATE`, `ROTATE90`, `FLIP`, `PAD`, `AUTO_CROP` or `WARP_PERSPECTIVE`, `_.contour_count` kept reporting the contours of the old geometry; contours and `CONNECTED_COMPONENTS` results are now dropped when a command changes geometry. A plugin command that does not declare `geometry="preserves"` is treated as changing it, so it also drops them.
 - **Chained comparisons now work.** `ASSERT 0 < $n < 10` used to parse as `(0 < n) < 10` and always passed; it now means `0 < n and n < 10` with the middle operand evaluated once. Comparing a bool with a number using `<`, `>`, `<=` or `>=` is now an error (`==` / `!=` still work).
 
 - `--verbose` no longer prints a Python traceback for a failed `ASSERT`, a runtime error, a syntax error or a link error; only unexpected internal exceptions get one.
