@@ -511,17 +511,8 @@ def register_all(r: CommandRegistry):
             raise ValueError(f"[DRAW_TEXT] Unknown font '{font}'. Valid: {valid}")
         canvas = _color_canvas(img)
         colour = _color(canvas, b_col, g_col, r_col)
-        args = (str(text), (int(x), int(y)), _FONT_MAP[font_key], float(scale))
-        if canvas.dtype == np.uint8:
-            cv2.putText(canvas, *args, colour, max(1, int(thickness)), cv2.LINE_AA)
-        else:
-            # Some OpenCV builds only rasterise text into 8-bit images: draw an
-            # anti-aliased 8-bit coverage mask and composite it at full depth.
-            mask = np.zeros(canvas.shape[:2], np.uint8)
-            cv2.putText(mask, *args, 255, max(1, int(thickness)), cv2.LINE_AA)
-            cov = (mask.astype(np.float64) / 255.0)[:, :, None]
-            col = np.array(colour, dtype=np.float64)[None, None, :]
-            canvas = _cast(canvas.astype(np.float64) * (1 - cov) + col * cov, canvas.dtype)
+        canvas = _put_text(canvas, str(text), (int(x), int(y)), _FONT_MAP[font_key],
+                           float(scale), colour, max(1, int(thickness)))
         return _wrap(canvas, meta)
 
     # ── CHECKPOINT / OVERLAY ──────────────────────────────────────────────────
@@ -847,6 +838,21 @@ def _color(canvas: np.ndarray, b: float, g: float, r: float) -> tuple:
         top = _value_max(canvas)
         col.append(int(top) if np.issubdtype(canvas.dtype, np.integer) else float(top))
     return tuple(col)
+
+
+def _put_text(canvas: np.ndarray, text: str, origin: tuple, font: int, scale: float,
+              colour: tuple, thickness: int) -> np.ndarray:
+    """cv2.putText for any depth; returns the canvas (a new array for non-8-bit input)."""
+    if canvas.dtype == np.uint8:
+        cv2.putText(canvas, text, origin, font, scale, colour, thickness, cv2.LINE_AA)
+        return canvas
+    # Some OpenCV builds only rasterise text into 8-bit images: draw an
+    # anti-aliased 8-bit coverage mask and composite it at full depth.
+    mask = np.zeros(canvas.shape[:2], np.uint8)
+    cv2.putText(mask, text, origin, font, scale, 255, thickness, cv2.LINE_AA)
+    cov = (mask.astype(np.float64) / 255.0)[:, :, None]
+    col = np.array(colour, dtype=np.float64)[None, None, :]
+    return _cast(canvas.astype(np.float64) * (1 - cov) + col * cov, canvas.dtype)
 
 
 def _write_image(cmd: str, path: str, img: np.ndarray) -> Path:
