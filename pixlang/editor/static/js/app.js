@@ -821,9 +821,9 @@ function wire() {
   for (const t of $$(".bottom-panel .tab")) t.addEventListener("click", () => showBottom(t.dataset.bottom));
   for (const t of $$(".right-tabs .tab")) t.addEventListener("click", () => { showRightTab(t.dataset.right); if (t.dataset.right === "flow") drawFlow(); });
   for (const t of $$(".mobile-tabs [data-view]")) t.addEventListener("click", () => setView(t.dataset.view));
-  rovingTabs($(".bottom-panel .tabs"), ".tab");
+  rovingTabs($(".bottom-panel .tabs-list"), ".tab");
   rovingTabs($(".right-tabs"), ".tab");
-  rovingTabs($(".activitybar"), ".act");
+  rovingTabs($(".act-tabs"), ".act");
   rovingTabs($(".mobile-tabs"), "[data-view]");
   listKeys($("#file-list"));
   listKeys($("#cmd-list"));

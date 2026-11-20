@@ -20,10 +20,32 @@ function containerFor(key) {
   return $("#workbench");
 }
 
+const SPLITTER_PANES = { sidebar: "#sidebar", right: ".right", bottom: ".bottom-panel", flow: ".flow-pane" };
+
 function applySize(key, value) {
   const s = SIZES[key];
   if (s.unit === "frac") root.style.setProperty(s.varName, (value * 100).toFixed(2) + "%");
   else root.style.setProperty(s.varName, Math.round(value) + "px");
+  syncSplitters();
+}
+
+/** Keep each separator's ARIA value in step with the size of the pane it resizes. */
+function syncSplitters() {
+  for (const sp of $$(".splitter[data-split]")) {
+    const key = sp.dataset.split;
+    const s = SIZES[key];
+    const pane = $(SPLITTER_PANES[key]);
+    if (!s || !pane) continue;
+    const box = pane.getBoundingClientRect();
+    const total = containerFor(key).getBoundingClientRect();
+    const horizontal = s.axis === "x";
+    const longest = horizontal ? total.width : total.height;
+    const high = Math.max(s.min, Math.round(s.max <= 1 ? s.max * longest : s.max));
+    const now = Math.round(horizontal ? box.width : box.height);
+    sp.setAttribute("aria-valuemin", String(s.min));
+    sp.setAttribute("aria-valuemax", String(high));
+    sp.setAttribute("aria-valuenow", String(Math.min(Math.max(now, s.min), high)));
+  }
 }
 
 export function initLayout({ onResize } = {}) {
@@ -94,12 +116,20 @@ export function initLayout({ onResize } = {}) {
     });
   }
 
+  // panes also change size without a drag: window resize, sidebar and bottom toggles
+  const sizes = new ResizeObserver(syncSplitters);
+  for (const selector of Object.values(SPLITTER_PANES)) {
+    const pane = $(selector);
+    if (pane) sizes.observe(pane);
+  }
+  syncSplitters();
+
   // Bottom panel collapse state, flow pane visibility
   const ui = store.getObject("ui");
   if (ui.bottom === "collapsed") app().dataset.bottom = "collapsed";
   if (ui.flow === "hidden") app().dataset.flow = "hidden";
   if (ui.sidebar === "closed" || window.innerWidth < 1024) app().dataset.sidebar = "closed";
-  $("#act-flow").setAttribute("aria-selected", String(app().dataset.flow !== "hidden"));
+  $("#act-flow").setAttribute("aria-pressed", String(app().dataset.flow !== "hidden"));
 }
 
 function saveUi(patch) {
@@ -150,7 +180,7 @@ export function toggleFlowPane(force) {
     return;
   }
   if (hidden) a.dataset.flow = "hidden"; else delete a.dataset.flow;
-  $("#act-flow").setAttribute("aria-selected", String(!hidden));
+  $("#act-flow").setAttribute("aria-pressed", String(!hidden));
   saveUi({ flow: hidden ? "hidden" : "shown" });
 }
 
