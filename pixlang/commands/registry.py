@@ -24,8 +24,9 @@ from __future__ import annotations
 import contextlib
 import difflib
 import inspect
+import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from .confine import PATH_MODES, PATH_PARAM_NAMES
 
@@ -38,6 +39,8 @@ GEOMETRY_MODES = (PRESERVES_GEOMETRY, CHANGES_GEOMETRY)
 GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels")
 
 _SKIP_PARAMS = ("image", "_ctx")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
 _TYPE_NAMES = {int: "int", float: "float", str: "str", bool: "bool"}
 _TRUE = {"true", "yes", "on", "1"}
 _FALSE = {"false", "no", "off", "0"}
@@ -56,6 +59,8 @@ class CommandInfo:
     paths: Dict[str, str] = field(default_factory=dict)   # parameter -> read|write|glob|template
     shadowed: Optional[CommandInfo] = field(default=None, repr=False)
     geometry: str = CHANGES_GEOMETRY   # see CommandRegistry.register
+    defines: Tuple[str, ...] = ()   # variables the command writes, see CommandRegistry.register
+    buffers: Tuple[str, ...] = ()   # buffer slots the command writes
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -99,6 +104,26 @@ class CommandInfo:
                 default = None if p.default is inspect.Parameter.empty else p.default
                 slots.append((i, mode, default))
         return slots
+
+    def written_names(self, values: Sequence[Optional[str]]) -> Tuple[List[str], List[str]]:
+        """``(variables, buffers)`` this call writes, given its argument values in order.
+
+        A ``{param}`` placeholder takes the value of that parameter (its default
+        when the call leaves it out). A value that is ``None`` or not a valid name
+        leaves the placeholder in the result, so callers can tell the name is
+        only known as a pattern.
+        """
+        bound = {}
+        for i, p in enumerate(self._arg_params):
+            value = values[i] if i < len(values) else (
+                None if p.default is inspect.Parameter.empty else p.default)
+            bound[p.name] = value if isinstance(value, str) and _NAME.fullmatch(value) else None
+
+        def expand(name: str) -> str:
+            return _PLACEHOLDER.sub(
+                lambda m: bound[m.group(1)] or m.group(0), name)
+
+        return [expand(n) for n in self.defines], [expand(n) for n in self.buffers]
 
     @property
     def undeclared_paths(self) -> List[str]:
@@ -157,7 +182,8 @@ class CommandRegistry:
 
     def register(self, name: str, *, source: str = "builtin", allow_override: bool = False,
                  category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
-                 geometry: str = CHANGES_GEOMETRY):
+                 geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
+                 buffers: Sequence[str] = ()):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
@@ -171,6 +197,11 @@ class CommandRegistry:
         labels) is dropped. The default is ``"changes"``: a command that forgets
         to declare costs a re-run of FIND_CONTOURS, while the opposite default
         would silently report coordinates that no longer match the image.
+
+        ``defines`` and ``buffers`` name the variables and buffer slots the
+        command writes into the context, so the linter and the editor know them
+        before the pipeline runs. A name may contain ``{param}``, replaced by the
+        argument of that parameter (``STATS`` writes ``{prefix}_mean``).
         """
         if geometry not in GEOMETRY_MODES:
             raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
@@ -191,13 +222,15 @@ class CommandRegistry:
                 sig = None
             accepts_ctx = sig is not None and "_ctx" in sig.parameters
             declared = _check_paths(key, sig, paths or {})
+            written = _check_names(key, sig, "defines", defines)
+            slots = _check_names(key, sig, "buffers", buffers)
             origin = self._origin_stack[-1] if self._origin_stack else source
             cat = category or ("Plugin" if source != self.BUILTIN_SOURCE else "")
             self._commands[key] = CommandInfo(
                 name=key, fn=fn, source=source, doc=doc,
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
-                geometry=geometry,
+                geometry=geometry, defines=written, buffers=slots,
             )
             return fn
         return decorator
@@ -372,6 +405,22 @@ def _check_paths(name: str, sig: Optional[inspect.Signature],
             raise ValueError(f"[PixLang Registry] {name}: variadic parameter '{pname}' "
                              "cannot be a path")
     return dict(paths)
+
+
+def _check_names(cmd: str, sig: Optional[inspect.Signature], what: str,
+                 names: Sequence[str]) -> Tuple[str, ...]:
+    if isinstance(names, str):
+        raise ValueError(f"[PixLang Registry] {cmd}: {what} must be a sequence of names, "
+                         f"got the string {names!r}")
+    params = set(sig.parameters) - set(_SKIP_PARAMS) if sig is not None else set()
+    for name in names:
+        for placeholder in _PLACEHOLDER.findall(name):
+            if placeholder not in params:
+                raise ValueError(f"[PixLang Registry] {cmd}: {what} entry {name!r} names "
+                                 f"no parameter '{placeholder}'")
+        if not _NAME.fullmatch(_PLACEHOLDER.sub("x", name)):
+            raise ValueError(f"[PixLang Registry] {cmd}: {what} entry {name!r} is not a valid name")
+    return tuple(names)
 
 
 def _doc_syntax(doc: str, name: str) -> str:

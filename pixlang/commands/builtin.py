@@ -63,7 +63,7 @@ GEOMETRY_CHANGING = {
 
 
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
-             paths: Optional[dict] = None):
+             paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = ()):
     """Register a built-in, preserving input metadata on bare-array results.
 
     ``fresh=True`` marks loaders whose result must not inherit metadata.
@@ -78,7 +78,7 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
                 return _carry_meta(fn, image, fn(image, *args, **kwargs))
         geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
         r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
-                   geometry=geometry)(target)
+                   geometry=geometry, defines=defines, buffers=buffers)(target)
         return target
     return deco
 
@@ -517,7 +517,7 @@ def register_all(r: CommandRegistry):
 
     # ── CHECKPOINT / OVERLAY ──────────────────────────────────────────────────
 
-    @_command(r, "CHECKPOINT")
+    @_command(r, "CHECKPOINT", buffers=("{name}",))
     def cmd_checkpoint(image, name: str = "default", _ctx: dict = None):
         """CHECKPOINT [name]  — save a named snapshot of the current image state.
 
@@ -1016,7 +1016,7 @@ def register_v03(r):
 def register_v04(r):
     """Register v0.4 commands into an existing registry."""
 
-    @_command(r, "COMPARE")
+    @_command(r, "COMPARE", buffers=("diff",))
     def cmd_compare(image, checkpoint_name: str = "default", _ctx: dict = None):
         """COMPARE ["checkpoint"]  — compute diff metrics vs a named checkpoint.
 

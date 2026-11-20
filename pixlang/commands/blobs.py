@@ -116,7 +116,8 @@ def _check_window(min_area: int, max_area: int) -> None:
 
 def register_blobs(r: CommandRegistry) -> None:
 
-    @_command(r, "BLOBS")
+    @_command(r, "BLOBS", defines=("blobs_n", "blobs_total_area", "blobs_total_area_mm2"),
+              buffers=(BLOBS_BUFFER,))
     def cmd_blobs(image, min_area: int = 0, max_area: int = 0, polarity: str = "bright",
                   connectivity: int = 8, _ctx: dict = None):
         """BLOBS [min_area] [max_area] [polarity] [connectivity]  — measure the connected blobs of a binary mask.
@@ -188,7 +189,7 @@ def register_blobs(r: CommandRegistry) -> None:
         result["contours"] = contours
         return result
 
-    @_command(r, "SORT_BLOBS")
+    @_command(r, "SORT_BLOBS", buffers=(BLOBS_BUFFER,))
     def cmd_sort_blobs(image, column: str, order: str = "asc", _ctx: dict = None):
         """SORT_BLOBS <column> [asc|desc]  — reorder the "blobs" table and the image's contours by a column.
 

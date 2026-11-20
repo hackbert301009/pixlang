@@ -134,8 +134,9 @@ def _angle_of(vector: np.ndarray) -> float:
 
 def register(r):
     """Register the metrology commands."""
+    scale_names = ("mm_per_px", "px_per_mm")
 
-    @_command(r, "CALIBRATE")
+    @_command(r, "CALIBRATE", defines=scale_names)
     def cmd_calibrate(image, mm_per_px: float, _ctx: dict = None):
         """CALIBRATE <mm_per_px> — set the scale: $mm_per_px and $px_per_mm.
 
@@ -149,10 +150,13 @@ def register(r):
         v["px_per_mm"] = 1.0 / mm_per_px
         return image
 
-    @_command(r, "CALIBRATE_FROM")
+    @_command(r, "CALIBRATE_FROM", defines=scale_names)
     def cmd_calibrate_from(image, x1: float, y1: float, x2: float, y2: float,
                            known_mm: float, _ctx: dict = None):
-        """CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm> — set the scale from two points a known distance apart."""
+        """CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm> — set the scale from two points a known distance apart.
+
+        Sets $mm_per_px and $px_per_mm like CALIBRATE.
+        """
         length = math.hypot(x2 - x1, y2 - y1)
         if length == 0:
             raise ValueError("[CALIBRATE_FROM] the two points are identical")
@@ -160,7 +164,9 @@ def register(r):
             raise ValueError(f"[CALIBRATE_FROM] known_mm must be > 0, got {known_mm!r}")
         return cmd_calibrate(image, known_mm / length, _ctx=_ctx)
 
-    @_command(r, "CALIPER")
+    @_command(r, "CALIPER", buffers=("cal_edges",),
+              defines=("cal_n", "cal_pos1", "cal_pos2", "cal_dist", "cal_dist_mm",
+                       "cal_score1", "cal_score2"))
     def cmd_caliper(image, x: int, y: int, w: int, h: int, direction: str = "h",
                     polarity: str = "any", threshold: float = 20.0, sigma: float = 1.0,
                     min_edges: int = 1, _ctx: dict = None):
@@ -220,7 +226,8 @@ def register(r):
         _store_buffer(_ctx, "cal_edges", edges if len(edges) else None)
         return image
 
-    @_command(r, "LINE_PROFILE")
+    @_command(r, "LINE_PROFILE", buffers=("profile",),
+              defines=("profile_len", "profile_min", "profile_max", "profile_mean"))
     def cmd_line_profile(image, x1: float, y1: float, x2: float, y2: float, width: int = 1,
                          _ctx: dict = None):
         """LINE_PROFILE <x1> <y1> <x2> <y2> [width=1] — intensity along a line (bilinear, averaged over width px).
@@ -258,7 +265,8 @@ def register(r):
                  profile_max=float(profile.max()), profile_mean=float(profile.mean()))
         return image
 
-    @_command(r, "FIT_RECT")
+    @_command(r, "FIT_RECT",
+              defines=("rect_cx", "rect_cy", "rect_w", "rect_h", "rect_angle"))
     def cmd_fit_rect(image, _ctx: dict = None):
         """FIT_RECT — minimum-area rectangle around the largest foreground blob.
 
@@ -288,7 +296,8 @@ def register(r):
                  rect_angle=float(angle))
         return image
 
-    @_command(r, "FIT_CIRCLE")
+    @_command(r, "FIT_CIRCLE",
+              defines=("circle_cx", "circle_cy", "circle_r", "circle_err"))
     def cmd_fit_circle(image, _ctx: dict = None):
         """FIT_CIRCLE — least-squares circle through the outline of the largest foreground blob.
 
@@ -314,7 +323,8 @@ def register(r):
                  circle_err=float(math.sqrt(np.mean(residual ** 2))))
         return image
 
-    @_command(r, "FIND_TEMPLATE", paths={"path": "read"})
+    @_command(r, "FIND_TEMPLATE", paths={"path": "read"},
+              defines=("tpl_found", "tpl_score", "tpl_x", "tpl_y", "tpl_cx", "tpl_cy"))
     def cmd_find_template(image, path: str, min_score: float = 0.8, search_x: int = None,
                           search_y: int = None, search_w: int = None, search_h: int = None,
                           _ctx: dict = None):
