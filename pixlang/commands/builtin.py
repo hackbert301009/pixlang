@@ -34,7 +34,7 @@ import cv2
 import numpy as np
 
 from .limits import check_array, check_image_file
-from .registry import CommandRegistry, _carry_meta
+from .registry import CHANGES_GEOMETRY, PRESERVES_GEOMETRY, CommandRegistry, _carry_meta
 
 # Command name → category, used by `pixlang commands` and the editor.
 CATEGORIES = {
@@ -54,6 +54,13 @@ CATEGORIES = {
     "CHECKPOINT": "Composition", "OVERLAY": "Composition", "BLEND": "Composition",
 }
 
+# Commands whose output pixels do not sit where the input pixels did. Anything
+# not listed keeps geometry; tests/test_command_geometry.py pins every command.
+GEOMETRY_CHANGING = {
+    "LOAD", "RESIZE", "RESIZE_PERCENT", "CROP", "ROTATE", "FLIP", "AUTO_CROP",
+    "LOAD_RAW", "PAD", "ROTATE90", "WARP_PERSPECTIVE",
+}
+
 
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
              paths: Optional[dict] = None):
@@ -69,7 +76,9 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
             @functools.wraps(fn)
             def target(image, *args, **kwargs):
                 return _carry_meta(fn, image, fn(image, *args, **kwargs))
-        r.register(name, category=CATEGORIES.get(name, ""), paths=paths)(target)
+        geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
+        r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
+                   geometry=geometry)(target)
         return target
     return deco
 

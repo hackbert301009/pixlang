@@ -106,9 +106,11 @@ def register_batch_commands(registry: CommandRegistry) -> None:
         return loaded
 
     cmd_load_glob.fresh_image = True
-    registry.register("LOAD_GLOB", category="I/O", paths={"pattern": "glob"})(cmd_load_glob)
+    registry.register("LOAD_GLOB", category="I/O", paths={"pattern": "glob"},
+                      geometry="changes")(cmd_load_glob)
 
-    @registry.register("SAVE_EACH", category="I/O", paths={"template": "template"})
+    @registry.register("SAVE_EACH", category="I/O", paths={"template": "template"},
+                       geometry="preserves")
     def cmd_save_each(image, template: str, _ctx: dict = None):
         """SAVE_EACH "output/{stem}_result.png"  — save each batch image with template name.
 
