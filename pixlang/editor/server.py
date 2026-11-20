@@ -43,6 +43,8 @@ from pixlang.commands.confine import PathConfinementError, PathGuard
 from pixlang.commands.limits import ArrayLimits
 from pixlang.commands.registry import CommandInfo, CommandRegistry
 from pixlang.executor.engine import Executor
+from pixlang.executor.reports import report_dict
+from pixlang.executor.results import RunReport, verdict_of
 from pixlang.linter import Linter
 from pixlang.parser import parse as pxl_parse
 from pixlang.parser.ast_nodes import (
@@ -50,19 +52,23 @@ from pixlang.parser.ast_nodes import (
     AssertStmt,
     ASTNode,
     BareIdent,
+    CheckStmt,
     Command,
     Expr,
     ForBlock,
     IfBlock,
     IncludeStmt,
+    MeasureStmt,
     Pipeline,
     RepeatBlock,
     RoiBlock,
     SetVar,
     VarRef,
+    VerdictStmt,
     WhileBlock,
     expr_source,
 )
+from pixlang.parser.errors import PixAssertionError
 
 from .rungate import RunBlocked, RunGate, capture_thread_stdout
 
@@ -236,9 +242,23 @@ class FlowBuilder:
                     "name": "INCLUDE", "label": "INCLUDE", "args": fmt_value(s.path),
                     "line": line, "category": "Include"}
         if isinstance(s, AssertStmt):
-            a = f"{s.subject} {s.op} {fmt_value(s.expected)}"
+            a = s.cond_text or f"{s.subject} {s.op} {fmt_value(s.expected)}"
             return {"id": self.new_id("assert"), "kind": "stmt", "type": "assert",
                     "name": "ASSERT", "label": "ASSERT", "args": a,
+                    "line": line, "category": "Assert"}
+        if isinstance(s, MeasureStmt):
+            a = f"{s.name} = {fmt_value(s.value)}" + (f" {s.unit}" if s.unit else "")
+            return {"id": self.new_id("measure"), "kind": "stmt", "type": "measure",
+                    "name": "MEASURE", "label": "MEASURE", "args": a,
+                    "line": line, "category": "Variable"}
+        if isinstance(s, CheckStmt):
+            return {"id": self.new_id("check"), "kind": "stmt", "type": "check",
+                    "name": "CHECK", "label": "CHECK", "args": s.cond_text,
+                    "line": line, "category": "Assert"}
+        if isinstance(s, VerdictStmt):
+            return {"id": self.new_id("verdict"), "kind": "stmt", "type": "verdict",
+                    "name": "VERDICT", "label": "VERDICT",
+                    "args": f"FAIL {fmt_value(s.message)}" if s.reject else "",
                     "line": line, "category": "Assert"}
         if isinstance(s, IfBlock):
             cond = (getattr(s, "cond_text", "")
@@ -849,7 +869,24 @@ def empty_run_payload(run_id: str) -> dict:
             "before": None, "checkpoints": [], "partial": False, "stdout": "",
             "stats": {"commands_executed": 0, "total_ms": 0.0, "command_times": {},
                       "line_times": {}},
-            "visited_lines": [], "error": None, "error_info": None}
+            "visited_lines": [], "error": None, "error_info": None,
+            "verdict": "ERROR", "results": [], "checks": []}
+
+
+def _inspection(executor: _CapturingExecutor, err: str | None, exc: BaseException | None,
+                root: Path) -> dict:
+    """Verdict, measurements and checks of the run, with workspace-relative file names."""
+    failure = None
+    if err is not None and not isinstance(exc, PixAssertionError):
+        failure = exc if exc is not None else RuntimeError(err)
+    report = RunReport(pipeline=str(executor.pipeline_path or ""), input=None,
+                       verdict=verdict_of(executor.results, failure),
+                       duration_ms=0.0, results=executor.results)
+    doc = report_dict(report)
+    for entry in doc["results"] + doc["checks"]:
+        if entry["file"]:
+            entry["file"] = _display_path(entry["file"], root)
+    return {"verdict": doc["verdict"], "results": doc["results"], "checks": doc["checks"]}
 
 
 def build_run_payload(*, run_id: str, executor: _CapturingExecutor, code: str,
@@ -941,6 +978,7 @@ def build_run_payload(*, run_id: str, executor: _CapturingExecutor, code: str,
     return {
         "run_id": run_id,
         "ok": err is None,
+        **_inspection(executor, err, exc, root),
         "image_b64": _image_to_b64(final_arr),
         "image": ref("final", final_arr),
         "before": ref("before", before_arr),
