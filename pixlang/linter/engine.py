@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import difflib
 import enum
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, List, Optional, Set
@@ -352,7 +353,31 @@ def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
     return diags
 
 
-def _defs_in(stmts: List[Any]) -> Set[str]:
+def _template_pattern(name: str) -> re.Pattern[str]:
+    parts = re.split(r"\{\w+\}", name)
+    return re.compile(r"\w+".join(re.escape(p) for p in parts))
+
+
+def _literal_name(arg: Any) -> Optional[str]:
+    if isinstance(arg, str):
+        return arg
+    return arg.name if isinstance(arg, BareIdent) else None
+
+
+def _declared_variables(cmd: Command, registry) -> tuple:
+    """``(names, patterns)`` of the variables a registry command declares it writes.
+
+    A name that depends on an argument the pipeline does not spell out
+    literally can only be matched by shape, hence the patterns.
+    """
+    if registry is None or cmd.name not in registry:
+        return [], []
+    names, _ = registry.get_info(cmd.name).written_names([_literal_name(a) for a in cmd.args])
+    exact = [n for n in names if "{" not in n]
+    return exact, [_template_pattern(n) for n in names if "{" in n]
+
+
+def _defs_in(stmts: List[Any], registry=None) -> Set[str]:
     """Names any statement in *stmts* (recursively) defines."""
     names: Set[str] = set()
     for s in walk_statements(stmts):
@@ -364,7 +389,16 @@ def _defs_in(stmts: List[Any]) -> Set[str]:
             names.add(s.var_name)
         elif isinstance(s, RepeatBlock) and s.var_name:
             names.add(s.var_name)
+        elif isinstance(s, Command):
+            names.update(_declared_variables(s, registry)[0])
     return names
+
+
+def _producers(registry) -> dict:
+    """Variable name -> name of a command that declares it (for error hints)."""
+    if registry is None:
+        return {}
+    return {n: info.name for info in registry.list_info() for n in info.defines if "{" not in n}
 
 
 class _Ref:
@@ -387,47 +421,62 @@ def _var_refs(stmt: Any) -> List[Any]:
 
 @_rule
 def rule_px005_undefined_variable(ctx, flat, registry):
-    """PX005 — $variable used before it is defined (SET / FOR / toml)."""
+    """PX005 — $variable used before it is defined (SET / FOR / toml / a command that writes it)."""
     diags: List[Diagnostic] = []
     reported: Set[str] = set()
-    all_globals = _defs_in(ctx.main_body) | ctx.config_vars
+    all_globals = _defs_in(ctx.main_body, registry) | ctx.config_vars
+    producers = _producers(registry)
+    patterns: List[re.Pattern[str]] = []
+    for cmd in _flatten(ctx.main_body):
+        patterns.extend(_declared_variables(cmd, registry)[1])
 
-    def check(stmts: List[Any], defined: Set[str]) -> None:
+    def note_definition(stmt: Any, defined: Set[str]) -> None:
+        if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
+            defined.add(stmt.var_name)
+        elif isinstance(stmt, MeasureStmt):
+            defined.add(stmt.name)
+        elif isinstance(stmt, Command):
+            defined.update(_declared_variables(stmt, registry)[0])
+
+    def is_defined(name: str, defined: Set[str], known_patterns: List[Any]) -> bool:
+        return name in defined or any(p.fullmatch(name) for p in known_patterns)
+
+    def hint(name: str) -> str:
+        if name in producers:
+            return f" ({producers[name]} writes it: run {producers[name]} first)"
+        return " (it is SET later — move the SET up)" if name in all_globals else ""
+
+    def check(stmts: List[Any], defined: Set[str], known_patterns: List[Any]) -> None:
         for stmt in stmts:
             if isinstance(stmt, FuncDef):
                 continue
             for ref in _var_refs(stmt):
-                if ref.var_name not in defined and ref.var_name not in reported:
+                if not is_defined(ref.var_name, defined, known_patterns) \
+                        and ref.var_name not in reported:
                     reported.add(ref.var_name)
-                    later = " (it is SET later — move the SET up)" \
-                        if ref.var_name in all_globals else ""
                     diags.append(_diag("PX005", Severity.ERROR,
                                        f"Variable '${ref.var_name}' is used but never "
-                                       f"defined with SET{later}.", ref))
-            if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
-                defined.add(stmt.var_name)
-            elif isinstance(stmt, MeasureStmt):
-                defined.add(stmt.name)
+                                       f"defined with SET{hint(ref.var_name)}.", ref))
+            note_definition(stmt, defined)
+            if isinstance(stmt, Command):
+                known_patterns.extend(_declared_variables(stmt, registry)[1])
             inner = set(defined)
             if isinstance(stmt, ForBlock):
                 inner.add(stmt.var_name)
             if isinstance(stmt, RepeatBlock):
                 inner |= {"ITER", "ITER1"} | ({stmt.var_name} if stmt.var_name else set())
             if isinstance(stmt, (RepeatBlock, ForBlock)) or type(stmt).__name__ == "WhileBlock":
-                inner |= _defs_in(stmt.body)    # defined on a previous iteration
+                inner |= _defs_in(stmt.body, registry)    # defined on a previous iteration
             for body in iter_child_bodies(stmt):
-                check(body, inner)
-            # a SET inside any branch counts as defined afterwards (lenient)
+                check(body, inner, known_patterns)
+            # a definition inside any branch counts as defined afterwards (lenient)
             for body in iter_child_bodies(stmt):
                 for s in walk_statements(body):
-                    if isinstance(s, SetVar) and s.target is None and s.var_name:
-                        defined.add(s.var_name)
-                    elif isinstance(s, MeasureStmt):
-                        defined.add(s.name)
+                    note_definition(s, defined)
 
-    check(ctx.main_body, set(ctx.config_vars))
+    check(ctx.main_body, set(ctx.config_vars), [])
     for fn in ctx.funcs.values():
-        check(fn.body, set(fn.params) | all_globals | _defs_in(fn.body))
+        check(fn.body, set(fn.params) | all_globals | _defs_in(fn.body, registry), list(patterns))
     return diags
 
 
@@ -538,9 +587,9 @@ def rule_px011_unknown_commands(ctx, flat, registry):
 def rule_px012_bare_word_typo(ctx, flat, registry):
     """PX012 — bare word that becomes a string but looks like a variable typo."""
     from pixlang.parser.parser import DTYPE_NAMES
-    defined = _defs_in(ctx.main_body) | ctx.config_vars
+    defined = _defs_in(ctx.main_body, registry) | ctx.config_vars
     for fn in ctx.funcs.values():
-        defined |= set(fn.params) | _defs_in(fn.body)
+        defined |= set(fn.params) | _defs_in(fn.body, registry)
     buffers = {s.name for s in walk_statements(ctx.main) if isinstance(s, (BufStmt, AllocStmt))}
     known = defined | buffers | set(DTYPE_NAMES) | {"_"}
     diags = []
@@ -568,9 +617,9 @@ IMAGE_SUBJECT_WORDS = ("width", "height", "channels", "depth", "min", "max",
 @_rule
 def rule_px013_bare_word_in_set(ctx, flat, registry):
     """PX013 — `SET n contour_count` stores the string, not the property."""
-    defined = _defs_in(ctx.main_body)
+    defined = _defs_in(ctx.main_body, registry)
     for fn in ctx.funcs.values():
-        defined |= set(fn.params) | _defs_in(fn.body)
+        defined |= set(fn.params) | _defs_in(fn.body, registry)
     defined |= ctx.config_vars
     defined |= {s.name for s in walk_statements(ctx.main) if isinstance(s, (BufStmt, AllocStmt))}
     diags = []
