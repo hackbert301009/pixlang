@@ -18,6 +18,9 @@ Statements
   WithBlock    WITH *p ... END
   IncludeStmt  INCLUDE "other.pxl"
   AssertStmt   ASSERT <expr> ["message"]
+  MeasureStmt  MEASURE name <expr> [unit]
+  CheckStmt    CHECK <expr> ["message"]
+  VerdictStmt  VERDICT [FAIL "reason"]
   FuncDef      [EXPORT] FUNC name(params) ... ENDFUNC
   ReturnStmt   RETURN [<expr>]
   GlobalStmt   GLOBAL a, b
@@ -328,6 +331,29 @@ class AssertStmt(ASTNode):
 
 
 @dataclass
+class MeasureStmt(ASTNode):
+    """MEASURE name <expr> [unit] — record a named result and set $name."""
+    name:  str = ""
+    value: Any = None
+    unit:  str = ""
+
+
+@dataclass
+class CheckStmt(ASTNode):
+    """CHECK <expr> ["message"] — a soft check: recorded, never stops the run."""
+    cond:      Any = None
+    cond_text: str = ""
+    message:   str = ""
+
+
+@dataclass
+class VerdictStmt(ASTNode):
+    """VERDICT — marks the end of the checks; VERDICT FAIL "reason" rejects the part."""
+    reject:  bool = False
+    message: str = ""
+
+
+@dataclass
 class RoiBlock(ASTNode):
     """ROI x y w h ... ROI_RESET — execute body within a rectangular region."""
     x: Any = 0
@@ -415,8 +441,8 @@ class FreeStmt(ASTNode):
 # Type alias: anything that can appear in a pipeline body
 Statement = Union[
     Command, SetVar, IfBlock, RepeatBlock, WhileBlock, ForBlock, BreakStmt,
-    ContinueStmt, IncludeStmt, AssertStmt, RoiBlock, WithBlock, FuncDef,
-    ReturnStmt, GlobalStmt, ImportStmt, AllocStmt, BufStmt, UseStmt, FreeStmt,
+    ContinueStmt, IncludeStmt, AssertStmt, MeasureStmt, CheckStmt, VerdictStmt,
+    RoiBlock, WithBlock, FuncDef, ReturnStmt, GlobalStmt, ImportStmt, AllocStmt, BufStmt, UseStmt, FreeStmt,
 ]
 
 
@@ -489,6 +515,10 @@ def statement_exprs(stmt: Any) -> List[Any]:
         return [stmt.start, stmt.stop, stmt.step]
     if isinstance(stmt, AssertStmt):
         return [stmt.cond] if stmt.cond is not None else [stmt.expected]
+    if isinstance(stmt, MeasureStmt):
+        return [stmt.value]
+    if isinstance(stmt, CheckStmt):
+        return [stmt.cond]
     if isinstance(stmt, RoiBlock):
         return [stmt.x, stmt.y, stmt.w, stmt.h]
     if isinstance(stmt, WithBlock):
