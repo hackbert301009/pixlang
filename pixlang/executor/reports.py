@@ -1,0 +1,204 @@
+"""Console summary and report files (JSON, CSV, text) for finished runs."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import os
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+from pixlang._style import Style
+from pixlang.commands.confine import PathGuard
+from pixlang.executor.engine import DISPLAY_DIGITS
+from pixlang.executor.results import Check, Measurement, RunReport, Verdict
+
+REPORT_SCHEMA = 1
+DURATION_DIGITS = 1
+CSV_FIXED_COLUMNS = ("input", "verdict", "failed_checks", "error")
+FAILED_CHECK_SEPARATOR = "; "
+
+_VERDICT_COLOUR = {Verdict.PASS: "green", Verdict.FAIL: "red", Verdict.ERROR: "yellow"}
+
+
+class ReportError(ValueError):
+    """A report target that cannot be used (unknown format, bad template)."""
+
+
+def plain_style() -> Style:
+    style = Style()
+    style.enabled = False      # files never get colour, whatever FORCE_COLOR says
+    return style
+
+
+def format_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return f"{value:.{DISPLAY_DIGITS}g}"
+    return str(value)
+
+
+def format_summary(report: RunReport, style: Optional[Style] = None) -> str:
+    """The lines printed after a run: each result, then the verdict."""
+    style = style if style is not None else plain_style()
+    names = [r.name for r in report.measurements]
+    width = max(map(len, names), default=0)
+    lines: List[str] = []
+    for result in report.results:
+        if isinstance(result, Measurement):
+            unit = f" {result.unit}" if result.unit else ""
+            lines.append(f"  {result.name:<{width}}  {format_value(result.value)}{unit}")
+        elif result.passed:
+            lines.append(f"  {style.paint('✓', 'green')}  {result.text}")
+        else:
+            lines.append(f"  {style.paint('✗', 'red')}  {_failure_text(result)}")
+    verdict = style.paint(report.verdict.value, _VERDICT_COLOUR[report.verdict], "bold")
+    lines.append(f"  Verdict: {verdict}")
+    return "\n".join(lines) + "\n"
+
+
+def _failure_text(check: Check) -> str:
+    text = check.text
+    if check.message:
+        text += f" — {check.message}"
+    if check.operands:
+        text += f"  [{', '.join(format_value(v) for v in check.operands)}]"
+    return text
+
+
+def validate_report_spec(spec: str) -> str:
+    """The format name (``json``, ``csv`` or ``txt``) a report path asks for."""
+    suffix = Path(spec).suffix.lower()
+    if suffix not in _RENDERERS:
+        raise ReportError(f"Unknown report format for {spec!r}; "
+                          f"use a path ending in .json, .csv or .txt")
+    return suffix[1:]
+
+
+def write_reports(specs: Iterable[str], reports: Sequence[RunReport], *, batch: bool = False,
+                  guard: Optional[PathGuard] = None) -> List[Path]:
+    """Write *reports* to every path in *specs*; returns what was written.
+
+    A spec holding ``{stem}``-style fields becomes one file per report;
+    otherwise all reports share the file. With a *guard*, every path is
+    confined after the fields are filled in.
+    """
+    written: List[Path] = []
+    for spec in specs:
+        validate_report_spec(spec)
+        grouped: Dict[str, List[RunReport]] = {}
+        for index, report in enumerate(reports):
+            grouped.setdefault(_expand(spec, report, index), []).append(report)
+        for target, group in grouped.items():
+            as_list = batch and target == spec
+            text = _RENDERERS[Path(target).suffix.lower()](group, as_list)
+            written.append(_write_atomic(target, text, guard))
+    return written
+
+
+def _expand(spec: str, report: RunReport, index: int) -> str:
+    if "{" not in spec:
+        return spec
+    source = Path(report.input if report.input else report.pipeline)
+    fields = {"name": source.stem, "stem": source.stem, "ext": source.suffix,
+              "dir": str(source.parent), "index": index, "index1": index + 1}
+    try:
+        return spec.format(**fields)
+    except (KeyError, ValueError, IndexError) as exc:
+        raise ReportError(f"Template error in report path {spec!r}: {exc}. "
+                          f"Fields: {', '.join(fields)}") from None
+
+
+def _write_atomic(target: str, text: str, guard: Optional[PathGuard]) -> Path:
+    path = Path(guard.resolve(target, "write")) if guard is not None else Path(target)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    done = False
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+            out.write(text)
+        os.replace(temp_name, path)
+        done = True
+    finally:
+        if not done:
+            Path(temp_name).unlink(missing_ok=True)
+    return path
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def report_dict(report: RunReport) -> Dict[str, Any]:
+    """The JSON form of one run; documented in docs/RESULTS.md."""
+    def where(result) -> Optional[str]:
+        return None if result.file in (None, report.pipeline) else result.file
+
+    return {
+        "schema": REPORT_SCHEMA,
+        "pipeline": report.pipeline,
+        "input": report.input,
+        "verdict": report.verdict.value,
+        "duration_ms": round(report.duration_ms, DURATION_DIGITS),
+        "results": [{"name": m.name, "value": _json_value(m.value), "unit": m.unit or None,
+                     "line": m.line, "file": where(m)} for m in report.measurements],
+        "checks": [{"text": c.text, "passed": c.passed, "message": c.message,
+                    "operands": [_json_value(v) for v in c.operands],
+                    "line": c.line, "file": where(c)} for c in report.checks],
+        "error": report.error,
+    }
+
+
+def _render_json(reports: Sequence[RunReport], as_list: bool) -> str:
+    docs = [report_dict(r) for r in reports]
+    body = docs if as_list else docs[0]
+    return json.dumps(body, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+
+
+def _csv_columns(reports: Sequence[RunReport]) -> List[str]:
+    names: List[str] = []
+    for report in reports:
+        for m in report.measurements:
+            if m.name not in names:
+                names.append(m.name)
+    return names
+
+
+def _csv_value(value: Any) -> str:
+    return ("true" if value else "false") if isinstance(value, bool) else str(value)
+
+
+def _csv_header(name: str) -> str:
+    return f"measure_{name}" if name in CSV_FIXED_COLUMNS else name
+
+
+def _render_csv(reports: Sequence[RunReport], as_list: bool) -> str:
+    names = _csv_columns(reports)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["input", "verdict", *map(_csv_header, names), "failed_checks", "error"])
+    for report in reports:
+        last = {m.name: m.value for m in report.measurements}
+        failed = FAILED_CHECK_SEPARATOR.join(c.message or c.text for c in report.failed_checks)
+        error = (report.error or "").splitlines()[0] if report.error else ""
+        writer.writerow([report.input or "", report.verdict.value,
+                         *(_csv_value(last[n]) if n in last else "" for n in names),
+                         failed, error])
+    return out.getvalue()
+
+
+def _render_text(reports: Sequence[RunReport], as_list: bool) -> str:
+    blocks = []
+    for report in reports:
+        head = f"Input: {report.input}\n" if report.input else ""
+        error = f"  Error: {report.error}\n" if report.error else ""
+        blocks.append(head + format_summary(report) + error)
+    return "\n".join(blocks)
+
+
+_RENDERERS = {".json": _render_json, ".csv": _render_csv, ".txt": _render_text}
