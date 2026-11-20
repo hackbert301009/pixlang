@@ -47,7 +47,7 @@ SAVE "output/result.png"
 | **Language** | Expressions (`+ - * / & \| ^ << >>`), `IF/ELIF/ELSE`, `WHILE`, `FOR`, `REPEAT`, `FUNC`/`RETURN`, typed **buffers & pointers** (`ALLOC`, `&buf[..]`, `*p`), **modules + linker** (`IMPORT`/`EXPORT`) — see [docs/LANGUAGE.md](docs/LANGUAGE.md) |
 | **Editor** | Browser IDE: autocomplete, hover docs, live lint, compare slider, flow diagram, dark/light theme |
 | **Composition** | `INCLUDE` sub-pipelines with shared context |
-| **Validation** | `ASSERT` runtime checks (width, height, channels, min, max, contour_count) |
+| **Validation** | `ASSERT` runtime checks (width, height, channels, min, max, contour_count); `MEASURE` / `CHECK` results, a PASS / FAIL / ERROR verdict, JSON / CSV reports and exit codes ([docs/RESULTS.md](docs/RESULTS.md)) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |

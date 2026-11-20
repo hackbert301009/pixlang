@@ -42,8 +42,8 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 * **Variables**: `$name` reads a variable.
 * **Keywords**:
   `SET IF ELIF ELSE ENDIF REPEAT WHILE FOR TO STEP AS END BREAK CONTINUE
-  INCLUDE ASSERT ROI ROI_RESET WITH FUNC ENDFUNC RETURN GLOBAL EXPORT IMPORT
-  FROM ALLOC BUF USE FREE LOAD_GLOB SAVE_EACH` and the lowercase expression
+  INCLUDE ASSERT MEASURE CHECK VERDICT ROI ROI_RESET WITH FUNC ENDFUNC RETURN
+  GLOBAL EXPORT IMPORT FROM ALLOC BUF USE FREE LOAD_GLOB SAVE_EACH` and the lowercase expression
   words `and or not true false`.
 
 ## 2. Values and types
@@ -174,6 +174,34 @@ that could be read as a format spec: `"slot ${i}:empty"`. A message without
 `$` is used as is. Interpolation applies to `ASSERT` messages only; command
 arguments are not interpolated. The "but got" part of a failure shows floats
 with 6 significant digits (`got 339`, not `got 338.99999999999994`).
+
+### Results and verdicts
+
+`ASSERT` stops the run at the first failure. For inspection, record what was
+measured and let every check run:
+
+| Statement | Meaning |
+|-----------|---------|
+| `MEASURE name <expr> [unit]` | record a named number and set `$name`; the unit is a bare word or a string |
+| `CHECK <expr> ["message"]` | record pass or fail with the same condition and message rules as `ASSERT`; the run continues |
+| `VERDICT` | optional marker after the checks; no effect |
+| `VERDICT FAIL "reason"` | reject the part from logic (inside an `IF`); the run continues |
+
+```
+MEASURE width_mm ($px * $mm_per_px) mm
+CHECK 14.75 <= $width_mm <= 15.25 "width $width_mm:.3f out of tolerance"
+CHECK contour_count == 7 "expected 7 parts, found $n"
+```
+
+The verdict is `PASS` when the run completed and every check passed, `FAIL`
+when a `CHECK`, `VERDICT FAIL` or `ASSERT` failed (a failed `ASSERT` still
+stops the run), and `ERROR` when the pipeline could not run. `pixlang run` and
+`pixlang batch` print the results and the verdict, and exit **0** for PASS,
+**1** for FAIL and **2** for ERROR (a batch exits with its worst file).
+`--report FILE` writes JSON, CSV or text. A runtime error inside a `CHECK`
+condition is an `ERROR`, not a failed check. The linter warns about a name
+measured twice in one block (PX014) and a `CHECK` that contains no variable or
+image value (PX015). Details and the report schema: [RESULTS.md](RESULTS.md).
 
 `ROI` clamps to the image, converts gray/colour mismatches, resizes a body
 result back to the region, and merges metadata exactly as in v0.4.
@@ -473,6 +501,9 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | ROI arg arg arg arg NL block ROI_RESET
             | WITH expr NL block END
             | INCLUDE STRING | ASSERT expr [STRING]
+            | MEASURE word expr [word | STRING]
+            | CHECK expr [STRING]
+            | VERDICT [FAIL STRING]
             | [EXPORT] FUNC word ['(' [word (',' word)*] ')'] NL block ENDFUNC
             | RETURN [expr] | GLOBAL word (',' word)*
             | IMPORT STRING [AS word] | FROM STRING IMPORT word (',' word)*
