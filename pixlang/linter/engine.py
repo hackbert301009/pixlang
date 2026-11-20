@@ -22,6 +22,9 @@ Built-in rules:
                    typo of a defined variable
   PX013  WARNING — SET value is a bare image property (width, contour_count,
                    ...) or command name; it is stored as a string
+  PX014  WARNING — the same MEASURE name twice in one block
+  PX015  WARNING — CHECK condition has no variable or image value, so it
+                   gives the same result on every run
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, WITH) and INCLUDEd files are
@@ -37,13 +40,18 @@ from typing import Any, Callable, Iterable, List, Optional, Set
 
 from pixlang.parser.ast_nodes import (
     AllocStmt,
+    Attr,
     BareIdent,
     BufStmt,
+    Call,
+    CheckStmt,
     Command,
     ForBlock,
     FuncDef,
     ImportStmt,
     IncludeStmt,
+    Index,
+    MeasureStmt,
     Pipeline,
     RepeatBlock,
     SetVar,
@@ -350,6 +358,8 @@ def _defs_in(stmts: List[Any]) -> Set[str]:
     for s in walk_statements(stmts):
         if isinstance(s, SetVar) and s.target is None and s.var_name:
             names.add(s.var_name)
+        elif isinstance(s, MeasureStmt):
+            names.add(s.name)
         elif isinstance(s, ForBlock):
             names.add(s.var_name)
         elif isinstance(s, RepeatBlock) and s.var_name:
@@ -396,6 +406,8 @@ def rule_px005_undefined_variable(ctx, flat, registry):
                                        f"defined with SET{later}.", ref))
             if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
                 defined.add(stmt.var_name)
+            elif isinstance(stmt, MeasureStmt):
+                defined.add(stmt.name)
             inner = set(defined)
             if isinstance(stmt, ForBlock):
                 inner.add(stmt.var_name)
@@ -407,8 +419,11 @@ def rule_px005_undefined_variable(ctx, flat, registry):
                 check(body, inner)
             # a SET inside any branch counts as defined afterwards (lenient)
             for body in iter_child_bodies(stmt):
-                defined |= {s.var_name for s in walk_statements(body)
-                            if isinstance(s, SetVar) and s.target is None and s.var_name}
+                for s in walk_statements(body):
+                    if isinstance(s, SetVar) and s.target is None and s.var_name:
+                        defined.add(s.var_name)
+                    elif isinstance(s, MeasureStmt):
+                        defined.add(s.name)
 
     check(ctx.main_body, set(ctx.config_vars))
     for fn in ctx.funcs.values():
@@ -575,4 +590,46 @@ def rule_px013_bare_word_in_set(ctx, flat, registry):
                     "PX013", Severity.WARNING,
                     f"'{node.name}' is a command name; in SET it is the string "
                     f"\"{node.name}\" — quote it if that is intended.", node))
+    return diags
+
+
+@_rule
+def rule_px014_duplicate_measure(ctx, flat, registry):
+    """PX014 — one MEASURE name recorded twice in the same block."""
+    diags: List[Diagnostic] = []
+
+    def scan(stmts: List[Any]) -> None:
+        seen: Set[str] = set()
+        for stmt in stmts:
+            if isinstance(stmt, MeasureStmt):
+                if stmt.name in seen:
+                    diags.append(_diag(
+                        "PX014", Severity.WARNING,
+                        f"MEASURE '{stmt.name}' is recorded twice in this block; "
+                        "the reports show both values under one name.", stmt))
+                seen.add(stmt.name)
+            for body in iter_child_bodies(stmt):
+                scan(body)
+
+    scan(ctx.main_body)
+    for fn in ctx.funcs.values():
+        scan(fn.body)
+    return diags
+
+
+_NOT_CONSTANT = (VarRef, BareIdent, Call, Index, Attr)
+
+
+@_rule
+def rule_px015_constant_check(ctx, flat, registry):
+    """PX015 — a CHECK that cannot depend on the part."""
+    diags = []
+    for stmt in walk_statements(ctx.main):
+        if isinstance(stmt, CheckStmt) \
+                and not any(isinstance(n, _NOT_CONSTANT) for n in walk_expr(stmt.cond)):
+            diags.append(_diag(
+                "PX015", Severity.WARNING,
+                f"CHECK {stmt.cond_text} has no variable or image value in it, so it gives "
+                "the same result on every run. Compare a measured value, or use "
+                "IF ... VERDICT FAIL \"reason\" ... ENDIF to reject on purpose.", stmt))
     return diags

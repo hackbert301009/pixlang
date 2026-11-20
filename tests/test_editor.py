@@ -324,9 +324,10 @@ class TestCommandsEndpoint:
 
 class TestExamplesEndpoint:
 
-    def test_returns_12_examples(self, client):
+    def test_lists_every_example_file(self, client):
         data = client.get("/api/examples").get_json()
-        assert len(data["examples"]) == 12
+        assert sorted(e["name"] for e in data["examples"]) == \
+            sorted(p.stem for p in EXAMPLES_DIR.glob("*.pxl"))
 
     def test_example_has_name_and_description(self, client):
         ex = client.get("/api/examples").get_json()["examples"][0]
