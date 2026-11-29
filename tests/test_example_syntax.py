@@ -30,6 +30,8 @@ DIGESTS = {
     "examples/roi_assert.pxl": "354dbae63c0623f1",
     "examples/v05/bitplanes_pointers.pxl": "8e2952a4202d5dc4",
     "examples/v05/count_parts.pxl": "b0d7c88800268d5d",
+    "examples/v05/dataset/check_bar.pxl": "4855a18f2afb5b1b",
+    "examples/v05/detect.pxl": "35bda585039a769c",
     "examples/v05/functions_modules.pxl": "6c2e6e8a79d08d4c",
     "examples/v05/lib/filters.pxl": "0fed03db1fbe85fc",
     "examples/v05/measure_width.pxl": "23e8fad8898b5245",
