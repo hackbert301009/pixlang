@@ -319,7 +319,7 @@ class AssertStmt(ASTNode):
 
     Legacy form ``ASSERT subject op value`` fills subject/op/expected, where
     subject may be a variable or an image property:
-        width height channels depth min max contour_count ndim
+        width height channels depth min max contour_count detection_count ndim
     ``cond`` holds the full expression (None for programmatically built nodes).
     """
     subject:  str = ""

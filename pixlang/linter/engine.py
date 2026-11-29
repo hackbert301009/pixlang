@@ -616,7 +616,7 @@ def rule_px012_bare_word_typo(ctx, flat, registry):
 
 
 IMAGE_SUBJECT_WORDS = ("width", "height", "channels", "depth", "min", "max",
-                       "contour_count", "ndim")
+                       "contour_count", "detection_count", "ndim")
 
 
 @_rule
