@@ -50,6 +50,7 @@ SAVE "output/result.png"
 | **Blobs** | `BLOBS` measures the connected objects of a mask into a table (area, centroid, box, angle, circularity, ...), `SORT_BLOBS`, `DRAW_BLOBS` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#15-blob-analysis) |
 | **Metrology** | `CALIBRATE`, sub-pixel `CALIPER`, `LINE_PROFILE`, `FIT_RECT`, `FIT_CIRCLE`, `FIND_TEMPLATE` with results in mm — see [docs/LANGUAGE.md](docs/LANGUAGE.md#16-metrology) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
+| **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
 | **Linter** | 17 rules, `pixlang lint`, integrated into watch mode |

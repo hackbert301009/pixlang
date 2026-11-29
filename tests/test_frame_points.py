@@ -1,9 +1,13 @@
 """Commands declare which parameters are image positions; FRAME shifts exactly those."""
+from pathlib import Path
+
 import pytest
 
 from pixlang.commands import registry
 from pixlang.commands.frames import POSITION_PARAM_NAMES
 from pixlang.commands.registry import CommandRegistry
+
+LANGUAGE = (Path(__file__).resolve().parent.parent / "docs" / "LANGUAGE.md").read_text(encoding="utf-8")
 
 DECLARED = {
     "CALIBRATE_FROM": (("x1", "y1"), ("x2", "y2")),
@@ -140,3 +144,9 @@ def test_no_shift_returns_the_arguments_as_given():
     info = registry.get_info("CROP")
     args = ["10", 2, 3, 4]
     assert info.shifted(args, 0, 0) == args
+
+
+def test_the_language_reference_lists_every_command_that_declares_positions():
+    section = LANGUAGE.split("### FRAME", 1)[1].split("## 5. Control flow", 1)[0]
+    for name in DECLARED:
+        assert f"`{name}`" in section, name
