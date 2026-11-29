@@ -272,6 +272,7 @@ class BatchRunner:
         self.variables      = dict(variables or {})
         self.stream         = stream
         self.reports: List[RunReport] = []
+        self.model_sessions: dict = {}   # shared, so a model is loaded once per batch
 
     @property
     def exit_code(self) -> int:
@@ -289,6 +290,7 @@ class BatchRunner:
         return expand_pattern(pattern, self.pipeline_dir)
 
     def _executor(self):
+        from pixlang.commands.ml import SESSIONS_KEY
         from pixlang.executor import Executor
         ex = Executor(
             registry=self.registry, verbose=self.verbose,
@@ -297,6 +299,7 @@ class BatchRunner:
         ex.context["pipeline_dir"] = self.pipeline_dir
         ex.context["verbose"] = self.verbose
         ex.context["vars"].update(self.variables)
+        ex.context[SESSIONS_KEY] = self.model_sessions
         return ex
 
     def run(self) -> dict:

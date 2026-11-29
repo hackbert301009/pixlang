@@ -9,6 +9,7 @@ import onnxruntime
 import pytest
 from onnx import TensorProto, helper
 
+from pixlang.batch.engine import BatchRunner
 from pixlang.commands import registry
 from pixlang.executor import Executor
 from pixlang.parser import PixRuntimeError, parse
@@ -45,6 +46,16 @@ def test_a_model_is_loaded_once_for_a_whole_repeat_loop(tmp_path, model, session
     ex.run(parse(f'LOAD "{tmp_path / "scene.png"}"\nREPEAT 3\n  INFER "{model}"\nEND\n'))
     assert len(sessions) == 1
     assert len(ex.context["stats"]["command_times"]["INFER"]) == 3
+
+
+def test_a_batch_loads_the_model_once_for_all_its_images(tmp_path, model, sessions):
+    for i in range(3):
+        cv2.imwrite(str(tmp_path / f"f{i}.png"), image())
+    pxl = tmp_path / "p.pxl"
+    pxl.write_text(f'LOAD_GLOB "{tmp_path}/f*.png"\nINFER "{model}"\nASSERT detection_count == 1\n')
+    summary = BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl).run()
+    assert summary["ok"] == 3
+    assert len(sessions) == 1
 
 
 def test_two_models_each_get_their_own_session(tmp_path, model, sessions):
