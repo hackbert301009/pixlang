@@ -58,7 +58,7 @@ CATEGORIES = {
 # not listed keeps geometry; tests/test_command_geometry.py pins every command.
 GEOMETRY_CHANGING = {
     "LOAD", "RESIZE", "RESIZE_PERCENT", "CROP", "ROTATE", "FLIP", "AUTO_CROP",
-    "LOAD_RAW", "PAD", "ROTATE90", "WARP_PERSPECTIVE",
+    "LOAD_RAW", "PAD", "ROTATE90", "WARP_PERSPECTIVE", "CROP_DETECTION",
 }
 
 

@@ -55,7 +55,7 @@ SAVE "output/result.png"
 | **Linter** | 16 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
-| **81 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · Depth · Bitwise · LUT · Channels · Raw/embedded |
+| **86 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
 
 ---
 
