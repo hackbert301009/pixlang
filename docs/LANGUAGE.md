@@ -154,6 +154,37 @@ warns (PX013) when a `SET` value is a bare property or command name.
 `ASSERT` keeps the v0.4 forms: `ASSERT width == 640 "msg"` where `width` may
 be a variable or an image property.
 
+### Named arguments
+
+A parameter can be given by name after the positional ones, as `name=value`.
+That sets a late optional parameter without repeating the ones before it, and
+spells out which number is which:
+
+```
+CALIPER 20 50 160 1 polarity=dark_to_bright min_edges=0
+THRESHOLD 120 mode=inv
+IN_RANGE l1=40 l2=80 l3=80 h1=85 h2=255 h3=255
+STATS prefix=hole
+```
+
+* The names are the parameter names `pixlang commands` shows (`CALIPER <x:int>
+  <y:int> ... [min_edges:int=1]`). A FUNC called like a command takes its own
+  parameter names.
+* Positional arguments come first. A name may appear once and may not repeat a
+  parameter that was already given by position; a positional argument after a
+  named one is a syntax error. Required parameters are still required, named
+  or positional.
+* Parameters skipped on the way to a named one take their default, so
+  `CALIPER 20 50 160 1 min_edges=0` equals `CALIPER 20 50 160 1 h any 20 1.0 0`.
+* The value is anything a positional argument can be: a literal, `$var`, a
+  bare word, a string or a parenthesised expression (`width=($w / 2)`).
+  Write `name=value` without spaces around `=`; `==` and the other
+  comparison operators are unaffected, and so are `SET` and `MEASURE`.
+* A mistake in a name is reported at the name, with the closest parameter and
+  the usage line: `unknown argument 'polaritty'. Did you mean: polarity?`
+  The linter finds it before the run (PX017).
+* `ROI` and the other statements with a fixed shape do not take names.
+
 ### ASSERT messages
 
 The message is a single string literal. It may refer to variables, so a failure
@@ -492,6 +523,7 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX014 | warning | the same `MEASURE` name twice in one block |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`-1`) is used without the test that says whether it is real |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -551,7 +583,8 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | IMPORT STRING [AS word] | FROM STRING IMPORT word (',' word)*
             | ALLOC word arg arg [arg] [dtype] [arg]
             | BUF word [expr] | USE expr | FREE word (',' word)*
-command    := (COMMAND | word '.' COMMAND) arg*
+command    := (COMMAND | word '.' COMMAND) arg* named*
+named      := word '=' arg                     # no spaces around '='; after all positional args
 arg        := INT | FLOAT | STRING | VAR | word | true | false | '(' expr ')'
 target     := word ['[' index (',' index)* ']'] | '*' unary
 index      := expr | [expr] ':' [expr] [':' [expr]]

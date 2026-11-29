@@ -52,7 +52,7 @@ SAVE "output/result.png"
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 16 rules, `pixlang lint`, integrated into watch mode |
+| **Linter** | 17 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
 | **81 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · Depth · Bitwise · LUT · Channels · Raw/embedded |
@@ -340,6 +340,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX014 | WARNING | Same `MEASURE` name twice in one block |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
 | PX016 | WARNING | `CALIPER` with `min_edges 0` or `FIND_TEMPLATE` results used without testing `cal_n` / `tpl_found` |
+| PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, or leaves a required one out |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 
