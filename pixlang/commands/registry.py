@@ -111,18 +111,25 @@ class CommandInfo:
                 slots.append((i, mode, default))
         return slots
 
-    def written_names(self, values: Sequence[Optional[str]]) -> Tuple[List[str], List[str]]:
+    def written_names(self, values: Sequence[Optional[str]],
+                      named: Optional[Mapping[str, Optional[str]]] = None
+                      ) -> Tuple[List[str], List[str]]:
         """``(variables, buffers)`` this call writes, given its argument values in order.
 
         A ``{param}`` placeholder takes the value of that parameter (its default
         when the call leaves it out). A value that is ``None`` or not a valid name
         leaves the placeholder in the result, so callers can tell the name is
-        only known as a pattern.
+        only known as a pattern. ``named`` holds the values given by name.
         """
+        named = named or {}
         bound = {}
         for i, p in enumerate(self._arg_params):
-            value = values[i] if i < len(values) else (
-                None if p.default is inspect.Parameter.empty else p.default)
+            if i < len(values):
+                value = values[i]
+            elif p.name in named:
+                value = named[p.name]
+            else:
+                value = None if p.default is inspect.Parameter.empty else p.default
             bound[p.name] = value if isinstance(value, str) and _NAME.fullmatch(value) else None
 
         def expand(name: str) -> str:

@@ -27,6 +27,8 @@ Built-in rules:
                    gives the same result on every run
   PX016  WARNING — a result that reads -1 when nothing was found is used
                    without testing the variable that says whether it was
+  PX017  ERROR   — a name=value argument names no parameter, repeats a positional
+                   one, or a required parameter is missing
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, WITH) and INCLUDEd files are
@@ -41,6 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, List, Optional, Set
 
+from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
@@ -181,6 +184,29 @@ def _flatten(stmts: List[Any]) -> List[Command]:
             for body in iter_child_bodies(stmt):
                 cmds.extend(_flatten(body))
     return cmds
+
+
+_ABSENT = object()
+
+
+def _passed(cmd: Command, registry, param: str) -> Any:
+    """What the call gives for parameter *param*, by position or by name; ``_ABSENT`` if nothing."""
+    if param in cmd.named:
+        return cmd.named[param]
+    if registry is not None and cmd.name in registry:
+        names = [name for name, _, _ in registry.get_info(cmd.name).params]
+        if param in names and names.index(param) < len(cmd.args):
+            return cmd.args[names.index(param)]
+    return _ABSENT
+
+
+def _first_argument(cmd: Command, registry) -> Any:
+    if cmd.args:
+        return cmd.args[0]
+    if cmd.named and registry is not None and cmd.name in registry:
+        params = registry.get_info(cmd.name).params
+        return _passed(cmd, registry, params[0][0]) if params else _ABSENT
+    return _ABSENT
 
 
 def _arg_text(arg: Any) -> str:
@@ -342,12 +368,13 @@ def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
             continue
         if not isinstance(stmt, Command):
             continue
+        first = _first_argument(stmt, registry)
         if stmt.name == "CHECKPOINT":
-            created.add(_arg_text(stmt.args[0]) if stmt.args else "default")
+            created.add("default" if first is _ABSENT else _arg_text(first))
         elif stmt.name in ("OVERLAY", "BLEND", "COMPARE"):
-            if stmt.args and not isinstance(stmt.args[0], (str, BareIdent)):
+            if first is not _ABSENT and not isinstance(first, (str, BareIdent)):
                 continue                      # computed name: cannot check
-            name = _arg_text(stmt.args[0]) if stmt.args else "default"
+            name = "default" if first is _ABSENT else _arg_text(first)
             if name not in created:
                 diags.append(_diag(
                     "PX004", Severity.ERROR,
@@ -377,7 +404,9 @@ def _declared_variables(cmd: Command, registry) -> tuple:
     """
     if registry is None or cmd.name not in registry:
         return [], []
-    names, _ = registry.get_info(cmd.name).written_names([_literal_name(a) for a in cmd.args])
+    names, _ = registry.get_info(cmd.name).written_names(
+        [_literal_name(a) for a in cmd.args],
+        {key: _literal_name(value) for key, value in cmd.named.items()})
     exact = [n for n in names if "{" not in n]
     return exact, [_template_pattern(n) for n in names if "{" in n]
 
@@ -491,7 +520,7 @@ def rule_px006_duplicate_commands(ctx, flat, registry):
     diags = []
     for i in range(1, len(flat)):
         a, b = flat[i-1], flat[i]
-        if a.name == b.name and a.args == b.args and a.name not in (
+        if a.name == b.name and a.args == b.args and a.named == b.named and a.name not in (
             "SAVE", "CHECKPOINT", "PRINT_INFO", "ERODE", "DILATE"
         ):
             diags.append(_diag(
@@ -743,9 +772,9 @@ def _variables_read(stmts: Iterable[Any]) -> Set[str]:
     return names
 
 
-def _opts_out_of_errors(info, cmd: Command, guard: MissingValueGuard) -> bool:
-    index = [name for name, _, _ in info.params].index(guard.parameter)
-    return index < len(cmd.args) and _constant_number(cmd.args[index]) == 0
+def _opts_out_of_errors(registry, cmd: Command, guard: MissingValueGuard) -> bool:
+    value = _passed(cmd, registry, guard.parameter)
+    return value is not _ABSENT and _constant_number(value) == 0
 
 
 @_rule
@@ -770,7 +799,7 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
             if guard.variable in read:
                 continue
             if guard.parameter:
-                if _opts_out_of_errors(info, stmt, guard):
+                if _opts_out_of_errors(registry, stmt, guard):
                     diags.append(_diag(
                         "PX016", Severity.WARNING,
                         f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
@@ -791,4 +820,35 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
     scan(ctx.main_body, func_reads)
     for fn in ctx.funcs.values():
         scan(fn.body, set())
+    return diags
+
+
+@_rule
+def rule_px017_named_arguments(ctx, flat, registry):
+    """PX017 — a name=value argument that cannot be bound to a parameter."""
+    if registry is None:
+        return []
+    diags: List[Diagnostic] = []
+    cmds = list(flat)
+    for fn in ctx.funcs.values():
+        cmds.extend(_flatten(fn.body))
+    for cmd in cmds:
+        if not cmd.named:
+            continue
+        if cmd.name in ctx.funcs:
+            fn = ctx.funcs[cmd.name]
+            slots = [ParamSlot(name) for name in fn.params]
+            usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+            owner = fn.name
+        elif cmd.name in registry:
+            info = registry.get_info(cmd.name)
+            slots, usage, owner = info.slots, info.usage, info.name
+        else:
+            continue                          # PX011 reports the command
+        try:
+            bind_arguments(owner, slots, cmd.args, cmd.named, usage)
+        except ArgumentError as exc:
+            line, col = cmd.name_locs.get(exc.argument, (cmd.line, cmd.col))
+            diags.append(Diagnostic("PX017", Severity.ERROR, " ".join(str(exc).split()),
+                                    line=line, col=col, file=cmd.file))
     return diags

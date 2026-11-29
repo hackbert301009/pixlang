@@ -230,12 +230,13 @@ def static_glob_pattern(pipeline: Any, variables: Optional[dict] = None) -> Opti
     if not cmds:
         return None
     cmd = cmds[0]
-    if len({repr(c.args) for c in cmds}) > 1:
+    if len({repr((c.args, c.named)) for c in cmds}) > 1:
         print(f"  warning: {len(cmds)} different LOAD_GLOB commands; batch uses the one "
               f"on line {cmd.line}", file=sys.stderr)
-    if len(cmd.args) != 1:
+    given = list(cmd.args) + ([cmd.named["pattern"]] if "pattern" in cmd.named else [])
+    if len(given) != 1:
         raise RuntimeError(f"[Batch] LOAD_GLOB (line {cmd.line}) takes exactly one pattern")
-    arg = cmd.args[0]
+    arg = given[0]
     known = _literal_vars(pipeline, variables)
     if isinstance(arg, VarRef):
         if arg.var_name not in known:
