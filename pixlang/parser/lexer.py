@@ -39,6 +39,8 @@ KEYWORDS = {
     "FUNC", "ENDFUNC", "RETURN", "GLOBAL", "EXPORT", "IMPORT", "FROM",
     # v0.5 buffers / memory
     "ALLOC", "BUF", "USE", "FREE", "WITH",
+    # inspection results
+    "MEASURE", "CHECK", "VERDICT",
     # v0.5 expression words
     "and", "or", "not", "true", "false",
 }

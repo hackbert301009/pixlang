@@ -22,6 +22,11 @@ Built-in rules:
                    typo of a defined variable
   PX013  WARNING — SET value is a bare image property (width, contour_count,
                    ...) or command name; it is stored as a string
+  PX014  WARNING — the same MEASURE name twice in one block
+  PX015  WARNING — CHECK condition has no variable or image value, so it
+                   gives the same result on every run
+  PX016  WARNING — a result that reads -1 when nothing was found is used
+                   without testing the variable that says whether it was
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, WITH) and INCLUDEd files are
@@ -31,22 +36,31 @@ from __future__ import annotations
 
 import difflib
 import enum
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, List, Optional, Set
 
 from pixlang.parser.ast_nodes import (
     AllocStmt,
+    Attr,
     BareIdent,
+    Binary,
     BufStmt,
+    Call,
+    CheckStmt,
     Command,
     ForBlock,
     FuncDef,
     ImportStmt,
     IncludeStmt,
+    Index,
+    Literal,
+    MeasureStmt,
     Pipeline,
     RepeatBlock,
     SetVar,
+    Unary,
     UseStmt,
     VarRef,
     expr_source,
@@ -344,17 +358,52 @@ def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
     return diags
 
 
-def _defs_in(stmts: List[Any]) -> Set[str]:
+def _template_pattern(name: str) -> re.Pattern[str]:
+    parts = re.split(r"\{\w+\}", name)
+    return re.compile(r"\w+".join(re.escape(p) for p in parts))
+
+
+def _literal_name(arg: Any) -> Optional[str]:
+    if isinstance(arg, str):
+        return arg
+    return arg.name if isinstance(arg, BareIdent) else None
+
+
+def _declared_variables(cmd: Command, registry) -> tuple:
+    """``(names, patterns)`` of the variables a registry command declares it writes.
+
+    A name that depends on an argument the pipeline does not spell out
+    literally can only be matched by shape, hence the patterns.
+    """
+    if registry is None or cmd.name not in registry:
+        return [], []
+    names, _ = registry.get_info(cmd.name).written_names([_literal_name(a) for a in cmd.args])
+    exact = [n for n in names if "{" not in n]
+    return exact, [_template_pattern(n) for n in names if "{" in n]
+
+
+def _defs_in(stmts: List[Any], registry=None) -> Set[str]:
     """Names any statement in *stmts* (recursively) defines."""
     names: Set[str] = set()
     for s in walk_statements(stmts):
         if isinstance(s, SetVar) and s.target is None and s.var_name:
             names.add(s.var_name)
+        elif isinstance(s, MeasureStmt):
+            names.add(s.name)
         elif isinstance(s, ForBlock):
             names.add(s.var_name)
         elif isinstance(s, RepeatBlock) and s.var_name:
             names.add(s.var_name)
+        elif isinstance(s, Command):
+            names.update(_declared_variables(s, registry)[0])
     return names
+
+
+def _producers(registry) -> dict:
+    """Variable name -> name of a command that declares it (for error hints)."""
+    if registry is None:
+        return {}
+    return {n: info.name for info in registry.list_info() for n in info.defines if "{" not in n}
 
 
 class _Ref:
@@ -377,42 +426,62 @@ def _var_refs(stmt: Any) -> List[Any]:
 
 @_rule
 def rule_px005_undefined_variable(ctx, flat, registry):
-    """PX005 — $variable used before it is defined (SET / FOR / toml)."""
+    """PX005 — $variable used before it is defined (SET / FOR / toml / a command that writes it)."""
     diags: List[Diagnostic] = []
     reported: Set[str] = set()
-    all_globals = _defs_in(ctx.main_body) | ctx.config_vars
+    all_globals = _defs_in(ctx.main_body, registry) | ctx.config_vars
+    producers = _producers(registry)
+    patterns: List[re.Pattern[str]] = []
+    for cmd in _flatten(ctx.main_body):
+        patterns.extend(_declared_variables(cmd, registry)[1])
 
-    def check(stmts: List[Any], defined: Set[str]) -> None:
+    def note_definition(stmt: Any, defined: Set[str]) -> None:
+        if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
+            defined.add(stmt.var_name)
+        elif isinstance(stmt, MeasureStmt):
+            defined.add(stmt.name)
+        elif isinstance(stmt, Command):
+            defined.update(_declared_variables(stmt, registry)[0])
+
+    def is_defined(name: str, defined: Set[str], known_patterns: List[Any]) -> bool:
+        return name in defined or any(p.fullmatch(name) for p in known_patterns)
+
+    def hint(name: str) -> str:
+        if name in producers:
+            return f" ({producers[name]} writes it: run {producers[name]} first)"
+        return " (it is SET later — move the SET up)" if name in all_globals else ""
+
+    def check(stmts: List[Any], defined: Set[str], known_patterns: List[Any]) -> None:
         for stmt in stmts:
             if isinstance(stmt, FuncDef):
                 continue
             for ref in _var_refs(stmt):
-                if ref.var_name not in defined and ref.var_name not in reported:
+                if not is_defined(ref.var_name, defined, known_patterns) \
+                        and ref.var_name not in reported:
                     reported.add(ref.var_name)
-                    later = " (it is SET later — move the SET up)" \
-                        if ref.var_name in all_globals else ""
                     diags.append(_diag("PX005", Severity.ERROR,
                                        f"Variable '${ref.var_name}' is used but never "
-                                       f"defined with SET{later}.", ref))
-            if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
-                defined.add(stmt.var_name)
+                                       f"defined with SET{hint(ref.var_name)}.", ref))
+            note_definition(stmt, defined)
+            if isinstance(stmt, Command):
+                known_patterns.extend(_declared_variables(stmt, registry)[1])
             inner = set(defined)
             if isinstance(stmt, ForBlock):
                 inner.add(stmt.var_name)
             if isinstance(stmt, RepeatBlock):
                 inner |= {"ITER", "ITER1"} | ({stmt.var_name} if stmt.var_name else set())
             if isinstance(stmt, (RepeatBlock, ForBlock)) or type(stmt).__name__ == "WhileBlock":
-                inner |= _defs_in(stmt.body)    # defined on a previous iteration
+                inner |= _defs_in(stmt.body, registry)    # defined on a previous iteration
             for body in iter_child_bodies(stmt):
-                check(body, inner)
-            # a SET inside any branch counts as defined afterwards (lenient)
+                check(body, inner, known_patterns)
+            # a definition inside any branch counts as defined afterwards (lenient)
             for body in iter_child_bodies(stmt):
-                defined |= {s.var_name for s in walk_statements(body)
-                            if isinstance(s, SetVar) and s.target is None and s.var_name}
+                for s in walk_statements(body):
+                    note_definition(s, defined)
 
-    check(ctx.main_body, set(ctx.config_vars))
+    check(ctx.main_body, set(ctx.config_vars), [])
     for fn in ctx.funcs.values():
-        check(fn.body, set(fn.params) | all_globals | _defs_in(fn.body))
+        check(fn.body, set(fn.params) | all_globals | _defs_in(fn.body, registry), list(patterns))
     return diags
 
 
@@ -523,9 +592,9 @@ def rule_px011_unknown_commands(ctx, flat, registry):
 def rule_px012_bare_word_typo(ctx, flat, registry):
     """PX012 — bare word that becomes a string but looks like a variable typo."""
     from pixlang.parser.parser import DTYPE_NAMES
-    defined = _defs_in(ctx.main_body) | ctx.config_vars
+    defined = _defs_in(ctx.main_body, registry) | ctx.config_vars
     for fn in ctx.funcs.values():
-        defined |= set(fn.params) | _defs_in(fn.body)
+        defined |= set(fn.params) | _defs_in(fn.body, registry)
     buffers = {s.name for s in walk_statements(ctx.main) if isinstance(s, (BufStmt, AllocStmt))}
     known = defined | buffers | set(DTYPE_NAMES) | {"_"}
     diags = []
@@ -553,9 +622,9 @@ IMAGE_SUBJECT_WORDS = ("width", "height", "channels", "depth", "min", "max",
 @_rule
 def rule_px013_bare_word_in_set(ctx, flat, registry):
     """PX013 — `SET n contour_count` stores the string, not the property."""
-    defined = _defs_in(ctx.main_body)
+    defined = _defs_in(ctx.main_body, registry)
     for fn in ctx.funcs.values():
-        defined |= set(fn.params) | _defs_in(fn.body)
+        defined |= set(fn.params) | _defs_in(fn.body, registry)
     defined |= ctx.config_vars
     defined |= {s.name for s in walk_statements(ctx.main) if isinstance(s, (BufStmt, AllocStmt))}
     diags = []
@@ -575,4 +644,151 @@ def rule_px013_bare_word_in_set(ctx, flat, registry):
                     "PX013", Severity.WARNING,
                     f"'{node.name}' is a command name; in SET it is the string "
                     f"\"{node.name}\" — quote it if that is intended.", node))
+    return diags
+
+
+@_rule
+def rule_px014_duplicate_measure(ctx, flat, registry):
+    """PX014 — one MEASURE name recorded twice in the same block."""
+    diags: List[Diagnostic] = []
+
+    def scan(stmts: List[Any]) -> None:
+        seen: Set[str] = set()
+        for stmt in stmts:
+            if isinstance(stmt, MeasureStmt):
+                if stmt.name in seen:
+                    diags.append(_diag(
+                        "PX014", Severity.WARNING,
+                        f"MEASURE '{stmt.name}' is recorded twice in this block; "
+                        "the reports show both values under one name.", stmt))
+                seen.add(stmt.name)
+            for body in iter_child_bodies(stmt):
+                scan(body)
+
+    scan(ctx.main_body)
+    for fn in ctx.funcs.values():
+        scan(fn.body)
+    return diags
+
+
+_NOT_CONSTANT = (VarRef, BareIdent, Call, Index, Attr)
+
+
+@_rule
+def rule_px015_constant_check(ctx, flat, registry):
+    """PX015 — a CHECK that cannot depend on the part."""
+    diags = []
+    for stmt in walk_statements(ctx.main):
+        if isinstance(stmt, CheckStmt) \
+                and not any(isinstance(n, _NOT_CONSTANT) for n in walk_expr(stmt.cond)):
+            diags.append(_diag(
+                "PX015", Severity.WARNING,
+                f"CHECK {stmt.cond_text} has no variable or image value in it, so it gives "
+                "the same result on every run. Compare a measured value, or use "
+                "IF ... VERDICT FAIL \"reason\" ... ENDIF to reject on purpose.", stmt))
+    return diags
+
+
+@dataclass(frozen=True)
+class MissingValueGuard:
+    """How to tell whether a command's results are real.
+
+    ``variable`` is what a pipeline has to test. With a ``parameter``, only a
+    call that passes it the literal 0 needs the guard (the parameter is the
+    switch that turns "nothing found" from an error into a -1 result). Without
+    one, the command never raises, so the guard is needed as soon as one of its
+    other results is used.
+    """
+    variable: str
+    parameter: Optional[str] = None
+
+
+MISSING_VALUE_GUARDS = {
+    "CALIPER": MissingValueGuard("cal_n", parameter="min_edges"),
+    "FIND_TEMPLATE": MissingValueGuard("tpl_found"),
+}
+
+
+def _constant_number(arg: Any) -> Optional[float]:
+    """The value of a literal number, numeric string or arithmetic on those; else ``None``."""
+    if isinstance(arg, Literal):
+        arg = arg.value
+    if isinstance(arg, str):
+        try:
+            return float(arg)
+        except ValueError:
+            return None
+    if isinstance(arg, (int, float)) and not isinstance(arg, bool):
+        return arg
+    if isinstance(arg, Unary) and arg.op == "-":
+        inner = _constant_number(arg.operand)
+        return None if inner is None else -inner
+    if isinstance(arg, Binary) and arg.op in ("+", "-", "*"):
+        left, right = _constant_number(arg.left), _constant_number(arg.right)
+        if left is None or right is None:
+            return None
+        return {"+": left + right, "-": left - right, "*": left * right}[arg.op]
+    return None
+
+
+def _variables_read(stmts: Iterable[Any]) -> Set[str]:
+    names: Set[str] = set()
+    for stmt in stmts:
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if isinstance(node, VarRef):
+                    names.add(node.var_name)
+                elif isinstance(node, BareIdent):
+                    names.add(node.name)
+    return names
+
+
+def _opts_out_of_errors(info, cmd: Command, guard: MissingValueGuard) -> bool:
+    index = [name for name, _, _ in info.params].index(guard.parameter)
+    return index < len(cmd.args) and _constant_number(cmd.args[index]) == 0
+
+
+@_rule
+def rule_px016_unguarded_missing_value(ctx, flat, registry):
+    """PX016 — -1 results used without testing whether anything was found."""
+    if registry is None:
+        return []
+    diags: List[Diagnostic] = []
+
+    def scan(stmts: List[Any], elsewhere: Set[str]) -> None:
+        ordered = list(walk_statements(stmts))
+        for i, stmt in enumerate(ordered):
+            guard = MISSING_VALUE_GUARDS.get(stmt.name) if isinstance(stmt, Command) else None
+            if guard is None or stmt.name not in registry:
+                continue
+            info = registry.get_info(stmt.name)
+            later = ordered[i + 1:]
+            until_next_call = next(
+                (j for j, s in enumerate(later) if isinstance(s, Command) and s.name == stmt.name),
+                len(later))
+            read = _variables_read(later[:until_next_call]) | elsewhere
+            if guard.variable in read:
+                continue
+            if guard.parameter:
+                if _opts_out_of_errors(info, stmt, guard):
+                    diags.append(_diag(
+                        "PX016", Severity.WARNING,
+                        f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
+                        f"found, but ${guard.variable} is never read afterwards. Missing "
+                        "positions are -1, which passes a test like `< 6.1`; test "
+                        f"${guard.variable} first.", stmt))
+                continue
+            unreliable = sorted((set(info.defines) - {guard.variable}) & read)
+            if unreliable:
+                names = ", ".join(f"${n}" for n in unreliable)
+                diags.append(_diag(
+                    "PX016", Severity.WARNING,
+                    f"{stmt.name} does not stop when nothing is found, so {names} can be -1 "
+                    f"or a poor score, but ${guard.variable} is never read afterwards. "
+                    f"Test ${guard.variable} before using them.", stmt))
+
+    func_reads = _variables_read(walk_statements([s for fn in ctx.funcs.values() for s in fn.body]))
+    scan(ctx.main_body, func_reads)
+    for fn in ctx.funcs.values():
+        scan(fn.body, set())
     return diags

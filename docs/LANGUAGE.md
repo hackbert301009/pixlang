@@ -20,7 +20,8 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 [Buffers, pointers and memory](#8-buffers-pointers-and-memory) ·
 [Builtin functions](#9-builtin-functions) · [Errors](#10-errors-and-diagnostics) ·
 [Linter](#11-linter) · [Configuration](#12-configuration-pixlangtoml) ·
-[Grammar](#13-grammar) · [Compatibility](#14-compatibility-with-v04)
+[Grammar](#13-grammar) · [Compatibility](#14-compatibility-with-v04) ·
+[Blob analysis](#15-blob-analysis) · [Metrology](#16-metrology)
 
 ---
 
@@ -42,8 +43,8 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 * **Variables**: `$name` reads a variable.
 * **Keywords**:
   `SET IF ELIF ELSE ENDIF REPEAT WHILE FOR TO STEP AS END BREAK CONTINUE
-  INCLUDE ASSERT ROI ROI_RESET WITH FUNC ENDFUNC RETURN GLOBAL EXPORT IMPORT
-  FROM ALLOC BUF USE FREE LOAD_GLOB SAVE_EACH` and the lowercase expression
+  INCLUDE ASSERT MEASURE CHECK VERDICT ROI ROI_RESET WITH FUNC ENDFUNC RETURN
+  GLOBAL EXPORT IMPORT FROM ALLOC BUF USE FREE LOAD_GLOB SAVE_EACH` and the lowercase expression
   words `and or not true false`.
 
 ## 2. Values and types
@@ -173,7 +174,46 @@ not defined (the failure itself is still reported). Use `${i}` before text
 that could be read as a format spec: `"slot ${i}:empty"`. A message without
 `$` is used as is. Interpolation applies to `ASSERT` messages only; command
 arguments are not interpolated. The "but got" part of a failure shows floats
-with 6 significant digits (`got 339`, not `got 338.99999999999994`).
+with 6 significant digits (`got 339`, not `got 338.99999999999994`), unless
+that would look the same as the value it was compared with: `ASSERT $area == 6`
+with 6.000000000000001 says `but got 6.000000000000001`. A failed `CHECK` lists
+its operands the same way; the `operands` of a JSON report are always exact.
+
+Measured values carry rounding noise, so an `==` on one fails for no visible
+reason. Compare against a range, using the chained form:
+
+```
+ASSERT 5.999 < $area_mm < 6.001
+CHECK 14.75 <= $width_mm <= 15.25 "width $width_mm:.3f out of tolerance"
+```
+
+### Results and verdicts
+
+`ASSERT` stops the run at the first failure. For inspection, record what was
+measured and let every check run:
+
+| Statement | Meaning |
+|-----------|---------|
+| `MEASURE name <expr> [unit]` | record a named number and set `$name`; the unit is a bare word or a string |
+| `CHECK <expr> ["message"]` | record pass or fail with the same condition and message rules as `ASSERT`; the run continues |
+| `VERDICT` | optional marker after the checks; no effect |
+| `VERDICT FAIL "reason"` | reject the part from logic (inside an `IF`); the run continues |
+
+```
+MEASURE width_mm ($px * $mm_per_px) mm
+CHECK 14.75 <= $width_mm <= 15.25 "width $width_mm:.3f out of tolerance"
+CHECK contour_count == 7 "expected 7 parts, found $n"
+```
+
+The verdict is `PASS` when the run completed and every check passed, `FAIL`
+when a `CHECK`, `VERDICT FAIL` or `ASSERT` failed (a failed `ASSERT` still
+stops the run), and `ERROR` when the pipeline could not run. `pixlang run` and
+`pixlang batch` print the results and the verdict, and exit **0** for PASS,
+**1** for FAIL and **2** for ERROR (a batch exits with its worst file).
+`--report FILE` writes JSON, CSV or text. A runtime error inside a `CHECK`
+condition is an `ERROR`, not a failed check. The linter warns about a name
+measured twice in one block (PX014) and a `CHECK` that contains no variable or
+image value (PX015). Details and the report schema: [RESULTS.md](RESULTS.md).
 
 `ROI` clamps to the image, converts gray/colour mismatches, resizes a body
 result back to the region, and merges metadata exactly as in v0.4.
@@ -433,13 +473,43 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 
 ## 11. Linter
 
-Rules PX001-PX013 plus the linker's LNK codes (see `pixlang/linter/engine.py`
-for the list). Highlights: blocks and included files are analysed; PX001
-accepts `LOAD_GLOB`/`INCLUDE`/`USE` starts; PX005 is order-aware and knows
-variables from `pixlang.toml`; PX008 flags `REPEAT 0` as a warning; PX012
-warns when a bare word silently becomes a string but resembles a defined
-variable; PX013 warns when a `SET` value is a bare image property or command
-name; a crashing rule is reported as PX000 instead of being hidden.
+| Rule | Severity | Checks |
+|------|----------|--------|
+| PX000 | warning | a rule crashed (reported instead of hidden) |
+| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE` or `INCLUDE` |
+| PX002 | warning | no `SAVE` / `SAVE_EACH` |
+| PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
+| PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
+| PX005 | error | a variable is used before anything defines it (see below) |
+| PX006 | info | the same command twice in a row |
+| PX007 | warning | `RESIZE` after a filtering step |
+| PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
+| PX009 | info | empty pipeline |
+| PX010 | warning | `THRESHOLD` before `GRAYSCALE` |
+| PX011 | error | unknown command |
+| PX012 | warning | a bare word becomes a string but looks like a defined variable |
+| PX013 | warning | a `SET` value is a bare image property or command name |
+| PX014 | warning | the same `MEASURE` name twice in one block |
+| PX015 | warning | a `CHECK` that cannot depend on the part |
+| PX016 | warning | a "nothing found" result (`-1`) is used without the test that says whether it is real |
+
+The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
+details of each rule). Blocks and included files are analysed.
+
+PX005 is order-aware: a variable is defined from the `SET`, `FOR`, `MEASURE`
+or command that defines it onwards, and knows the variables of `pixlang.toml`.
+Commands declare the variables they write (`CALIPER` writes `cal_n`,
+`STATS img` writes `img_mean`, ...), so `$cal_n` is fine after `CALIPER` and an
+error before it. The same declarations feed the editor's autocomplete.
+
+PX016 covers two ways of reading a missing value as a real one. `CALIPER` with
+`min_edges 0` no longer stops when there is no edge and reports `cal_dist -1`,
+which passes `ASSERT $cal_dist < 6.1`; the rule asks for a read of `$cal_n`
+after the call. `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
+`$tpl_cy` are `-1` and `$tpl_score` is whatever scored best when nothing was
+found, so using any of them needs a read of `$tpl_found` after the call. A
+later call of the same command ends the range that is searched.
+
 `pixlang run` and `pixlang batch` apply the PX011 and linker error checks
 before executing (after loading plugins); `--no-preflight` skips them.
 `pixlang lint` and `pixlang validate` accept `--var key=value` (repeatable, as
@@ -473,6 +543,9 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | ROI arg arg arg arg NL block ROI_RESET
             | WITH expr NL block END
             | INCLUDE STRING | ASSERT expr [STRING]
+            | MEASURE word expr [word | STRING]
+            | CHECK expr [STRING]
+            | VERDICT [FAIL STRING]
             | [EXPORT] FUNC word ['(' [word (',' word)*] ')'] NL block ENDFUNC
             | RETURN [expr] | GLOBAL word (',' word)*
             | IMPORT STRING [AS word] | FROM STRING IMPORT word (',' word)*
@@ -500,3 +573,166 @@ comparison := operand (('==' | '!=' | '<' | '>' | '<=' | '>=') operand)+   # cha
   nodes.
 * Not in v0.5 (next steps): a bytecode / IR backend, an on-disk compile
   cache, and pointer arithmetic.
+
+## 15. Blob analysis
+
+`BLOBS`, `SORT_BLOBS` and `DRAW_BLOBS` count and measure the objects of a
+binary mask, with a size filter.
+
+```
+THRESHOLD_OTSU
+BLOBS 50                      # ignore anything under 50 px
+ASSERT blobs_n == 6 "expected six parts"
+SORT_BLOBS x                  # slot 0 is the leftmost blob
+SET first_width blobs[0, 3]
+DRAW_BLOBS
+```
+
+`BLOBS [min_area=0] [max_area=0] [polarity=bright] [connectivity=8]`
+
+* The image must be a mask: every non-zero pixel has the same value (255, 1,
+  65535, 1.0 ...) and counts as foreground. `polarity=dark` makes the **zero**
+  pixels foreground instead. A grayscale or colour image with several non-zero
+  levels is rejected with a pointer to `THRESHOLD` / `THRESHOLD_OTSU`: an
+  automatic Otsu level would silently change results with the lighting.
+  Colour and BGRA masks are reduced to gray first (alpha is ignored).
+* `min_area` and `max_area` are inclusive and in **pixels**; `max_area=0` means
+  no upper limit. `connectivity` is 4 or 8 (diagonal pixels touch).
+* The image is left unchanged. The kept blobs' outer contours are attached to
+  it, so `_.contour_count`, `DRAW_BOUNDING_BOXES` and `DRAW_CONTOURS` work on
+  them. Any earlier contours are replaced.
+* Variables: `blobs_n` (blobs kept) and `blobs_total_area` (pixels, holes
+  excluded).
+* Buffer `blobs`: float64, one row per kept blob, **largest area first** (equal
+  areas in reading order), replaced by every `BLOBS` run. Zero blobs give a
+  buffer with zero rows (`blobs.height == 0`); `ALLOC` still refuses empty
+  buffers, `BLOBS` is the only way to get one. Use another `BUF name blobs`
+  before the next `BLOBS` to keep a second analysis.
+
+| col | name | meaning |
+|----:|------|---------|
+| 0 | `x` | left edge of the bounding box (px) |
+| 1 | `y` | top edge |
+| 2 | `w` | box width |
+| 3 | `h` | box height |
+| 4 | `cx` | centroid x (pixel centres are integers) |
+| 5 | `cy` | centroid y |
+| 6 | `area` | pixel count; holes are not counted |
+| 7 | `perimeter` | length of the outer contour through pixel centres; holes ignored |
+| 8 | `angle` | direction of the long side of the minimum-area rectangle, `[0, 180)` degrees, measured from the x axis towards the bottom of the image; squares report `[0, 90)` |
+| 9 | `circularity` | `4*pi*area / perimeter^2`, at most 1; 0 for a single pixel |
+| 10 | `aspect` | long side / short side of that rectangle, at least 1 |
+
+Calibration hook: when the variable `mm_per_px` is set to a positive number
+(for example by a calibration step, or `SET mm_per_px 0.05`) `BLOBS` appends
+two columns, `11` = `area_mm2` and `12` = `perimeter_mm`, and sets
+`blobs_total_area_mm2`. Without it the table has 11 columns and no mm names.
+
+`SORT_BLOBS <column> [asc|desc]` reorders the `blobs` table **and** the image's
+contours by a column name (`x y w h cx cy area perimeter angle circularity
+aspect`). A buffer's rows cannot be permuted from the language, hence the
+command. Ties keep their order. It fails if the image's contours are not the
+ones `BLOBS` produced.
+
+`DRAW_BLOBS [thickness=2] [numbers=1]` outlines every blob of the image in the
+colour of its index (a fixed palette, so index 0 is always the same colour)
+and writes the index next to it; `numbers=0` omits the digits. Gray, BGRA,
+16-bit and float images are handled as in `DRAW_BOUNDING_BOXES`.
+
+### Contours and geometry
+
+Contours (and `CONNECTED_COMPONENTS` results) are pixel coordinates of one
+image. Commands that move pixels (`RESIZE`, `CROP`, `ROTATE`, `ROTATE90`,
+`FLIP`, `PAD`, `AUTO_CROP`, `WARP_PERSPECTIVE`, the loaders) drop them, so
+`_.contour_count` is 0 afterwards; commands that keep geometry (`BLUR`,
+`THRESHOLD`, `MORPH`, `CVT_COLOR`, drawing ...) keep them. `_.contour_count`
+is also 0 before any contour search.
+
+`ROI` is a crop for the body: contours and components of the whole image are
+not visible inside it (`_.contour_count` is 0 until the body finds some), and
+what the body finds is moved back by the region's offset at `ROI_RESET`, so
+`FIND_CONTOURS` inside a `ROI` followed by `DRAW_BOUNDING_BOXES` after
+`ROI_RESET` draws where the parts are. Contours and the component list are
+translated; the label image of `CONNECTED_COMPONENTS` is as small as the region
+and is dropped, and nothing is kept when the body resized the region. Contours
+found before the `ROI` stay as they were unless the body finds new ones.
+`WITH *p` runs on a copy without metadata and leaves the image's contours
+alone. The `blobs` buffer is a snapshot and is
+not touched by later geometry changes: its coordinates belong to the image
+`BLOBS` saw.
+
+## 16. Metrology
+
+Commands in the `Metrology` category measure; none of them changes the
+image. Results land in variables (like `STATS`) and, for vectors, in typed
+buffers. Read results with `$name` (`ASSERT $cal_dist_mm < 6.1`) or a bare
+name. Every command declares what it writes, so the linter (PX005) and the
+editor's autocomplete know `$cal_n` after `CALIPER` and not before.
+
+### Conventions
+
+* **Pixel centres.** The pixel with index `i` is centred on coordinate `i`:
+  index 0 is 0.0, an edge between pixels 9 and 10 is at 9.5, a region
+  `x w` covers the centres `x .. x+w-1`, and the width of a blob is counted
+  to the pixel edges. This is the OpenCV drawing convention.
+* **Intensity** is on a 0-255 scale for every depth (uint16 and float images
+  are scaled, colour is converted to gray) so thresholds do not depend on depth.
+* **Angles** are in degrees, measured from the x axis towards the y axis
+  (clockwise on screen, y points down). `ROTATE` is counter-clockwise, so
+  `ROTATE $rect_angle expand` levels a part measured by `FIT_RECT`.
+* **Regions** must lie inside the image: a fixture that drifts out of frame is
+  an error, never silently clamped. Coordinates are relative to the current
+  image (inside `ROI` that is the cropped region).
+* **Missing results** are never `NaN`: positions are `-1` (real edge
+  positions are at least 0.5) and scores `0`. `CALIPER` raises when it finds
+  fewer than `min_edges` edges (default 1), so a lost part stops the run;
+  use `min_edges 0` to branch on `cal_n` instead, and then test `cal_n`
+  before comparing a position (`cal_dist < 6.1` is true for a missing `-1`).
+  `FIND_TEMPLATE` reports `tpl_found = 0`.
+* **Calibration.** `CALIBRATE` / `CALIBRATE_FROM` define `mm_per_px` and
+  `px_per_mm`. A command that measures a length (`CALIPER`) also writes a
+  `..._mm` variable while `mm_per_px` is defined; blob analysis writes
+  `<prefix>_area_mm2` in the same situation.
+
+| Command | Writes |
+|---------|--------|
+| `CALIBRATE <mm_per_px>` | `mm_per_px`, `px_per_mm` |
+| `CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm>` | same, from two points a known distance apart |
+| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1]` | `cal_n`, `cal_pos1`, `cal_pos2` (two strongest edges in scan order), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
+| `LINE_PROFILE <x1> <y1> <x2> <y2> [width=1]` | buffer `profile` (1 x N, read `profile[0, i]`), `profile_len`, `profile_min`, `profile_max`, `profile_mean` |
+| `FIT_RECT` | `rect_cx`, `rect_cy`, `rect_w` (>= `rect_h`), `rect_h`, `rect_angle` in (-90, 90] |
+| `FIT_CIRCLE` | `circle_cx`, `circle_cy`, `circle_r`, `circle_err` |
+| `FIND_TEMPLATE <path> [min_score=0.8] [search_x search_y search_w search_h]` | `tpl_found`, `tpl_score`, `tpl_x`, `tpl_y`, `tpl_cx`, `tpl_cy` |
+
+**CALIPER** averages the rectangle across the scan direction (`h`: left to
+right, `v`: top to bottom), smooths with a Gaussian of `sigma` pixels and
+takes the peaks of the gradient that reach `threshold` gray levels per pixel;
+each peak is refined to sub-pixel with a parabola. Polarity is along the scan
+direction: `dark_to_bright` is a rising intensity. The gradient peak of a
+step of height H is about 0.4 H / sigma, so lower the threshold when raising
+sigma. `cal_edges` is removed when no edge is found. On clean synthetic edges
+the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
+stays below 0.01 and 0.03 px.
+
+**FIT_RECT** and **FIT_CIRCLE** use the largest 8-connected blob of nonzero
+pixels (threshold first). `rect_angle` is the direction of the long side; for
+a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
+rotation that levels it. The circle radius is that of the pixel edge.
+
+**FIND_TEMPLATE** matches translation only, on gray, with normalised
+cross-correlation (brightness and contrast changes do not matter).
+`tpl_x`, `tpl_y` are the centre of the template's top-left pixel and
+`tpl_cx`, `tpl_cy` the centre of the template, all sub-pixel. They are
+floats; use `round()` where an integer is needed. Only the best match is
+reported.
+
+```
+CALIBRATE_FROM 20 40 120 40 5            # 100 px are 5 mm
+FIND_TEMPLATE "fixture.png" 0.85
+ASSERT tpl_found == 1 "fixture not found"
+SET top round(tpl_y) + 10                # no coordinate frame yet: offset by hand
+CALIPER (round($tpl_x) + 40) $top 200 60 h any 20 1.5 2
+ASSERT cal_dist_mm > 5.95 and cal_dist_mm < 6.05
+```
+
+A complete example is `examples/v05/measure_width.pxl`.

@@ -21,6 +21,11 @@ Scoping
 Errors
   PixRuntimeError (RuntimeError) with .line .col .file and a PixLang call
   stack; failed ASSERTs raise PixAssertionError (AssertionError).
+
+Results
+  MEASURE and CHECK append to context["results"] and never stop the run; a
+  failed ASSERT is recorded as a failed check before it stops it. ``results``
+  and ``verdict`` expose them.
 """
 from __future__ import annotations
 
@@ -28,14 +33,14 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 from pixlang.commands.builtin import _unwrap, _wrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
-from pixlang.commands.registry import CommandRegistry
+from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
 from pixlang.executor.interpolation import interpolate
 from pixlang.parser.ast_nodes import (
     AllocStmt,
@@ -48,6 +53,7 @@ from pixlang.parser.ast_nodes import (
     BufStmt,
     Call,
     Chain,
+    CheckStmt,
     Command,
     ContinueStmt,
     Expr,
@@ -60,6 +66,7 @@ from pixlang.parser.ast_nodes import (
     IncludeStmt,
     Index,
     Literal,
+    MeasureStmt,
     Pipeline,
     RepeatBlock,
     ReturnStmt,
@@ -70,6 +77,7 @@ from pixlang.parser.ast_nodes import (
     Unary,
     UseStmt,
     VarRef,
+    VerdictStmt,
     WhileBlock,
     WithBlock,
     expr_source,
@@ -79,11 +87,15 @@ from pixlang.parser.errors import PixAssertionError, PixRuntimeError, PixSyntaxE
 from . import memory
 from .builtins import BUILTIN_FUNCTIONS
 from .memory import Ref
+from .results import Check, Measurement, Result, RunReport, Verdict, verdict_of
 
 if TYPE_CHECKING:
     from pixlang.linker import LinkedProgram
     from pixlang.plugins.loader import PluginLoader
 
+
+# Statements whose bare words may name an image property (``width``, ...)
+SUBJECT_STATEMENTS = ("assert", "check", "measure")
 
 # Legacy ASSERT subjects measured on the current image
 IMAGE_SUBJECTS = ("width", "height", "channels", "depth", "min", "max",
@@ -172,6 +184,7 @@ class Executor:
             },
             "buffer_gen":  {},   # slot -> generation counter
             "buffer_freed": {},  # slot -> line where it was FREEd
+            "results":     [],   # MEASURE / CHECK records, in execution order
         }
         self.context["buffers"] = self.context["checkpoints"]
         if path_guard is not None:
@@ -183,6 +196,8 @@ class Executor:
         self._frames: List[_Frame] = []
         self._include_stack: List[str] = []
         self._current: Any = None          # statement being executed
+        self.error: Optional[BaseException] = None   # why the last run did not finish
+        self.duration_ms = 0.0
 
     # ── Plugin loading ────────────────────────────────────────────────────────
 
@@ -206,17 +221,49 @@ class Executor:
         self._load_plugins()
         total_start = time.perf_counter()
 
-        with self._deep_recursion(), enforce(self.array_limits):
-            self._prepare(pipeline)
-            self.image = None
-            self._run_program()
+        self.error = None
+        try:
+            with self._deep_recursion(), enforce(self.array_limits):
+                self._prepare(pipeline)
+                self.image = None
+                self._run_program()
+        except PixAssertionError:
+            raise                      # already recorded as a failed check
+        except BaseException as exc:   # re-raised: only notes why the run did not finish
+            self.error = exc
+            raise
+        finally:
+            self.duration_ms = (time.perf_counter() - total_start) * 1000
 
-        total_ms = (time.perf_counter() - total_start) * 1000
+        total_ms = self.duration_ms
         self.context["stats"]["total_ms"] = total_ms
         if self.verbose:
             print(f"\n  Pipeline finished in {total_ms:.1f} ms  "
                   f"({self.context['stats']['commands_executed']} commands)")
         return self.image
+
+    @property
+    def results(self) -> Tuple[Result, ...]:
+        """Snapshot of the measurements and checks recorded so far."""
+        return tuple(self.context["results"])
+
+    @property
+    def verdict(self) -> Verdict:
+        return verdict_of(self.context["results"], self.error)
+
+    def report(self, input_path: Optional[str] = None,
+               error: Optional[BaseException] = None) -> RunReport:
+        """The run as a report; pass *error* for a failure the executor did not see."""
+        error = error if error is not None else self.error
+        entry = self._entry_file()
+        return RunReport(
+            pipeline=entry or "<memory>", input=input_path,
+            verdict=verdict_of(self.context["results"], error),
+            duration_ms=self.duration_ms, results=self.results,
+            error=None if error is None else str(error))
+
+    def _record(self, result: Result) -> None:
+        self.context["results"].append(result)
 
     def _prepare(self, pipeline: Any) -> None:
         """Link a bare Pipeline (lazily, INCLUDE stays a runtime statement)."""
@@ -731,9 +778,9 @@ class Executor:
 
     # ── ASSERT ────────────────────────────────────────────────────────────────
 
-    def _image_subject(self, name: str, node: Any) -> Any:
+    def _image_subject(self, name: str, node: Any, label: str = "ASSERT") -> Any:
         if self.image is None:
-            raise self._error("[ASSERT] No image loaded", node)
+            raise self._error(f"[{label}] No image loaded", node)
         img, meta = _unwrap(self.image)
         if name == "width":
             return img.shape[1]
@@ -750,8 +797,37 @@ class Executor:
         if name == "ndim":
             return img.ndim
         raise self._error(
-            f"[ASSERT] Unknown subject '{name}'. "
+            f"[{label}] Unknown subject '{name}'. "
             f"Valid: {', '.join(IMAGE_SUBJECTS)} (or a variable)", node)
+
+    def _judge(self, cond: Any, node: Any) -> Tuple[bool, List[Any]]:
+        """Evaluate an ASSERT / CHECK condition once.
+
+        Returns the verdict and the comparison operands, every one evaluated
+        so a report can show the actual value next to its limits.
+        """
+        if isinstance(cond, Binary) and cond.op in memory._COMPARE:
+            left = self._eval(cond.left)
+            right = self._eval(cond.right)
+            return self._truth(memory.compare(cond.op, left, right), cond), [left, right]
+        if isinstance(cond, Chain):
+            values = [self._plain(self._eval(o), allow_ref=True) for o in cond.operands]
+            for op, a, b in zip(cond.ops, values, values[1:]):
+                try:
+                    result = memory.compare(op, a, b)
+                except (TypeError, ValueError) as exc:
+                    raise self._error(f"{exc} (in '{expr_source(cond)}')", cond)
+                if not self._truth(result, cond):
+                    return False, values
+            return True, values
+        return self._truth(self._eval(cond), cond), []
+
+    def _recorded_operands(self, operands: List[Any]) -> Tuple[Any, ...]:
+        out = []
+        for value in operands:
+            value = memory.to_python(self._plain(value, allow_ref=True))
+            out.append(value if isinstance(value, (bool, int, float, str)) else _short(value))
+        return tuple(out)
 
     def _do_assert(self, stmt: AssertStmt) -> None:
         cond = stmt.cond
@@ -760,29 +836,65 @@ class Executor:
                           left=BareIdent(name=stmt.subject, strict="assert",
                                          line=stmt.line, file=stmt.file),
                           right=stmt.expected, line=stmt.line, col=stmt.col, file=stmt.file)
-        actual = None
-        if isinstance(cond, Binary) and cond.op in memory._COMPARE:
-            actual = self._eval(cond.left)
-            expected = self._eval(cond.right)
-            passed = self._truth(memory.compare(cond.op, actual, expected), cond)
-            desc = f"{_cond_text(cond.left)} {cond.op} {_short(expected)}"
+        passed, operands = self._judge(cond, stmt)
+        comparison = isinstance(cond, Binary) and cond.op in memory._COMPARE
+        actual = operands[0] if comparison else None
+        if comparison:
+            desc = f"{_cond_text(cond.left)} {cond.op} {display_value(operands[1], operands)}"
         else:
-            passed = self._truth(self._eval(cond), cond)
             desc = stmt.cond_text or expr_source(cond)
 
         if self.verbose:
             tick = "✓" if passed else "✗"
-            got = f"  (actual={_short(actual)})" if actual is not None else ""
+            got = f"  (actual={display_value(actual, operands)})" if actual is not None else ""
             print(f"  {tick}  ASSERT {desc}{got}  {'OK' if passed else 'FAIL'}")
 
         if not passed:
             message = interpolate(stmt.message, self._lookup, _short)
             custom = f" — {message}" if message else ""
-            got = f", but got {_short(actual)}" if actual is not None else ""
+            got = f", but got {display_value(actual, operands)}" if actual is not None else ""
+            self._record(Check(
+                text=stmt.cond_text or desc, passed=False,
+                message=message or f"{desc}{got}",
+                operands=self._recorded_operands(operands),
+                line=stmt.line, file=stmt.file))
             raise PixAssertionError(
                 f"[ASSERT] Pipeline assertion failed (line {stmt.line}): "
                 f"{desc}{got}{custom}",
                 line=stmt.line, col=stmt.col, file=stmt.file, trace=self._trace(stmt))
+
+    def _do_measure(self, stmt: MeasureStmt) -> None:
+        value = self._eval(stmt.value)
+        if isinstance(value, Ref):
+            value = self._deref(value, stmt)
+        value = memory.to_python(self._plain(value))
+        if not isinstance(value, (bool, int, float, str)):
+            raise self._error(
+                f"[MEASURE] {stmt.name} must be a single value, got "
+                f"{memory.type_name(value)}; read one element first, e.g. $buf[0]", stmt)
+        self._assign(stmt.name, value)
+        self._record(Measurement(stmt.name, value, stmt.unit, stmt.line, stmt.file))
+        if self.verbose:
+            print(f"  {'≡':2} MEASURE {stmt.name:<20} = {_short(value)} {stmt.unit}".rstrip())
+
+    def _do_check(self, stmt: CheckStmt) -> None:
+        passed, operands = self._judge(stmt.cond, stmt)
+        message = None
+        if not passed:
+            message = interpolate(stmt.message, self._lookup, _short) or None
+        text = stmt.cond_text or expr_source(stmt.cond)
+        self._record(Check(text, passed, message, self._recorded_operands(operands),
+                           stmt.line, stmt.file))
+        if self.verbose:
+            print(f"  {'✓' if passed else '✗'}  CHECK {text}  {'OK' if passed else 'FAIL'}")
+
+    def _do_verdict(self, stmt: VerdictStmt) -> None:
+        if not stmt.reject:
+            return
+        message = interpolate(stmt.message, self._lookup, _short) or None
+        self._record(Check("VERDICT FAIL", False, message, (), stmt.line, stmt.file))
+        if self.verbose:
+            print(f"  ✗  VERDICT FAIL  {message or ''}".rstrip())
 
     # ── ROI ───────────────────────────────────────────────────────────────────
 
@@ -810,7 +922,8 @@ class Executor:
 
         region = img[y1:y2, x1:x2].copy()
         roi_image = _wrap(region)
-        roi_image.update(meta)
+        # coordinates of the whole image mean nothing inside the crop
+        roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
         self.image = roi_image
         self._exec_block(stmt.body)
@@ -818,7 +931,8 @@ class Executor:
 
         canvas = img.copy()
         canvas, processed_region = _fit_channels(canvas, processed_region)
-        if processed_region.shape[:2] != (y2 - y1, x2 - x1):
+        resized = processed_region.shape[:2] != (y2 - y1, x2 - x1)
+        if resized:
             import cv2
             processed_region = cv2.resize(
                 processed_region, (x2 - x1, y2 - y1), interpolation=cv2.INTER_LINEAR)
@@ -826,7 +940,10 @@ class Executor:
 
         result = _wrap(canvas)
         result.update(meta)
-        result.update(processed_meta)
+        found = {k: v for k, v in processed_meta.items() if k in GEOMETRIC_META_KEYS}
+        result.update({k: v for k, v in processed_meta.items() if k not in found})
+        if found and not resized:
+            result.update(translate_geometry(found, x1, y1))
         self.image = result
 
     # ── Buffers & pointers ────────────────────────────────────────────────────
@@ -1039,11 +1156,12 @@ class Executor:
             raise self._error(
                 f"[IF] Variable '${name}' is not defined (line {node.line}). Use SET first.",
                 node)
-        if node.strict == "assert":
+        if node.strict in SUBJECT_STATEMENTS:
+            label = node.strict.upper()
             if name.lower() in IMAGE_SUBJECTS:
-                return self._image_subject(name.lower(), node)
+                return self._image_subject(name.lower(), node, label)
             raise self._error(
-                f"[ASSERT] Unknown subject '{name}'. "
+                f"[{label}] Unknown subject '{name}'. "
                 f"Valid: {', '.join(IMAGE_SUBJECTS)} (or a variable)", node)
         if name in self.context["buffer_freed"]:
             raise self._error(f"use-after-free (line {node.line}): buffer '{name}' was "
@@ -1217,6 +1335,7 @@ class Executor:
         WhileBlock: _do_while, ForBlock: _do_for, BreakStmt: _do_break,
         ContinueStmt: _do_continue, Command: _do_command,
         IncludeStmt: _do_include, AssertStmt: _do_assert, RoiBlock: _do_roi,
+        MeasureStmt: _do_measure, CheckStmt: _do_check, VerdictStmt: _do_verdict,
         WithBlock: _do_with, ReturnStmt: _do_return, GlobalStmt: _do_global,
         FuncDef: _do_noop, ImportStmt: _do_noop, AllocStmt: _do_alloc,
         BufStmt: _do_buf, UseStmt: _do_use, FreeStmt: _do_free,
@@ -1235,6 +1354,23 @@ def _cond_text(node: Any) -> str:
     text = expr_source(node)
     if isinstance(node, Binary) and text.startswith("(") and text.endswith(")"):
         text = text[1:-1]
+    return text
+
+
+def display_value(v: Any, compared: Sequence[Any] = ()) -> str:
+    """Compact display of a value, in full when rounding would hide how it differs from *compared*.
+
+    A measured 6.000000000000001 shown as 6 next to a limit of 6 explains
+    nothing, so a float whose short text equals that of a different compared
+    number is written with its shortest round-trip digits.
+    """
+    text = _short(v)
+    if not isinstance(v, (float, np.floating)):
+        return text
+    numbers = (o for o in compared
+               if isinstance(o, (int, float, np.number)) and not isinstance(o, bool))
+    if any(o != v and _short(o) == text for o in numbers):
+        return repr(float(v))
     return text
 
 

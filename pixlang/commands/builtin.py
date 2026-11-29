@@ -34,7 +34,7 @@ import cv2
 import numpy as np
 
 from .limits import check_array, check_image_file
-from .registry import CommandRegistry, _carry_meta
+from .registry import CHANGES_GEOMETRY, PRESERVES_GEOMETRY, CommandRegistry, _carry_meta
 
 # Command name → category, used by `pixlang commands` and the editor.
 CATEGORIES = {
@@ -54,9 +54,16 @@ CATEGORIES = {
     "CHECKPOINT": "Composition", "OVERLAY": "Composition", "BLEND": "Composition",
 }
 
+# Commands whose output pixels do not sit where the input pixels did. Anything
+# not listed keeps geometry; tests/test_command_geometry.py pins every command.
+GEOMETRY_CHANGING = {
+    "LOAD", "RESIZE", "RESIZE_PERCENT", "CROP", "ROTATE", "FLIP", "AUTO_CROP",
+    "LOAD_RAW", "PAD", "ROTATE90", "WARP_PERSPECTIVE",
+}
+
 
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
-             paths: Optional[dict] = None):
+             paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = ()):
     """Register a built-in, preserving input metadata on bare-array results.
 
     ``fresh=True`` marks loaders whose result must not inherit metadata.
@@ -69,7 +76,9 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
             @functools.wraps(fn)
             def target(image, *args, **kwargs):
                 return _carry_meta(fn, image, fn(image, *args, **kwargs))
-        r.register(name, category=CATEGORIES.get(name, ""), paths=paths)(target)
+        geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
+        r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
+                   geometry=geometry, defines=defines, buffers=buffers)(target)
         return target
     return deco
 
@@ -502,22 +511,13 @@ def register_all(r: CommandRegistry):
             raise ValueError(f"[DRAW_TEXT] Unknown font '{font}'. Valid: {valid}")
         canvas = _color_canvas(img)
         colour = _color(canvas, b_col, g_col, r_col)
-        args = (str(text), (int(x), int(y)), _FONT_MAP[font_key], float(scale))
-        if canvas.dtype == np.uint8:
-            cv2.putText(canvas, *args, colour, max(1, int(thickness)), cv2.LINE_AA)
-        else:
-            # Some OpenCV builds only rasterise text into 8-bit images: draw an
-            # anti-aliased 8-bit coverage mask and composite it at full depth.
-            mask = np.zeros(canvas.shape[:2], np.uint8)
-            cv2.putText(mask, *args, 255, max(1, int(thickness)), cv2.LINE_AA)
-            cov = (mask.astype(np.float64) / 255.0)[:, :, None]
-            col = np.array(colour, dtype=np.float64)[None, None, :]
-            canvas = _cast(canvas.astype(np.float64) * (1 - cov) + col * cov, canvas.dtype)
+        canvas = _put_text(canvas, str(text), (int(x), int(y)), _FONT_MAP[font_key],
+                           float(scale), colour, max(1, int(thickness)))
         return _wrap(canvas, meta)
 
     # ── CHECKPOINT / OVERLAY ──────────────────────────────────────────────────
 
-    @_command(r, "CHECKPOINT")
+    @_command(r, "CHECKPOINT", buffers=("{name}",))
     def cmd_checkpoint(image, name: str = "default", _ctx: dict = None):
         """CHECKPOINT [name]  — save a named snapshot of the current image state.
 
@@ -840,6 +840,21 @@ def _color(canvas: np.ndarray, b: float, g: float, r: float) -> tuple:
     return tuple(col)
 
 
+def _put_text(canvas: np.ndarray, text: str, origin: tuple, font: int, scale: float,
+              colour: tuple, thickness: int) -> np.ndarray:
+    """cv2.putText for any depth; returns the canvas (a new array for non-8-bit input)."""
+    if canvas.dtype == np.uint8:
+        cv2.putText(canvas, text, origin, font, scale, colour, thickness, cv2.LINE_AA)
+        return canvas
+    # Some OpenCV builds only rasterise text into 8-bit images: draw an
+    # anti-aliased 8-bit coverage mask and composite it at full depth.
+    mask = np.zeros(canvas.shape[:2], np.uint8)
+    cv2.putText(mask, text, origin, font, scale, 255, thickness, cv2.LINE_AA)
+    cov = (mask.astype(np.float64) / 255.0)[:, :, None]
+    col = np.array(colour, dtype=np.float64)[None, None, :]
+    return _cast(canvas.astype(np.float64) * (1 - cov) + col * cov, canvas.dtype)
+
+
 def _write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     """imwrite with parent-dir creation, depth adaptation and clear errors."""
     p = Path(path)
@@ -1001,7 +1016,7 @@ def register_v03(r):
 def register_v04(r):
     """Register v0.4 commands into an existing registry."""
 
-    @_command(r, "COMPARE")
+    @_command(r, "COMPARE", buffers=("diff",))
     def cmd_compare(image, checkpoint_name: str = "default", _ctx: dict = None):
         """COMPARE ["checkpoint"]  — compute diff metrics vs a named checkpoint.
 

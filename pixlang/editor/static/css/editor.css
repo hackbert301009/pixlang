@@ -352,8 +352,9 @@ kbd {
   transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 .act:hover { color: var(--text-1); background: var(--bg-3); }
-.act[aria-selected="true"] { color: var(--text-1); background: var(--bg-3); }
-.act[aria-selected="true"]::before {
+.act-tabs, .tabs-list { display: contents; }
+.act[aria-selected="true"], .act[aria-pressed="true"] { color: var(--text-1); background: var(--bg-3); }
+.act[aria-selected="true"]::before, .act[aria-pressed="true"]::before {
   content: ""; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent);
 }
 .act-spacer { flex: 1; }
@@ -534,6 +535,50 @@ body.resizing.row { cursor: row-resize !important; }
 .trow .tb { height: 6px; border-radius: 3px; background: var(--bg-4); overflow: hidden; }
 .trow .tb span { display: block; height: 100%; border-radius: 3px; background: var(--rail, var(--accent)); min-width: 2px; }
 .trow .tv { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ── Results (verdict, measurements, checks) ────────────────────────────── */
+.badge.verdict-badge { letter-spacing: .02em; }
+.badge.verdict-badge.pass { background: var(--success-soft); color: var(--success); }
+.badge.verdict-badge.fail { background: var(--danger-soft); color: var(--danger); }
+.badge.verdict-badge.error { background: var(--warn-soft); color: var(--warn); }
+.results { padding: 0 var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+/* sticky so the verdict stays visible while the checks scroll; the tint sits on an opaque base */
+.results-head {
+  position: sticky; top: 0; z-index: 1; margin-top: var(--sp-3);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); border-left: 3px solid var(--text-3);
+  background-color: var(--bg-1); background-image: linear-gradient(var(--bg-2), var(--bg-2));
+}
+.results-head.pass { background-image: linear-gradient(var(--success-soft), var(--success-soft)); border-left-color: var(--success); }
+.results-head.fail { background-image: linear-gradient(var(--danger-soft), var(--danger-soft)); border-left-color: var(--danger); }
+.results-head.error { background-image: linear-gradient(var(--warn-soft), var(--warn-soft)); border-left-color: var(--warn); }
+.verdict { display: inline-flex; align-items: center; gap: 6px; font: 700 var(--fs-15)/1 var(--font-ui); letter-spacing: .04em; }
+.verdict.pass { color: var(--success); }
+.verdict.fail { color: var(--danger); }
+.verdict.error { color: var(--warn); }
+.results-sub { color: var(--text-2); font-size: var(--fs-12); }
+.results-why { flex-basis: 100%; color: var(--text-1); font-size: var(--fs-12); overflow-wrap: anywhere; }
+.res-cap { padding: 0 0 var(--sp-1); text-align: left; color: var(--text-3); font: 600 var(--fs-11)/1.4 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; }
+.res-table { width: 100%; border-collapse: collapse; font: 400 var(--fs-12)/1.5 var(--font-mono); }
+.res-table th, .res-table td { padding: 3px var(--sp-2); text-align: left; font-weight: 400; border-top: 1px solid var(--border); }
+.res-table tr:first-child th, .res-table tr:first-child td { border-top: 0; }
+.res-table th[scope="row"] { color: var(--text-1); }
+.res-table .res-value { color: var(--text-1); font-variant-numeric: tabular-nums; text-align: right; }
+.res-unit { color: var(--text-3); width: 1%; white-space: nowrap; }
+.res-line { color: var(--text-3); font: 400 var(--fs-12)/1.6 var(--font-mono); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.res-link { color: inherit; font: inherit; border-radius: var(--r-1); padding: 0 2px; margin: 0 -2px; }
+.res-link:hover { background: var(--bg-3); text-decoration: underline; }
+.check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.check-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: start; width: 100%; padding: 5px var(--sp-2); border-radius: var(--r-1); text-align: left; color: var(--text-1); }
+button.check-row:hover { background: var(--bg-3); }
+.check .icon { margin-top: 2px; }
+.check.passed .icon { color: var(--success); }
+.check.failed .icon { color: var(--danger); }
+.check-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.check-text { font: 400 var(--fs-12)/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.check.passed .check-text { color: var(--text-2); }
+.check-msg { font-size: var(--fs-13); line-height: 1.45; overflow-wrap: anywhere; }
+.check-values { color: var(--text-3); font: 400 var(--fs-12)/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* ── Preview ─────────────────────────────────────────────────────────────── */
 .preview-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg-1); }
@@ -1095,9 +1140,14 @@ body.resizing.row { cursor: row-resize !important; }
   .sidebar { position: static; width: auto; max-width: none; transform: none !important; box-shadow: none; border: 0; visibility: visible !important; }
   .app:not([data-view="files"]) .sidebar { display: none; }
   .app:not([data-view="code"]):not([data-view="problems"]) .center { display: none; }
-  .app[data-view="code"] .center { grid-template-rows: minmax(0, 1fr) 0 0; }
+  /* the splitter is display:none here, so the center grid has two rows; the
+     column must not grow with the bottom tabs (352px of buttons) */
+  .center { grid-template-columns: minmax(0, 1fr); }
+  .bottom-panel .tabs { gap: 0; padding: 0 var(--sp-1); }
+  .bottom-panel .tab { padding: 0 6px; gap: 4px; }
+  .app[data-view="code"] .center { grid-template-rows: minmax(0, 1fr) 0; }
   .app[data-view="code"] .bottom-panel { display: none; }
-  .app[data-view="problems"] .center { grid-template-rows: 0 0 minmax(0, 1fr); }
+  .app[data-view="problems"] .center { grid-template-rows: 0 minmax(0, 1fr); }
   .app[data-view="problems"] .editor-pane { visibility: hidden; }
   .app[data-view="problems"] #btn-toggle-bottom { display: none; }
   .app[data-view="problems"] .bp-body { display: block !important; }

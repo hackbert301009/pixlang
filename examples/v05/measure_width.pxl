@@ -1,0 +1,24 @@
+# Measure the width of a part to the sub-pixel: calibrate, caliper, assert.
+#
+# The part is generated here (a 6.00 mm wide bar at 0.05 mm/px, edges softened
+# like a real optical edge), so the example needs no image file.
+#
+# Run: pixlang run examples/v05/measure_width.pxl --verbose
+
+ALLOC part 240 80 1 u8 35
+SET part[:, 60:180] 210          # bar from x = 60 to x = 179: 120 px wide
+USE part
+BLUR 3
+
+# A ruler in the same picture would give the scale; here two points 100 px
+# apart are known to be 5 mm apart.
+CALIBRATE_FROM 20 40 120 40 5
+
+# Both edges must be found (min_edges 2), otherwise the run stops here.
+CALIPER 20 10 200 60 h any 20 1.5 2
+ASSERT $cal_n == 2
+ASSERT 59 < $cal_pos1 < 60
+ASSERT 5.95 < $cal_dist_mm < 6.05 "width out of tolerance"
+
+PRINT_INFO
+SAVE "examples/v05/out/measure_width.png"

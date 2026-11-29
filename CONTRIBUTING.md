@@ -48,9 +48,10 @@ What a package exports (its `__init__.py` / `__all__`) is the public API. Names 
 2. Add the name to `CATEGORIES` in `builtin.py`; it is what `pixlang commands` and the editor group by.
 3. Make the docstring's first line `NAME args — description`. It becomes the command summary shown by `pixlang commands` and the editor hover.
 4. Parameters that hold file paths are called `path`, as in `LOAD`, `SAVE` and `HISTOGRAM_SAVE`. Write images with `_write_image`, which checks the extension and creates directories.
-5. Return a new array and keep metadata (contours, ...); `_command` carries it over for bare arrays.
-6. Add tests next to the related ones (`tests/test_cmd_builtin_robust.py`, `tests/test_commands_v5.py`) using `registry.invoke(name, image, args, ctx)`.
-7. List the command in `README.md` / `docs/LANGUAGE.md` if users need to know about it, and add a CHANGELOG entry.
+5. Return a new array and keep metadata (contours, ...); `_command` carries it over for bare arrays. Commands that move pixels (resize, crop, rotate, ...) go into `GEOMETRY_CHANGING`; the registry then drops contours and components. `tests/test_command_geometry.py` lists every command, so add yours there. Plugins pass `geometry="preserves"` to `register` when output pixels stay where they were (the default is `"changes"`).
+6. A command that writes variables or buffers into the context declares them: `defines=("cal_n", ...)` and `buffers=("cal_edges",)`, with `{param}` for names built from an argument (`"{prefix}_mean"`). The linter and the editor's autocomplete rely on it, `tests/test_command_declarations.py` runs each declaring command and compares, and the docstring must mention every declared name.
+7. Add tests next to the related ones (`tests/test_cmd_builtin_robust.py`, `tests/test_commands_v5.py`) using `registry.invoke(name, image, args, ctx)`.
+8. List the command in `README.md` / `docs/LANGUAGE.md` if users need to know about it, and add a CHANGELOG entry.
 
 Plugins register commands the same way through `registry.register("NAME", source="my_plugin")`; see `plugins_example/`.
 

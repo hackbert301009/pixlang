@@ -1,0 +1,381 @@
+# pixlang/commands/metrology.py
+"""
+Measurement commands: calibration, edge location, profiles, shape fits and
+template matching.
+
+Coordinates are pixel-centre based: the pixel with index ``i`` is centred on
+``i`` (index 0 is 0.0), so a step between pixels 9 and 10 sits at 9.5 and a
+region ``x w`` covers the centres ``x .. x+w-1``. Intensities are reported on
+a 0-255 scale whatever the image depth. None of these commands changes the
+image; results go to variables (``ctx["vars"]``) and typed buffers
+(``ctx["checkpoints"]``).
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any, Optional
+
+import cv2
+import numpy as np
+
+from pixlang.executor.memory import make_slot_entry
+
+from .builtin import CATEGORIES, _command, _ensure_gray_raw, _require_image, _unwrap, _value_max
+from .limits import check_array, check_image_file
+
+CATEGORIES.update({
+    "CALIBRATE": "Metrology", "CALIBRATE_FROM": "Metrology", "CALIPER": "Metrology",
+    "LINE_PROFILE": "Metrology", "FIT_RECT": "Metrology", "FIT_CIRCLE": "Metrology",
+    "FIND_TEMPLATE": "Metrology",
+})
+
+GRAY_FULL_SCALE = 255.0
+MISSING = -1.0                   # edge positions are >= 0.5, so a negative value is never a measurement
+GAUSSIAN_RADIUS_SIGMAS = 3
+MAX_SUBPIXEL_OFFSET = 0.5
+SQUARE_TOLERANCE_PX = 0.5        # sides this close are a square: the long side is then arbitrary
+PIXEL_HALF = 0.5
+EDGE_POLARITIES = ("any", "dark_to_bright", "bright_to_dark")
+SCAN_DIRECTIONS = ("h", "v")
+
+
+def _vars(cmd: str, ctx: Optional[dict]) -> dict:
+    if ctx is None:
+        raise RuntimeError(f"[{cmd}] Requires executor context.")
+    return ctx.setdefault("vars", {})
+
+
+def _store_buffer(ctx: dict, name: str, arr: Optional[np.ndarray]) -> None:
+    """Replace slot *name* (or remove it for ``None``); bumping the generation flags stale pointers."""
+    slots = ctx.setdefault("checkpoints", {})
+    gens = ctx.setdefault("buffer_gen", {})
+    gens[name] = gens.get(name, 0) + 1
+    if arr is None:
+        slots.pop(name, None)
+    else:
+        slots[name] = make_slot_entry(arr)
+
+
+def _gray255(img: np.ndarray) -> np.ndarray:
+    gray = _ensure_gray_raw(img)
+    return gray.astype(np.float64) * (GRAY_FULL_SCALE / _value_max(gray))
+
+
+def _choice(cmd: str, name: str, value: Any, choices: tuple) -> str:
+    key = str(value).strip().lower()
+    if key not in choices:
+        raise ValueError(f"[{cmd}] {name} must be one of {', '.join(choices)}, got {value!r}")
+    return key
+
+
+def _parabolic_peak(left: float, centre: float, right: float):
+    """Offset (-0.5..0.5) and height of the parabola through three samples around a maximum."""
+    denom = left - 2.0 * centre + right
+    if denom == 0.0:
+        return 0.0, centre
+    offset = float(np.clip(0.5 * (left - right) / denom, -MAX_SUBPIXEL_OFFSET, MAX_SUBPIXEL_OFFSET))
+    return offset, centre - 0.25 * (left - right) * offset
+
+
+def _smooth(profile: np.ndarray, sigma: float) -> np.ndarray:
+    if sigma <= 0:
+        return profile
+    radius = max(1, math.ceil(GAUSSIAN_RADIUS_SIGMAS * sigma))
+    x = np.arange(-radius, radius + 1)
+    kernel = np.exp(-0.5 * (x / sigma) ** 2)
+    kernel /= kernel.sum()
+    return np.convolve(np.pad(profile, radius, mode="edge"), kernel, mode="valid")
+
+
+def find_edges(profile: np.ndarray, sigma: float, threshold: float, polarity: str) -> np.ndarray:
+    """Edges of a 1-D profile as rows ``(position, strength, polarity)`` sorted by position."""
+    smooth = _smooth(profile, sigma)
+    grad = (smooth[2:] - smooth[:-2]) / 2.0     # grad[k] belongs to sample k+1
+    signs = {"dark_to_bright": (1,), "bright_to_dark": (-1,), "any": (1, -1)}[polarity]
+    rows = []
+    for sign in signs:
+        g = sign * grad
+        left = np.concatenate(([-np.inf], g[:-1]))
+        right = np.concatenate((g[1:], [-np.inf]))
+        for k in np.nonzero((g >= threshold) & (g > left) & (g >= right))[0]:
+            if 0 < k < len(g) - 1:
+                offset, strength = _parabolic_peak(g[k - 1], g[k], g[k + 1])
+            else:
+                offset, strength = 0.0, g[k]
+            rows.append((k + 1 + offset, strength, sign))
+    rows.sort()
+    return np.array(rows, dtype=np.float64).reshape(-1, 3)
+
+
+def _largest_blob(cmd: str, image: Any):
+    """Contour and pixel-edge corner hull of the largest connected foreground (nonzero) blob."""
+    _require_image(cmd, image)
+    img, _ = _unwrap(image)
+    mask = (_ensure_gray_raw(img) != 0).astype(np.uint8)
+    count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    if count < 2:
+        raise ValueError(f"[{cmd}] No foreground (nonzero) pixels in the image. Threshold it first.")
+    biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    contours, _ = cv2.findContours((labels == biggest).astype(np.uint8),
+                                   cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return max(contours, key=len)
+
+
+def _angle_of(vector: np.ndarray) -> float:
+    """Direction of *vector* in degrees (x right, y down), folded into (-90, 90]."""
+    angle = math.degrees(math.atan2(vector[1], vector[0]))
+    if angle <= -90.0:
+        angle += 180.0
+    elif angle > 90.0:
+        angle -= 180.0
+    return angle
+
+
+def register(r):
+    """Register the metrology commands."""
+    scale_names = ("mm_per_px", "px_per_mm")
+
+    @_command(r, "CALIBRATE", defines=scale_names)
+    def cmd_calibrate(image, mm_per_px: float, _ctx: dict = None):
+        """CALIBRATE <mm_per_px> — set the scale: $mm_per_px and $px_per_mm.
+
+        Commands that measure lengths or areas (CALIPER, blob analysis) add
+        calibrated results (..._mm, ..._mm2) while $mm_per_px is defined.
+        """
+        if not (math.isfinite(mm_per_px) and mm_per_px > 0):
+            raise ValueError(f"[CALIBRATE] mm_per_px must be > 0, got {mm_per_px!r}")
+        v = _vars("CALIBRATE", _ctx)
+        v["mm_per_px"] = float(mm_per_px)
+        v["px_per_mm"] = 1.0 / mm_per_px
+        return image
+
+    @_command(r, "CALIBRATE_FROM", defines=scale_names)
+    def cmd_calibrate_from(image, x1: float, y1: float, x2: float, y2: float,
+                           known_mm: float, _ctx: dict = None):
+        """CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm> — set the scale from two points a known distance apart.
+
+        Sets $mm_per_px and $px_per_mm like CALIBRATE.
+        """
+        length = math.hypot(x2 - x1, y2 - y1)
+        if length == 0:
+            raise ValueError("[CALIBRATE_FROM] the two points are identical")
+        if not (math.isfinite(known_mm) and known_mm > 0):
+            raise ValueError(f"[CALIBRATE_FROM] known_mm must be > 0, got {known_mm!r}")
+        return cmd_calibrate(image, known_mm / length, _ctx=_ctx)
+
+    @_command(r, "CALIPER", buffers=("cal_edges",),
+              defines=("cal_n", "cal_pos1", "cal_pos2", "cal_dist", "cal_dist_mm",
+                       "cal_score1", "cal_score2"))
+    def cmd_caliper(image, x: int, y: int, w: int, h: int, direction: str = "h",
+                    polarity: str = "any", threshold: float = 20.0, sigma: float = 1.0,
+                    min_edges: int = 1, _ctx: dict = None):
+        """CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] — sub-pixel edge positions in a rectangle.
+
+        The rectangle is averaged across the scan direction (h: left to right,
+        v: top to bottom), smoothed with a Gaussian of `sigma` pixels and
+        searched for gradient peaks of at least `threshold` gray levels per
+        pixel (0-255 scale; peak height scales with 1/sigma). polarity is
+        any, dark_to_bright or bright_to_dark along the scan direction.
+
+        Writes $cal_n, $cal_pos1 / $cal_pos2 (the two strongest edges in scan
+        order, image pixels), $cal_dist, $cal_dist_mm (only while $mm_per_px
+        is set), $cal_score1 / $cal_score2 and the buffer cal_edges (rows of
+        position, strength, polarity +1 for dark_to_bright). Missing values
+        are -1 (0 for scores) and cal_edges is removed when nothing is found.
+        Fewer than `min_edges` edges is an error; use min_edges 0 to branch
+        on $cal_n instead. A rectangle not inside the image is an error.
+        """
+        _require_image("CALIPER", image)
+        v = _vars("CALIPER", _ctx)
+        img, _ = _unwrap(image)
+        direction = _choice("CALIPER", "direction", direction, SCAN_DIRECTIONS)
+        polarity = _choice("CALIPER", "polarity", polarity, EDGE_POLARITIES)
+        if threshold <= 0 or sigma < 0:
+            raise ValueError("[CALIPER] threshold must be > 0 and sigma >= 0")
+        ih, iw = img.shape[:2]
+        if w <= 0 or h <= 0:
+            raise ValueError(f"[CALIPER] width and height must be > 0, got {w}x{h}")
+        if x < 0 or y < 0 or x + w > iw or y + h > ih:
+            raise ValueError(f"[CALIPER] region x={x} y={y} w={w} h={h} is not inside the "
+                             f"{iw}x{ih} image")
+        region = _gray255(img[y:y + h, x:x + w])
+        origin, profile = (x, region.mean(axis=0)) if direction == "h" else (y, region.mean(axis=1))
+        if len(profile) < 3:
+            raise ValueError(f"[CALIPER] the region is only {len(profile)} px long along the scan direction (need 3)")
+        edges = find_edges(profile, sigma, threshold, polarity)
+        edges[:, 0] += origin
+        if len(edges) < min_edges:
+            raise ValueError(f"[CALIPER] found {len(edges)} edge(s), expected at least {min_edges} "
+                             f"(threshold {threshold:g}, polarity {polarity}); lower the threshold "
+                             f"or check the fixture position")
+
+        strongest = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
+        strongest = strongest[np.argsort(strongest[:, 0])]
+        pos = [float(e[0]) for e in strongest] + [MISSING] * (2 - len(strongest))
+        score = [float(e[1]) for e in strongest] + [0.0] * (2 - len(strongest))
+        both = len(strongest) == 2
+        dist = pos[1] - pos[0] if both else MISSING
+        v.update(cal_n=len(edges), cal_pos1=pos[0], cal_pos2=pos[1], cal_dist=dist,
+                 cal_score1=score[0], cal_score2=score[1])
+        scale = v.get("mm_per_px")
+        if isinstance(scale, (int, float)) and not isinstance(scale, bool) and scale > 0:
+            v["cal_dist_mm"] = dist * scale if both else MISSING
+        else:
+            v.pop("cal_dist_mm", None)
+        _store_buffer(_ctx, "cal_edges", edges if len(edges) else None)
+        return image
+
+    @_command(r, "LINE_PROFILE", buffers=("profile",),
+              defines=("profile_len", "profile_min", "profile_max", "profile_mean"))
+    def cmd_line_profile(image, x1: float, y1: float, x2: float, y2: float, width: int = 1,
+                         _ctx: dict = None):
+        """LINE_PROFILE <x1> <y1> <x2> <y2> [width=1] — intensity along a line (bilinear, averaged over width px).
+
+        Colour images are converted to gray; values are on a 0-255 scale.
+        Writes the 1 x N buffer `profile` (N = ceil(length) + 1 samples about
+        one pixel apart, read as profile[0, i]) and $profile_len,
+        $profile_min, $profile_max, $profile_mean. The line, including its
+        width, must lie inside the image.
+        """
+        _require_image("LINE_PROFILE", image)
+        v = _vars("LINE_PROFILE", _ctx)
+        img, _ = _unwrap(image)
+        length = math.hypot(x2 - x1, y2 - y1)
+        if length == 0:
+            raise ValueError("[LINE_PROFILE] the line has zero length")
+        if width < 1:
+            raise ValueError(f"[LINE_PROFILE] width must be >= 1, got {width}")
+        count = math.ceil(length) + 1
+        check_array("LINE_PROFILE", width, count, 1, np.dtype(np.float32).itemsize)
+        t = np.linspace(0.0, 1.0, count)
+        across = np.arange(width) - (width - 1) / 2.0
+        ux, uy = (x2 - x1) / length, (y2 - y1) / length
+        xs = x1 + np.outer(across * -uy, np.ones(count)) + np.outer(np.ones(width), t * (x2 - x1))
+        ys = y1 + np.outer(across * ux, np.ones(count)) + np.outer(np.ones(width), t * (y2 - y1))
+        ih, iw = img.shape[:2]
+        if xs.min() < 0 or ys.min() < 0 or xs.max() > iw - 1 or ys.max() > ih - 1:
+            raise ValueError(f"[LINE_PROFILE] the line ({x1:g},{y1:g})-({x2:g},{y2:g}) with width "
+                             f"{width} leaves the {iw}x{ih} image")
+        samples = cv2.remap(_gray255(img).astype(np.float32), xs.astype(np.float32),
+                            ys.astype(np.float32), cv2.INTER_LINEAR)
+        profile = samples.mean(axis=0).astype(np.float32)
+        _store_buffer(_ctx, "profile", profile.reshape(1, -1))
+        v.update(profile_len=int(count), profile_min=float(profile.min()),
+                 profile_max=float(profile.max()), profile_mean=float(profile.mean()))
+        return image
+
+    @_command(r, "FIT_RECT",
+              defines=("rect_cx", "rect_cy", "rect_w", "rect_h", "rect_angle"))
+    def cmd_fit_rect(image, _ctx: dict = None):
+        """FIT_RECT — minimum-area rectangle around the largest foreground blob.
+
+        Foreground is every nonzero pixel of the (gray converted) image; the
+        rectangle includes the full extent of the boundary pixels. Writes
+        $rect_cx, $rect_cy (centre), $rect_w >= $rect_h and $rect_angle: the
+        direction of the long side in degrees in (-90, 90], measured from the
+        x axis towards the y axis (clockwise on screen). `ROTATE $rect_angle
+        expand` therefore levels the part. For a square (sides within
+        0.5 px) the angle is folded into (-45, 45].
+        """
+        v = _vars("FIT_RECT", _ctx)
+        contour = _largest_blob("FIT_RECT", image)
+        hull = cv2.convexHull(contour).reshape(-1, 2).astype(np.float32)
+        corners = np.concatenate([hull + np.float32((dx, dy)) * PIXEL_HALF
+                                  for dx in (-1, 1) for dy in (-1, 1)])
+        rect = cv2.minAreaRect(corners)
+        (cx, cy) = rect[0]
+        box = cv2.boxPoints(rect)
+        edge_a, edge_b = box[1] - box[0], box[2] - box[1]
+        long_edge, short_edge = (edge_a, edge_b) if np.hypot(*edge_a) >= np.hypot(*edge_b) else (edge_b, edge_a)
+        rect_w, rect_h = float(np.hypot(*long_edge)), float(np.hypot(*short_edge))
+        angle = _angle_of(long_edge)
+        if rect_w - rect_h < SQUARE_TOLERANCE_PX:
+            angle = 45.0 - (45.0 - angle) % 90.0
+        v.update(rect_cx=float(cx), rect_cy=float(cy), rect_w=rect_w, rect_h=rect_h,
+                 rect_angle=float(angle))
+        return image
+
+    @_command(r, "FIT_CIRCLE",
+              defines=("circle_cx", "circle_cy", "circle_r", "circle_err"))
+    def cmd_fit_circle(image, _ctx: dict = None):
+        """FIT_CIRCLE — least-squares circle through the outline of the largest foreground blob.
+
+        Writes $circle_cx, $circle_cy, $circle_r and $circle_err (RMS distance
+        of the outline from the circle, px). The outline is shifted half a
+        pixel outwards so that the radius is that of the pixel edge.
+        """
+        v = _vars("FIT_CIRCLE", _ctx)
+        pts = _largest_blob("FIT_CIRCLE", image).reshape(-1, 2).astype(np.float64)
+        if len(pts) < 3:
+            raise ValueError("[FIT_CIRCLE] the blob has fewer than 3 outline points")
+        # Algebraic fit x^2 + y^2 + a*x + b*y + c = 0, solved linearly.
+        design = np.column_stack((pts, np.ones(len(pts))))
+        target = -(pts ** 2).sum(axis=1)
+        (a, b, c), *_ = np.linalg.lstsq(design, target, rcond=None)
+        cx, cy = -a / 2.0, -b / 2.0
+        radius_sq = cx * cx + cy * cy - c
+        if radius_sq <= 0:
+            raise ValueError("[FIT_CIRCLE] the outline is not circular enough to fit")
+        radius = math.sqrt(radius_sq)
+        residual = np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - radius
+        v.update(circle_cx=float(cx), circle_cy=float(cy), circle_r=float(radius) + PIXEL_HALF,
+                 circle_err=float(math.sqrt(np.mean(residual ** 2))))
+        return image
+
+    @_command(r, "FIND_TEMPLATE", paths={"path": "read"},
+              defines=("tpl_found", "tpl_score", "tpl_x", "tpl_y", "tpl_cx", "tpl_cy"))
+    def cmd_find_template(image, path: str, min_score: float = 0.8, search_x: int = None,
+                          search_y: int = None, search_w: int = None, search_h: int = None,
+                          _ctx: dict = None):
+        """FIND_TEMPLATE <path> [min_score=0.8] [search_x search_y search_w search_h] — locate a template image (translation only).
+
+        Normalised cross-correlation on gray, optionally inside a search
+        rectangle, refined to sub-pixel with a parabola through the peak.
+        Writes $tpl_found (1 when the best score >= min_score), $tpl_score,
+        $tpl_x / $tpl_y (centre of the template's top-left pixel) and
+        $tpl_cx / $tpl_cy (centre of the template). Not found is no error:
+        $tpl_x, $tpl_y, $tpl_cx and $tpl_cy are then -1 and $tpl_score is
+        still the best score, so test $tpl_found before placing a ROI.
+        """
+        _require_image("FIND_TEMPLATE", image)
+        v = _vars("FIND_TEMPLATE", _ctx)
+        img, _ = _unwrap(image)
+        rect = (search_x, search_y, search_w, search_h)
+        if any(p is not None for p in rect) and any(p is None for p in rect):
+            raise ValueError("[FIND_TEMPLATE] give all four of search_x search_y search_w search_h or none")
+        check_image_file("FIND_TEMPLATE", str(path))
+        tpl_img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+        if tpl_img is None:
+            hint = "" if Path(path).exists() else " (file does not exist)"
+            raise FileNotFoundError(f"[FIND_TEMPLATE] Could not read template image: {path!r}{hint}")
+        template = _gray255(tpl_img).astype(np.float32)
+        if template.std() == 0:
+            raise ValueError(f"[FIND_TEMPLATE] template {path!r} is flat; correlation needs contrast")
+        ih, iw = img.shape[:2]
+        sx, sy, sw, sh = rect if search_x is not None else (0, 0, iw, ih)
+        if sw <= 0 or sh <= 0 or sx < 0 or sy < 0 or sx + sw > iw or sy + sh > ih:
+            raise ValueError(f"[FIND_TEMPLATE] search region x={sx} y={sy} w={sw} h={sh} is not "
+                             f"inside the {iw}x{ih} image")
+        th, tw = template.shape
+        if th > sh or tw > sw:
+            raise ValueError(f"[FIND_TEMPLATE] template ({tw}x{th}) is larger than the search "
+                             f"region ({sw}x{sh})")
+        check_array("FIND_TEMPLATE", sh - th + 1, sw - tw + 1, 1, np.dtype(np.float32).itemsize)
+        scene = _gray255(img[sy:sy + sh, sx:sx + sw]).astype(np.float32)
+        scores = np.nan_to_num(cv2.matchTemplate(scene, template, cv2.TM_CCOEFF_NORMED),
+                               nan=-1.0, posinf=-1.0, neginf=-1.0)
+        py, px = np.unravel_index(int(np.argmax(scores)), scores.shape)
+        best = float(scores[py, px])
+        dx = dy = 0.0
+        if 0 < px < scores.shape[1] - 1:
+            dx, _ = _parabolic_peak(scores[py, px - 1], best, scores[py, px + 1])
+        if 0 < py < scores.shape[0] - 1:
+            dy, _ = _parabolic_peak(scores[py - 1, px], best, scores[py + 1, px])
+        found = best >= min_score
+        left, top = sx + px + dx, sy + py + dy
+        v.update(tpl_found=int(found), tpl_score=min(best, 1.0),
+                 tpl_x=left if found else MISSING, tpl_y=top if found else MISSING,
+                 tpl_cx=left + (tw - 1) / 2.0 if found else MISSING,
+                 tpl_cy=top + (th - 1) / 2.0 if found else MISSING)
+        return image

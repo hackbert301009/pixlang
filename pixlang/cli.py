@@ -5,7 +5,9 @@ PixLang CLI
 
 Commands:
     run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
+                          [--report FILE ...]
     batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
+                          [--report FILE ...]
     lint     pipeline.pxl
     watch    pipeline.pxl [--verbose] [--interval 0.5] [--trust-plugins] [--var k=v ...]
     validate pipeline.pxl
@@ -14,6 +16,10 @@ Commands:
     new      <name>
     editor   [--port 7478] [--no-browser]
     --version
+
+Exit codes of run and batch: 0 every check passed (PASS), 1 the inspection
+rejected the part (FAIL), 2 the pipeline could not run (ERROR). A batch exits
+with the worst result of its files.
 
 Output conventions: results go to stdout, errors to stderr. ANSI colours are
 used only on a TTY and never when NO_COLOR is set; the banner is shown only
@@ -52,6 +58,13 @@ def _add_run_options(p: argparse.ArgumentParser) -> None:
                    help="Skip the unknown-command and link check that runs before execution")
 
 
+def _add_report_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--report", action="append", default=[], metavar="FILE",
+                   help="Write the results to FILE; format by extension (.json, .csv, "
+                        ".txt). Repeatable. In a batch, {stem}, {name} and {index} in the "
+                        "path write one file per input")
+
+
 def _add_var_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--var", action="append", default=[], metavar="KEY=VALUE",
                    help="Set a pipeline variable (repeatable); overrides pixlang.toml")
@@ -67,9 +80,11 @@ def main(argv=None):
 
     rp = sub.add_parser("run",      help="Execute a .pxl pipeline")
     _add_run_options(rp)
+    _add_report_option(rp)
 
     bp = sub.add_parser("batch",    help="Run a LOAD_GLOB pipeline once per matched file")
     _add_run_options(bp)
+    _add_report_option(bp)
 
     lp = sub.add_parser("lint",     help="Lint a pipeline without running it")
     lp.add_argument("file")
@@ -142,14 +157,14 @@ def main(argv=None):
 
 # ── shared option handling ────────────────────────────────────────────────────
 
-def parse_var(spec: str):
+def parse_var(spec: str, code: int = 1):
     """``key=value`` → (key, typed value): int, float, true/false, else string."""
     if "=" not in spec:
-        _error(f"--var expects KEY=VALUE, got {spec!r}")
+        _error(f"--var expects KEY=VALUE, got {spec!r}", code)
     key, raw = spec.split("=", 1)
     key = key.strip().lstrip("$")
     if not key.isidentifier():
-        _error(f"--var: invalid variable name {key!r}")
+        _error(f"--var: invalid variable name {key!r}", code)
     raw = raw.strip()
     if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
         return key, raw[1:-1]
@@ -164,10 +179,10 @@ def parse_var(spec: str):
     return key, raw
 
 
-def _variables(cfg, var_specs) -> dict:
+def _variables(cfg, var_specs, code: int = 1) -> dict:
     variables = dict(cfg.variables)
     for spec in var_specs or []:
-        k, v = parse_var(spec)
+        k, v = parse_var(spec, code)
         variables[k] = v
     return variables
 
@@ -188,12 +203,24 @@ def _cmd_run(args, force_batch: bool = False):
     from pixlang import Executor, registry
     from pixlang.batch.engine import BatchRunner, find_glob_commands
     from pixlang.config import load_config
+    from pixlang.executor.reports import (
+        ReportError,
+        format_summary,
+        report_for,
+        validate_report_spec,
+    )
+    from pixlang.executor.results import EXIT_ERROR, exit_code
 
-    path = _require_file(args.file)
+    path = _require_file(args.file, EXIT_ERROR)
     cfg  = load_config(path)
     verbose = args.verbose or cfg.verbose
-    variables = _variables(cfg, args.var)
+    variables = _variables(cfg, args.var, EXIT_ERROR)
     loader = _make_loader(args, path, cfg)
+    try:
+        for spec in args.report:
+            validate_report_spec(spec)
+    except ReportError as exc:
+        _error(str(exc), EXIT_ERROR)
 
     print(f"  Pipeline  : {path.name}")
     if cfg.source_path:
@@ -201,12 +228,12 @@ def _cmd_run(args, force_batch: bool = False):
     plugins = "off" if loader is None else ("on (trusted)" if loader.trust_local else "on")
     print(f"  Verbose   : {verbose}  |  Plugins: {plugins}")
 
-    pipeline = _parse_or_die(path)
+    pipeline = _parse_or_die(path, EXIT_ERROR)
     if not args.no_preflight:
         _preflight(pipeline, path, loader)
     has_glob = bool(find_glob_commands(pipeline))
     if force_batch and not has_glob:
-        _error("`pixlang batch` needs a pipeline with LOAD_GLOB \"pattern\".")
+        _error("`pixlang batch` needs a pipeline with LOAD_GLOB \"pattern\".", EXIT_ERROR)
 
     if has_glob:
         print("  Mode      : batch\n")
@@ -214,12 +241,11 @@ def _cmd_run(args, force_batch: bool = False):
                              plugin_loader=loader, pipeline_path=path,
                              variables=variables)
         try:
-            results = runner.run()
-        except Exception as e:
-            _fail(e, verbose)
-        if results["failed"]:
-            _error(f"{results['failed']} of {results['total']} file(s) failed.")
-        _success(f"Batch complete: {results['ok']}/{results['total']} succeeded.")
+            runner.run()
+        except Exception as e:      # CLI boundary: any failure becomes an exit code
+            _fail(e, verbose, EXIT_ERROR)
+        _write_reports(args.report, runner.reports, batch=True)
+        _exit_unless_pass(runner.exit_code)
         return
 
     print("  Mode      : single\n")
@@ -231,19 +257,39 @@ def _cmd_run(args, force_batch: bool = False):
                   plugin_loader=loader, pipeline_path=path)
     ex.context["vars"].update(variables)
 
+    failure = None
     try:
         ex.run(pipeline)
-    except Exception as e:
-        _fail(e, verbose)
+    except Exception as e:          # CLI boundary: any failure becomes an exit code
+        failure = e
+        _print_error(_failure_message(e, verbose))
 
+    report = report_for(ex, failure)
     print()
-    _success("Pipeline completed successfully.")
+    print(format_summary(report, Style()), end="")
+    _write_reports(args.report, [report], batch=False)
+    _exit_unless_pass(exit_code([report.verdict]))
+
+
+def _exit_unless_pass(code: int) -> None:
+    if code:
+        sys.exit(code)
+
+
+def _write_reports(specs, reports, batch: bool) -> None:
+    from pixlang.executor.reports import ReportError, write_reports
+    from pixlang.executor.results import EXIT_ERROR
+    try:
+        write_reports(specs, reports, batch=batch)
+    except (ReportError, OSError) as exc:
+        _error(f"Cannot write report: {exc}", EXIT_ERROR)
 
 
 def _preflight(pipeline, path: Path, loader) -> None:
     """Fail before the first command runs on mistakes that would otherwise
     surface only after slow steps such as LOAD have finished."""
     from pixlang import registry
+    from pixlang.executor.results import EXIT_ERROR
     from pixlang.linter import Linter, Severity
 
     if loader is not None:
@@ -260,7 +306,7 @@ def _preflight(pipeline, path: Path, loader) -> None:
         print(f"  {S.red}{d.file or path}:{d.line}:{d.col}: {d.message}{S.reset}",
               file=sys.stderr)
     _error(f"{len(blocking)} problem(s) found before running "
-           f"(skip this check with --no-preflight).")
+           f"(skip this check with --no-preflight).", EXIT_ERROR)
 
 
 def _cmd_lint(filepath, var_specs=()):
@@ -306,15 +352,16 @@ def _cmd_lint(filepath, var_specs=()):
 def _cmd_watch(args):
     from pixlang import registry
     from pixlang.config import load_config
+    from pixlang.executor.results import EXIT_ERROR
     from pixlang.watcher import Watcher
 
-    path = _require_file(args.file)
+    path = _require_file(args.file, EXIT_ERROR)
     cfg = load_config(path)
     loader = _make_loader(args, path, cfg)
     Watcher(path, registry, verbose=args.verbose or cfg.verbose,
             interval=args.interval, lint=not args.no_lint,
             plugin_loader=loader if loader is not None else False,
-            variables=_variables(cfg, args.var)).run()
+            variables=_variables(cfg, args.var, EXIT_ERROR)).run()
 
 
 # ── validate ──────────────────────────────────────────────────────────────────
@@ -630,20 +677,20 @@ def _print_banner():
     print(f"{S.dim}  Computer Vision Pipeline DSL  v{_version()}{S.reset}\n")
 
 
-def _require_file(filepath):
+def _require_file(filepath, code: int = 1):
     p = Path(filepath)
     if not p.exists():
-        _error(f"File not found: {filepath}")
+        _error(f"File not found: {filepath}", code)
     return p
 
 
-def _parse_or_die(path: Path):
+def _parse_or_die(path: Path, code: int = 1):
     from pixlang import parse
     from pixlang.watcher.engine import format_syntax_error
     try:
         source = path.read_text()
     except OSError as e:
-        _error(f"Cannot read {path}: {e}")
+        _error(f"Cannot read {path}: {e}", code)
     try:
         return parse(source, filename=str(path))
     except (SyntaxError, RecursionError) as e:
@@ -652,10 +699,14 @@ def _parse_or_die(path: Path):
                 e.filename = str(path)
             except Exception:
                 pass
-        _error(e.pretty() if hasattr(e, "pretty") else format_syntax_error(e, path))
+        _error(e.pretty() if hasattr(e, "pretty") else format_syntax_error(e, path), code)
 
 
-def _fail(exc: BaseException, verbose: bool = False):
+def _fail(exc: BaseException, verbose: bool = False, code: int = 1):
+    _error(_failure_message(exc, verbose), code)
+
+
+def _failure_message(exc: BaseException, verbose: bool = False) -> str:
     from pixlang.parser import PixAssertionError, PixRuntimeError
     from pixlang.watcher.engine import format_syntax_error
     if isinstance(exc, (SyntaxError, RecursionError)):
@@ -666,14 +717,18 @@ def _fail(exc: BaseException, verbose: bool = False):
     # a traceback only helps when the failure is a bug in PixLang itself.
     expected = isinstance(exc, (PixAssertionError, PixRuntimeError, SyntaxError))
     if verbose and not expected:
-        traceback.print_exc()
-    _error(msg)
+        traceback.print_exception(type(exc), exc, exc.__traceback__)
+    return msg
 
 
-def _error(msg):
+def _print_error(msg: str) -> None:
     S = Style(sys.stderr)
     print(f"\n  {S.red}✗ Error:{S.reset} {msg}\n", file=sys.stderr)
-    sys.exit(1)
+
+
+def _error(msg, code: int = 1):
+    _print_error(msg)
+    sys.exit(code)
 
 
 def _success(msg):

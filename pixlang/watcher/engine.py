@@ -3,7 +3,8 @@
 PixLang File Watcher  v0.5
 
 Polls a .pxl pipeline file and everything it depends on for modification.
-On change, re-parses, lints, and re-executes the pipeline.
+On change, re-parses, lints, and re-executes the pipeline, then prints the
+same measurements, checks and verdict as ``pixlang run``.
 
 Watched files:
   - the pipeline itself
@@ -34,6 +35,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 
 from pixlang._style import Style
+from pixlang.executor.results import EXIT_PASS, Verdict
+from pixlang.parser import PixAssertionError, PixRuntimeError
 
 if TYPE_CHECKING:
     from pixlang.commands.registry import CommandRegistry
@@ -178,7 +181,6 @@ class Watcher:
         print(msg, file=self.stream if self.stream is not None else sys.stdout)
 
     def _execute(self) -> bool:
-        from pixlang.executor import Executor
         from pixlang.linter import Linter
         from pixlang.parser import parse
 
@@ -218,32 +220,48 @@ class Watcher:
 
         t0 = time.perf_counter()
         try:
-            from pixlang.batch.engine import BatchRunner, find_glob_commands
-            if find_glob_commands(pipeline):
-                res = BatchRunner(pipeline, self.registry, verbose=self.verbose,
-                                  plugin_loader=self.plugin_loader,
-                                  pipeline_path=self.pipeline_path,
-                                  variables=self.variables, stream=self.stream).run()
-                if res["failed"]:
-                    raise RuntimeError(f"{res['failed']} of {res['total']} file(s) failed")
-            else:
-                executor = Executor(
-                    registry=self.registry, verbose=self.verbose,
-                    plugin_loader=self.plugin_loader, pipeline_path=self.pipeline_path,
-                )
-                executor.context["vars"].update(self.variables)
-                executor.run(pipeline)
-        except Exception as e:
-            self._print(f"  {st.red}✗  {e}{st.reset}\n")
+            passed = self._run_pipeline(pipeline, st)
+        except Exception as e:      # the loop must outlive any one failing run
+            self._print(f"  {st.red}✗  {format_syntax_error(e)}{st.reset}\n")
             if self.verbose:
                 traceback.print_exc()
             self._snapshot_mtimes()   # plugin files may have been discovered
             return False
 
         elapsed = (time.perf_counter() - t0) * 1000
-        self._print(f"  {st.green}✓  Done in {elapsed:.0f} ms{st.reset}\n")
+        self._print(f"  {st.dim}{elapsed:.0f} ms{st.reset}\n")
         self._snapshot_mtimes()
-        return True
+        return passed
+
+    def _run_pipeline(self, pipeline, st: Style) -> bool:
+        """Run once and print what ``pixlang run`` prints; True when the verdict is PASS."""
+        from pixlang.batch.engine import BatchRunner, find_glob_commands
+        from pixlang.executor import Executor
+        from pixlang.executor.reports import format_summary, report_for
+
+        if find_glob_commands(pipeline):
+            runner = BatchRunner(pipeline, self.registry, verbose=self.verbose,
+                                 plugin_loader=self.plugin_loader,
+                                 pipeline_path=self.pipeline_path,
+                                 variables=self.variables, stream=self.stream)
+            runner.run()
+            return runner.exit_code == EXIT_PASS
+
+        executor = Executor(
+            registry=self.registry, verbose=self.verbose,
+            plugin_loader=self.plugin_loader, pipeline_path=self.pipeline_path,
+        )
+        executor.context["vars"].update(self.variables)
+        failure = None
+        try:
+            executor.run(pipeline)
+        except (PixAssertionError, PixRuntimeError, SyntaxError, RecursionError) as exc:
+            failure = exc
+            self._print(f"  {st.red}✗  {format_syntax_error(exc)}{st.reset}")
+        report = report_for(executor, failure)
+        self._print()
+        self._print(format_summary(report, st).rstrip("\n"))
+        return report.verdict is Verdict.PASS
 
     def _watch_list(self) -> List[Path]:
         from pixlang.plugins.loader import local_plugin_path

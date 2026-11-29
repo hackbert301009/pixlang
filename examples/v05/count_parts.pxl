@@ -1,0 +1,33 @@
+# PixLang — counting parts with a size filter
+#
+# A tray of parts is drawn into a buffer (no image file needed): five good
+# parts, one part that is too small, and a few specks of dust. BLOBS keeps
+# only what is big enough, SORT_BLOBS orders the slots left to right and
+# DRAW_BLOBS marks them.
+#
+# Run: pixlang run examples/v05/count_parts.pxl --verbose
+
+SET GOOD_MIN_AREA 400
+SET EXPECTED_PARTS 5
+
+ALLOC tray 400 160 1 u8 0
+SET tray[30:70, 20:60] 255          # five parts of 40x40 ...
+SET tray[30:70, 100:140] 255
+SET tray[30:70, 180:220] 255
+SET tray[30:70, 260:300] 255
+SET tray[30:70, 340:380] 255
+SET tray[100:108, 40:48] 255        # ... one broken stub, 8x8
+SET tray[120:122, 200:203] 255      # ... and dust
+SET tray[140:141, 300:301] 255
+USE tray
+
+BLOBS $GOOD_MIN_AREA
+ASSERT $blobs_n == $EXPECTED_PARTS "expected $EXPECTED_PARTS parts, found $blobs_n"
+ASSERT $blobs_total_area == 5 * 1600
+
+SORT_BLOBS x                        # slot 0 is the leftmost part
+ASSERT blobs[0, 0] == 20 and blobs[4, 0] == 340
+
+DRAW_BLOBS
+DRAW_TEXT ("parts: " + $blobs_n) 10 150 0.6 255 255 255 1 "simplex"
+SAVE "examples/v05/out/count_parts.png"

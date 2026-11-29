@@ -24,12 +24,28 @@ from __future__ import annotations
 import contextlib
 import difflib
 import inspect
+import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+
+import numpy as np
 
 from .confine import PATH_MODES, PATH_PARAM_NAMES
 
+PRESERVES_GEOMETRY = "preserves"
+CHANGES_GEOMETRY = "changes"
+GEOMETRY_MODES = (PRESERVES_GEOMETRY, CHANGES_GEOMETRY)
+
+# Metadata keys whose values are pixel coordinates (or counts of such things) of
+# one particular image; they are meaningless once the pixel grid changes.
+GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels")
+
+# The label image is as large as the region it was computed on, so it cannot be moved.
+UNTRANSLATABLE_META_KEYS = ("labels",)
+
 _SKIP_PARAMS = ("image", "_ctx")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_PLACEHOLDER = re.compile(r"\{(\w+)\}")
 _TYPE_NAMES = {int: "int", float: "float", str: "str", bool: "bool"}
 _TRUE = {"true", "yes", "on", "1"}
 _FALSE = {"false", "no", "off", "0"}
@@ -47,6 +63,9 @@ class CommandInfo:
     origin: str = ""   # loader-level source used by unregister_source()
     paths: Dict[str, str] = field(default_factory=dict)   # parameter -> read|write|glob|template
     shadowed: Optional[CommandInfo] = field(default=None, repr=False)
+    geometry: str = CHANGES_GEOMETRY   # see CommandRegistry.register
+    defines: Tuple[str, ...] = ()   # variables the command writes, see CommandRegistry.register
+    buffers: Tuple[str, ...] = ()   # buffer slots the command writes
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -90,6 +109,26 @@ class CommandInfo:
                 default = None if p.default is inspect.Parameter.empty else p.default
                 slots.append((i, mode, default))
         return slots
+
+    def written_names(self, values: Sequence[Optional[str]]) -> Tuple[List[str], List[str]]:
+        """``(variables, buffers)`` this call writes, given its argument values in order.
+
+        A ``{param}`` placeholder takes the value of that parameter (its default
+        when the call leaves it out). A value that is ``None`` or not a valid name
+        leaves the placeholder in the result, so callers can tell the name is
+        only known as a pattern.
+        """
+        bound = {}
+        for i, p in enumerate(self._arg_params):
+            value = values[i] if i < len(values) else (
+                None if p.default is inspect.Parameter.empty else p.default)
+            bound[p.name] = value if isinstance(value, str) and _NAME.fullmatch(value) else None
+
+        def expand(name: str) -> str:
+            return _PLACEHOLDER.sub(
+                lambda m: bound[m.group(1)] or m.group(0), name)
+
+        return [expand(n) for n in self.defines], [expand(n) for n in self.buffers]
 
     @property
     def undeclared_paths(self) -> List[str]:
@@ -147,13 +186,32 @@ class CommandRegistry:
     # ── Registration ─────────────────────────────────────────────────────────
 
     def register(self, name: str, *, source: str = "builtin", allow_override: bool = False,
-                 category: Optional[str] = None, paths: Optional[Dict[str, str]] = None):
+                 category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
+                 geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
+                 buffers: Sequence[str] = ()):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
         (``read``, ``write``, ``glob`` or ``template``). Embedders that
         restrict file access rely on it.
+
+        ``geometry`` says whether output pixels stay at the coordinates of the
+        input pixels (``"preserves"``: filters, colour and depth changes,
+        drawing) or move (``"changes"``: resize, crop, rotate, ...). After a
+        changing command the metadata that holds coordinates (contours, components,
+        labels) is dropped. The default is ``"changes"``: a command that forgets
+        to declare costs a re-run of FIND_CONTOURS, while the opposite default
+        would silently report coordinates that no longer match the image.
+
+        ``defines`` and ``buffers`` name the variables and buffer slots the
+        command writes into the context, so the linter and the editor know them
+        before the pipeline runs. A name may contain ``{param}``, replaced by the
+        argument of that parameter (``STATS`` writes ``{prefix}_mean``).
         """
+        if geometry not in GEOMETRY_MODES:
+            raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
+                             f"{', '.join(GEOMETRY_MODES)}, got {geometry!r}")
+
         def decorator(fn: Callable) -> Callable:
             key = name.upper()
             existing = self._commands.get(key)
@@ -169,12 +227,15 @@ class CommandRegistry:
                 sig = None
             accepts_ctx = sig is not None and "_ctx" in sig.parameters
             declared = _check_paths(key, sig, paths or {})
+            written = _check_names(key, sig, "defines", defines)
+            slots = _check_names(key, sig, "buffers", buffers)
             origin = self._origin_stack[-1] if self._origin_stack else source
             cat = category or ("Plugin" if source != self.BUILTIN_SOURCE else "")
             self._commands[key] = CommandInfo(
                 name=key, fn=fn, source=source, doc=doc,
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
+                geometry=geometry, defines=written, buffers=slots,
             )
             return fn
         return decorator
@@ -250,7 +311,9 @@ class CommandRegistry:
           3. coerces args to the annotated types (int/float/str/bool),
           4. passes ``_ctx`` only to commands that declare it,
           5. re-attaches the input's metadata if the command returned a bare
-             array (unless the command is marked ``fresh_image``).
+             array (unless the command is marked ``fresh_image``),
+          6. drops the carried-over geometric metadata when the command changes
+             geometry or the output has a different size.
         """
         info = self.get_info(name)
         args = list(args)
@@ -266,7 +329,7 @@ class CommandRegistry:
             result = info.fn(image, *args, _ctx=ctx if ctx is not None else {})
         else:
             result = info.fn(image, *args)
-        return _carry_meta(info.fn, image, result)
+        return _settle_geometry(info, image, _carry_meta(info.fn, image, result))
 
     # ── Introspection ─────────────────────────────────────────────────────────
 
@@ -347,6 +410,22 @@ def _check_paths(name: str, sig: Optional[inspect.Signature],
             raise ValueError(f"[PixLang Registry] {name}: variadic parameter '{pname}' "
                              "cannot be a path")
     return dict(paths)
+
+
+def _check_names(cmd: str, sig: Optional[inspect.Signature], what: str,
+                 names: Sequence[str]) -> Tuple[str, ...]:
+    if isinstance(names, str):
+        raise ValueError(f"[PixLang Registry] {cmd}: {what} must be a sequence of names, "
+                         f"got the string {names!r}")
+    params = set(sig.parameters) - set(_SKIP_PARAMS) if sig is not None else set()
+    for name in names:
+        for placeholder in _PLACEHOLDER.findall(name):
+            if placeholder not in params:
+                raise ValueError(f"[PixLang Registry] {cmd}: {what} entry {name!r} names "
+                                 f"no parameter '{placeholder}'")
+        if not _NAME.fullmatch(_PLACEHOLDER.sub("x", name)):
+            raise ValueError(f"[PixLang Registry] {cmd}: {what} entry {name!r} is not a valid name")
+    return tuple(names)
 
 
 def _doc_syntax(doc: str, name: str) -> str:
@@ -434,3 +513,38 @@ def _carry_meta(fn: Callable, image: Any, result: Any) -> Any:
     wrapped = {k: v for k, v in image.items() if k != "_image"}
     wrapped["_image"] = result
     return wrapped
+
+
+def _settle_geometry(info: CommandInfo, image: Any, result: Any) -> Any:
+    if not isinstance(image, dict) or not isinstance(result, dict):
+        return result
+    moved = info.geometry == CHANGES_GEOMETRY or _size(result) != _size(image)
+    if not moved:
+        return result
+    # identity check: metadata the command attached for its own output stays
+    stale = [k for k in GEOMETRIC_META_KEYS
+             if k in result and k in image and result[k] is image[k]]
+    if not stale:
+        return result
+    return {k: v for k, v in result.items() if k not in stale}
+
+
+def translate_geometry(meta: dict, dx: int, dy: int) -> dict:
+    """Copy of *meta* with contours and components moved by (dx, dy) and the label image dropped.
+
+    For metadata computed on a sub-region of an image, to express it in the
+    coordinates of the whole image.
+    """
+    out = {k: v for k, v in meta.items() if k not in UNTRANSLATABLE_META_KEYS}
+    if "contours" in out:
+        out["contours"] = [c + np.array([dx, dy], dtype=c.dtype) for c in out["contours"]]
+    if "components" in out:
+        out["components"] = [
+            {**c, "x": c["x"] + dx, "y": c["y"] + dy, "cx": c["cx"] + dx, "cy": c["cy"] + dy}
+            for c in out["components"]]
+    return out
+
+
+def _size(wrapped: dict) -> Optional[Tuple[int, ...]]:
+    pixels = wrapped.get("_image")
+    return pixels.shape[:2] if hasattr(pixels, "shape") else None

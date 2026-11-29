@@ -10,6 +10,7 @@ import {
   snippetCompletion, linter, lintGutter, forceLinting,
 } from "../vendor/cm6.js";
 import { api, h, catVar } from "./util.js";
+import { declaredNames } from "./declared.js";
 
 // Keywords that open / close / redirect control flow get the control colour.
 const LINT_TIMEOUT_MS = 10_000;
@@ -368,9 +369,11 @@ function snippetFor(cmd) {
   return cmd.name + " " + parts.join(" ");
 }
 
-function collectSymbols(doc) {
+function collectSymbols(doc, commands, upTo) {
   const text = doc.toString();
-  const vars = new Set(), funcs = new Set(), bufs = new Set();
+  const { variables: written, buffers: writtenBuffers } =
+    declaredNames(commands, doc.sliceString(0, upTo).split("\n"));
+  const vars = new Set(written), funcs = new Set(), bufs = new Set(writtenBuffers);
   let m;
   const reSet = /^\s*(?:SET|GLOBAL|EXPORT)\s+\$?([A-Za-z_]\w*)/gm;
   while ((m = reSet.exec(text))) vars.add(m[1]);
@@ -405,7 +408,7 @@ export function pixlangCompletion(lang) {
     const before = line.text.slice(0, context.pos - line.from);
     if (/^\s*#/.test(before)) return null;                     // comment
     const quotes = (before.match(/"/g) || []).length;
-    const sym = collectSymbols(context.state.doc);
+    const sym = collectSymbols(context.state.doc, lang.commands || [], line.from);
 
     // Inside a string: offer buffer / checkpoint names
     if (quotes % 2 === 1) {

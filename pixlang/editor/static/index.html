@@ -140,16 +140,18 @@
   <!-- ── Workbench ──────────────────────────────────────────────────────── -->
   <main class="workbench" id="workbench">
 
-    <nav class="activitybar" aria-label="Side views" role="tablist" aria-orientation="vertical">
-      <button class="act" role="tab" id="act-files" data-side="files" aria-selected="true" aria-controls="side-files" title="Files">
-        <svg class="icon icon-lg"><use href="#i-files"/></svg><span class="sr-only">Files</span></button>
-      <button class="act" role="tab" id="act-commands" data-side="commands" aria-selected="false" aria-controls="side-commands" title="Commands">
-        <svg class="icon icon-lg"><use href="#i-blocks"/></svg><span class="sr-only">Commands</span></button>
-      <button class="act" role="tab" id="act-examples" data-side="examples" aria-selected="false" aria-controls="side-examples" title="Examples">
-        <svg class="icon icon-lg"><use href="#i-book"/></svg><span class="sr-only">Examples</span></button>
-      <button class="act" role="tab" id="act-debug" data-side="debug" aria-selected="false" aria-controls="side-debug" title="Debug">
-        <svg class="icon icon-lg"><use href="#i-bug"/></svg><span class="sr-only">Debug</span></button>
-      <button class="act" role="tab" id="act-flow" data-side="flow" aria-selected="false" title="Toggle flow pane">
+    <nav class="activitybar" aria-label="Activity bar">
+      <div class="act-tabs" role="tablist" aria-label="Side views" aria-orientation="vertical">
+        <button class="act" role="tab" id="act-files" data-side="files" aria-selected="true" aria-controls="side-files" title="Files">
+          <svg class="icon icon-lg"><use href="#i-files"/></svg><span class="sr-only">Files</span></button>
+        <button class="act" role="tab" id="act-commands" data-side="commands" aria-selected="false" aria-controls="side-commands" title="Commands">
+          <svg class="icon icon-lg"><use href="#i-blocks"/></svg><span class="sr-only">Commands</span></button>
+        <button class="act" role="tab" id="act-examples" data-side="examples" aria-selected="false" aria-controls="side-examples" title="Examples">
+          <svg class="icon icon-lg"><use href="#i-book"/></svg><span class="sr-only">Examples</span></button>
+        <button class="act" role="tab" id="act-debug" data-side="debug" aria-selected="false" aria-controls="side-debug" title="Debug">
+          <svg class="icon icon-lg"><use href="#i-bug"/></svg><span class="sr-only">Debug</span></button>
+      </div>
+      <button class="act" id="act-flow" data-side="flow" aria-pressed="false" title="Toggle flow pane">
         <svg class="icon icon-lg"><use href="#i-flow"/></svg><span class="sr-only">Flow</span></button>
       <span class="act-spacer"></span>
       <button class="act act-plain" id="act-shortcuts" title="Keyboard shortcuts">
@@ -237,16 +239,20 @@
       </div>
       <div class="splitter h" data-split="bottom" role="separator" aria-orientation="horizontal" aria-label="Resize bottom panel" tabindex="0"></div>
       <section class="bottom-panel" id="bottom-panel">
-        <div class="tabs" role="tablist" aria-label="Bottom panel">
-          <button class="tab" role="tab" id="tab-problems" data-bottom="problems" aria-selected="true" aria-controls="bp-problems">Problems <span class="badge" id="badge-problems">0</span></button>
-          <button class="tab" role="tab" id="tab-output" data-bottom="output" aria-selected="false" aria-controls="bp-output">Output</button>
-          <button class="tab" role="tab" id="tab-timing" data-bottom="timing" aria-selected="false" aria-controls="bp-timing">Timing</button>
+        <div class="tabs">
+          <div class="tabs-list" role="tablist" aria-label="Bottom panel">
+            <button class="tab" role="tab" id="tab-problems" data-bottom="problems" aria-selected="true" aria-controls="bp-problems">Problems <span class="badge" id="badge-problems">0</span></button>
+            <button class="tab" role="tab" id="tab-results" data-bottom="results" aria-selected="false" aria-controls="bp-results">Results <span class="badge verdict-badge" id="badge-results" hidden></span></button>
+            <button class="tab" role="tab" id="tab-output" data-bottom="output" aria-selected="false" aria-controls="bp-output">Output</button>
+            <button class="tab" role="tab" id="tab-timing" data-bottom="timing" aria-selected="false" aria-controls="bp-timing">Timing</button>
+          </div>
           <span class="tabs-spacer"></span>
           <button class="icon-btn sm" id="btn-clear-output" aria-label="Clear output" title="Clear output"><svg class="icon icon-sm"><use href="#i-trash"/></svg></button>
           <button class="icon-btn sm" id="btn-toggle-bottom" aria-label="Collapse panel" title="Collapse panel"><svg class="icon icon-sm"><use href="#i-chevron-down"/></svg></button>
         </div>
         <div class="bp-body">
           <div class="bp-view scroll" id="bp-problems" role="tabpanel" aria-labelledby="tab-problems"></div>
+          <div class="bp-view scroll" id="bp-results" role="tabpanel" aria-labelledby="tab-results" hidden></div>
           <div class="bp-view scroll" id="bp-output" role="tabpanel" aria-labelledby="tab-output" hidden><pre class="output" id="output-pre"></pre></div>
           <div class="bp-view scroll" id="bp-timing" role="tabpanel" aria-labelledby="tab-timing" hidden></div>
         </div>

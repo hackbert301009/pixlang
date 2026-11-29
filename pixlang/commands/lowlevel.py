@@ -634,7 +634,8 @@ def register_v05(r):
 
     # ── Analysis ──────────────────────────────────────────────────────────────
 
-    @_command(r, "STATS")
+    @_command(r, "STATS", defines=("{prefix}_mean", "{prefix}_std", "{prefix}_min", "{prefix}_max",
+                                   "{prefix}_width", "{prefix}_height", "{prefix}_channels"))
     def cmd_stats(image, prefix: str = "stats", _ctx: dict = None):
         """STATS [prefix]  — store image statistics into variables.
 

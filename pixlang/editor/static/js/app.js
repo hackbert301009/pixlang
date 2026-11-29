@@ -17,6 +17,7 @@ import {
 import { renderFlowchart, setActiveLine } from "./flowchart.js";
 import { createPreview } from "./preview.js";
 import { createPalette } from "./palette.js";
+import { renderResults, verdictBadge, hasResults } from "./results.js";
 import { createDebugger } from "./debug.js";
 import { debugGutter, readOnlyExtension } from "./debug-editor.js";
 import {
@@ -160,6 +161,7 @@ function setFile(file, code) {
   preview.setStale(null);
   renderTiming();
   renderProblems();
+  renderRunResults();
   scheduleParse(0);
 }
 
@@ -438,6 +440,20 @@ function renderProblems() {
   }));
 }
 
+function renderRunResults(r = S.lastRun) {
+  renderResults($("#bp-results"), r, {
+    jump: (line) => { if (window.innerWidth < 640) setView("code"); jumpTo(view, line); },
+    errorMessage: r && r.error_info ? r.error_info.message : null,
+  });
+  const badge = $("#badge-results");
+  const info = verdictBadge(r);
+  badge.hidden = !info;
+  if (info) {
+    badge.textContent = info.text;
+    badge.className = `badge verdict-badge ${info.cls}`;
+  }
+}
+
 function appendOutput(nodes) {
   const pre = $("#output-pre");
   pre.append(...nodes);
@@ -566,15 +582,18 @@ function presentResult(r, code, { quiet = false, auto = false, started = new Dat
   else out.push(h("span", { class: "o-ok" }, `✓ Finished in ${fmtMs(r.stats.total_ms)} · ${r.stats.commands_executed} commands\n`));
   appendOutput(out);
   renderTiming();
+  renderRunResults();
   drawFlow();
 
   // Status bar
   const sb = $("#sb-run");
   if (ei) { sb.className = "sb-item sb-run err"; sb.replaceChildren(icon("x-circle", "icon-xs"), `Last run failed${ei.line ? " · line " + ei.line : ""}`); }
+  else if (r.verdict === "FAIL") { sb.className = "sb-item sb-run err"; sb.replaceChildren(icon("x-circle", "icon-xs"), `Rejected · ${r.checks.filter(c => !c.passed).length} failed`); }
   else { sb.className = "sb-item sb-run ok"; sb.replaceChildren(icon("check-circle", "icon-xs"), `Last run ${fmtMs(r.stats.total_ms)}`); }
 
-  if (ei && !quiet && !auto) {
-    if (window.innerWidth >= 640) showBottom("problems");
+  if (!quiet && !auto && window.innerWidth >= 640) {
+    if (ei) showBottom("problems");
+    else if (hasResults(r)) showBottom("results");
   }
 }
 
@@ -743,6 +762,7 @@ function paletteItems() {
     { group: "Actions", title: "Toggle theme", icon: "theme", run: toggleTheme },
     { group: "Actions", title: "Find in file", icon: "search", keys: "mod+f", run: () => { view.focus(); openSearchPanel(view); } },
     { group: "Actions", title: "Show problems", icon: "list", run: () => { window.innerWidth < 640 ? setView("problems") : showBottom("problems"); } },
+    { group: "Actions", title: "Show results", icon: "check-circle", run: () => showBottom("results") },
     { group: "Actions", title: "Show output", icon: "terminal", run: () => showBottom("output") },
     { group: "Actions", title: "Show timing", icon: "timer", run: () => showBottom("timing") },
     { group: "Actions", title: "Toggle flow pane", icon: "flow", run: () => toggleFlowPane() },
@@ -801,9 +821,9 @@ function wire() {
   for (const t of $$(".bottom-panel .tab")) t.addEventListener("click", () => showBottom(t.dataset.bottom));
   for (const t of $$(".right-tabs .tab")) t.addEventListener("click", () => { showRightTab(t.dataset.right); if (t.dataset.right === "flow") drawFlow(); });
   for (const t of $$(".mobile-tabs [data-view]")) t.addEventListener("click", () => setView(t.dataset.view));
-  rovingTabs($(".bottom-panel .tabs"), ".tab");
+  rovingTabs($(".bottom-panel .tabs-list"), ".tab");
   rovingTabs($(".right-tabs"), ".tab");
-  rovingTabs($(".activitybar"), ".act");
+  rovingTabs($(".act-tabs"), ".act");
   rovingTabs($(".mobile-tabs"), "[data-view]");
   listKeys($("#file-list"));
   listKeys($("#cmd-list"));

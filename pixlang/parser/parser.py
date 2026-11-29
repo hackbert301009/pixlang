@@ -5,7 +5,7 @@ Grammar (simplified EBNF; NL = end of line):
 
     pipeline    := (statement NL)*
     statement   := command | set | if | repeat | while | for | BREAK | CONTINUE
-                 | roi | with | include | assert | func | return | global
+                 | roi | with | include | assert | measure | check | verdict | func | return | global
                  | import | alloc | buf | use | free | '*' unary '=' expr
 
     command     := COMMAND ['.' COMMAND] arg*   |   IDENT '.' COMMAND arg*
@@ -20,6 +20,9 @@ Grammar (simplified EBNF; NL = end of line):
     with        := WITH expr NL block END
     include     := INCLUDE STRING
     assert      := ASSERT expr [STRING]
+    measure     := MEASURE word expr [word | STRING]
+    check       := CHECK expr [STRING]
+    verdict     := VERDICT [FAIL STRING]
     func        := [EXPORT] FUNC word ['(' [word (',' word)*] ')'] NL block ENDFUNC
     return      := RETURN [expr]
     global      := GLOBAL word (',' word)*
@@ -52,6 +55,7 @@ from .ast_nodes import (
     BufStmt,
     Call,
     Chain,
+    CheckStmt,
     Command,
     ContinueStmt,
     ElifClause,
@@ -64,6 +68,7 @@ from .ast_nodes import (
     IncludeStmt,
     Index,
     Literal,
+    MeasureStmt,
     Pipeline,
     RepeatBlock,
     ReturnStmt,
@@ -74,8 +79,10 @@ from .ast_nodes import (
     Unary,
     UseStmt,
     VarRef,
+    VerdictStmt,
     WhileBlock,
     WithBlock,
+    walk_expr,
 )
 from .errors import PixSyntaxError
 from .lexer import Token, decode_string, normalize_newlines, tokenize
@@ -264,7 +271,9 @@ class _Parser:
                 "REPEAT": self._parse_repeat, "WHILE": self._parse_while,
                 "FOR": self._parse_for, "BREAK": self._parse_break,
                 "CONTINUE": self._parse_continue, "INCLUDE": self._parse_include,
-                "ASSERT": self._parse_assert, "ROI": self._parse_roi,
+                "ASSERT": self._parse_assert, "MEASURE": self._parse_measure,
+                "CHECK": self._parse_check, "VERDICT": self._parse_verdict,
+                "ROI": self._parse_roi,
                 "WITH": self._parse_with, "FUNC": self._parse_func,
                 "EXPORT": self._parse_func, "RETURN": self._parse_return,
                 "GLOBAL": self._parse_global, "IMPORT": self._parse_import,
@@ -485,16 +494,7 @@ class _Parser:
     def _parse_assert(self) -> AssertStmt:
         kw = self._advance()
         cond = self._condition("assert")
-        msg = ""
-        if self._is("STRING"):
-            msg = decode_string(self._advance().value)
-        stray = self._peek()
-        if stray is not None and stray.type != "NEWLINE":
-            raise self._error(
-                f"the ASSERT message must be a single string literal, got "
-                f"{self._describe(stray)}; put values in with interpolation: "
-                f"\"slot $i has mean $mean:.2f\"", stray)
-        self._end_of_statement("ASSERT")
+        msg = self._trailing_message("ASSERT")
         node = AssertStmt(message=msg, cond=cond, cond_text=_text(cond), op="",
                           **self._loc(kw))
         if isinstance(cond, Binary) and cond.op in COMPARISON_OPS \
@@ -502,6 +502,65 @@ class _Parser:
             node.subject = getattr(cond.left, "name", None) or cond.left.var_name
             node.op = cond.op
             node.expected = literal_value(cond.right)
+        return node
+
+    def _trailing_message(self, statement: str) -> str:
+        """The optional message string that ends ASSERT and CHECK."""
+        msg = ""
+        if self._is("STRING"):
+            msg = decode_string(self._advance().value)
+        stray = self._peek()
+        if stray is not None and stray.type != "NEWLINE":
+            raise self._error(
+                f"the {statement} message must be a single string literal, got "
+                f"{self._describe(stray)}; put values in with interpolation: "
+                f"\"slot $i has mean $mean:.2f\"", stray)
+        self._end_of_statement(statement)
+        return msg
+
+    def _parse_check(self) -> CheckStmt:
+        kw = self._advance()
+        cond = self._condition("check")
+        msg = self._trailing_message("CHECK")
+        return CheckStmt(cond=cond, cond_text=_text(cond), message=msg, **self._loc(kw))
+
+    def _parse_measure(self) -> MeasureStmt:
+        kw = self._advance()
+        name = self._expect_word("a measurement name after MEASURE")
+        if name.value == "_":
+            raise self._error("MEASURE cannot record '_' (the current image); "
+                              "choose a name for the number", name)
+        if self._is("NEWLINE") or self._peek() is None:
+            raise self._error(f"MEASURE {name.value} needs a value", name)
+        value = self._expr()
+        for node in walk_expr(value):
+            if isinstance(node, BareIdent):
+                node.strict = "measure"
+        unit = ""
+        if self._is("IDENT") or self._is("COMMAND"):
+            unit = self._advance().value
+        elif self._is("STRING"):
+            unit = decode_string(self._advance().value)
+        self._end_of_statement("MEASURE")
+        return MeasureStmt(name=name.value, value=literal_value(value), unit=unit,
+                           **self._loc(kw))
+
+    def _parse_verdict(self) -> VerdictStmt:
+        kw = self._advance()
+        node = VerdictStmt(**self._loc(kw))
+        if not (self._is("NEWLINE") or self._peek() is None):
+            word = self._peek()
+            if word.type not in ("IDENT", "COMMAND") or word.value != "FAIL":
+                raise self._error(
+                    f"VERDICT takes no arguments or FAIL \"reason\", got "
+                    f"{self._describe(word)}", word)
+            self._advance()
+            node.reject = True
+            if not self._is("STRING"):
+                raise self._error("VERDICT FAIL needs a reason string: "
+                                  "VERDICT FAIL \"scratch on part $i\"")
+            node.message = decode_string(self._advance().value)
+        self._end_of_statement("VERDICT")
         return node
 
     def _parse_roi(self) -> RoiBlock:
