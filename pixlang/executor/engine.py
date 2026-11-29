@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Un
 
 import numpy as np
 
+from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.builtin import _unwrap, _wrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
@@ -82,7 +83,13 @@ from pixlang.parser.ast_nodes import (
     WithBlock,
     expr_source,
 )
-from pixlang.parser.errors import PixAssertionError, PixRuntimeError, PixSyntaxError, format_loc
+from pixlang.parser.errors import (
+    PixAssertionError,
+    PixRuntimeError,
+    PixSyntaxError,
+    SourceLoc,
+    format_loc,
+)
 
 from . import memory
 from .builtins import BUILTIN_FUNCTIONS
@@ -622,6 +629,11 @@ class Executor:
         if qual is not None:
             fn = self.program.functions[qual]
             args = [self._resolve(a) for a in cmd.args]
+            if cmd.named:
+                slots = [ParamSlot(name) for name in fn.params]
+                usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+                args = self._bind_named(
+                    cmd, lambda named: bind_arguments(fn.name, slots, args, named, usage))
             self._call_function(fn, qual, args, cmd)
             return
         if "." in cmd.name:
@@ -631,8 +643,13 @@ class Executor:
         resolved_args = [self._resolve(a) for a in cmd.args]
         t0 = time.perf_counter()
         try:
+            if cmd.named:
+                resolved_args = self._bind_named(
+                    cmd, lambda named: self.registry.bind(cmd.name, resolved_args, named))
             resolved_args = self._confine_args(cmd.name, resolved_args)
             self.image = self.registry.invoke(cmd.name, self.image, resolved_args, self.context)
+        except PixRuntimeError:
+            raise
         except NameError as exc:
             if cmd.name.upper() not in self.registry:
                 raise self._error(str(exc).replace("[PixLang] ", ""), cmd) from exc
@@ -653,6 +670,19 @@ class Executor:
             args_str   = " ".join(_short(a) for a in resolved_args)
             print(f"  {'✓':2} {cmd.name:<24} {args_str:<20} "
                   f"{shape_str:<18} {elapsed_ms:6.1f} ms")
+
+    def _bind_named(self, cmd: Command, bind) -> List[Any]:
+        """Resolve the named values of *cmd* and place them with ``bind(named)``.
+
+        A binding error points at the offending name when there is one.
+        """
+        named = {key: self._resolve(value) for key, value in cmd.named.items()}
+        try:
+            return bind(named)
+        except ArgumentError as exc:
+            at = cmd.name_locs.get(exc.argument)
+            node = SourceLoc(cmd.file, *at) if at else cmd
+            raise self._error(str(exc), node) from None
 
     def _confine_args(self, name: str, args: List[Any]) -> List[Any]:
         """Run the command's declared path arguments through the path guard."""

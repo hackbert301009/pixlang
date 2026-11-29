@@ -26,10 +26,11 @@ import difflib
 import inspect
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .binding import ArgumentError, ParamSlot, bind_arguments
 from .confine import PATH_MODES, PATH_PARAM_NAMES
 
 PRESERVES_GEOMETRY = "preserves"
@@ -135,6 +136,13 @@ class CommandInfo:
         """Parameters named like a path that ``paths=`` does not cover."""
         return [p.name for p in self._arg_params
                 if p.name in PATH_PARAM_NAMES and p.name not in self.paths]
+
+    @property
+    def slots(self) -> List[ParamSlot]:
+        """The parameters a call can name: every one but a variadic tail."""
+        return [ParamSlot(p.name, p.default is inspect.Parameter.empty,
+                          None if p.default is inspect.Parameter.empty else p.default)
+                for p in self._arg_params if p.kind is not p.VAR_POSITIONAL]
 
     @property
     def usage(self) -> str:
@@ -302,21 +310,29 @@ class CommandRegistry:
             raise self._unknown(key)
         return self._commands[key]
 
-    def invoke(self, name: str, image: Any, args: List[Any], ctx: Optional[Dict[str, Any]] = None) -> Any:
-        """Run command *name* on *image* with already-resolved *args*.
+    def bind(self, name: str, args: Sequence[Any],
+             named: Optional[Mapping[str, Any]] = None) -> List[Any]:
+        """The positional argument list of a call that also names some of its arguments."""
+        info = self.get_info(name)
+        return bind_arguments(info.name, info.slots, args, named or {}, info.usage)
+
+    def invoke(self, name: str, image: Any, args: List[Any], ctx: Optional[Dict[str, Any]] = None,
+               named: Optional[Mapping[str, Any]] = None) -> Any:
+        """Run command *name* on *image* with already-resolved arguments.
 
         Single entry point used by the executor:
           1. looks the command up (UnknownCommandError with suggestions),
-          2. checks the argument count against the signature (usage on error),
-          3. coerces args to the annotated types (int/float/str/bool),
-          4. passes ``_ctx`` only to commands that declare it,
-          5. re-attaches the input's metadata if the command returned a bare
+          2. places the ``named`` arguments among the positional ones,
+          3. checks the argument count against the signature (usage on error),
+          4. coerces args to the annotated types (int/float/str/bool),
+          5. passes ``_ctx`` only to commands that declare it,
+          6. re-attaches the input's metadata if the command returned a bare
              array (unless the command is marked ``fresh_image``),
-          6. drops the carried-over geometric metadata when the command changes
+          7. drops the carried-over geometric metadata when the command changes
              geometry or the output has a different size.
         """
         info = self.get_info(name)
-        args = list(args)
+        args = self.bind(name, args, named)
         lo, hi = info.arity
         if len(args) < lo or (hi is not None and len(args) > hi):
             want = f"{lo}" if lo == hi else (f"at least {lo}" if hi is None else f"{lo}-{hi}")
@@ -379,10 +395,6 @@ class UnknownCommandError(NameError):
         super().__init__(msg)
         self.command = name
         self.suggestions = list(suggestions or [])
-
-
-class ArgumentError(TypeError):
-    """Wrong number of arguments or an argument that cannot be coerced."""
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
