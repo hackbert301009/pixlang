@@ -56,6 +56,7 @@ from pixlang.parser.ast_nodes import (
     Command,
     Expr,
     ForBlock,
+    FrameBlock,
     IfBlock,
     IncludeStmt,
     MeasureStmt,
@@ -293,6 +294,9 @@ class FlowBuilder:
             args = f"{fmt_value(s.x)} {fmt_value(s.y)} {fmt_value(s.w)} {fmt_value(s.h)}"
             return self._block(s, "roi", "ROI", args, "ROI", line, end_line,
                                [("region", line, s.body)], "ROI_RESET")
+        if isinstance(s, FrameBlock):
+            return self._block(s, "frame", "FRAME", f"{fmt_value(s.x)} {fmt_value(s.y)}", "ROI",
+                               line, end_line, [("body", line, s.body)], "END")
         return self._generic(s, line, end_line)
 
     def _block(self, s, prefix, kw, args, cat, line, end_line, branches,

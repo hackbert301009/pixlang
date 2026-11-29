@@ -18,10 +18,10 @@ const LINT_TIMEOUT_MS = 10_000;
 
 const CONTROL = new Set([
   "IF", "ELIF", "ELSE", "ENDIF", "WHILE", "FOR", "TO", "STEP", "BREAK", "CONTINUE",
-  "REPEAT", "END", "RETURN", "FUNC", "ENDFUNC", "ROI", "ROI_RESET", "WITH", "ENDWITH",
+  "REPEAT", "END", "RETURN", "FUNC", "ENDFUNC", "ROI", "ROI_RESET", "FRAME", "WITH", "ENDWITH",
 ]);
 // Block openers / closers used for auto-indent.
-const OPENERS = new Set(["IF", "ELIF", "ELSE", "WHILE", "FOR", "REPEAT", "FUNC", "ROI", "WITH"]);
+const OPENERS = new Set(["IF", "ELIF", "ELSE", "WHILE", "FOR", "REPEAT", "FUNC", "ROI", "FRAME", "WITH"]);
 const CLOSERS = new Set(["ENDIF", "END", "ENDFUNC", "ROI_RESET", "ELIF", "ELSE", "ENDWITH"]);
 
 /**
