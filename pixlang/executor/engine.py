@@ -29,6 +29,7 @@ Results
 """
 from __future__ import annotations
 
+import math
 import sys
 import time
 from contextlib import contextmanager
@@ -40,6 +41,7 @@ import numpy as np
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.builtin import _unwrap, _wrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
+from pixlang.commands.frames import whole_pixels
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
 from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
 from pixlang.executor.interpolation import interpolate
@@ -59,6 +61,7 @@ from pixlang.parser.ast_nodes import (
     ContinueStmt,
     Expr,
     ForBlock,
+    FrameBlock,
     FreeStmt,
     FuncDef,
     GlobalStmt,
@@ -93,6 +96,7 @@ from pixlang.parser.errors import (
 
 from . import memory
 from .builtins import BUILTIN_FUNCTIONS
+from .frames import OriginStack
 from .memory import Ref
 from .results import Check, Measurement, Result, RunReport, Verdict, verdict_of
 
@@ -201,6 +205,7 @@ class Executor:
         self.program: Optional[LinkedProgram] = None
         self._linker = None
         self._frames: List[_Frame] = []
+        self.origins = OriginStack()
         self._include_stack: List[str] = []
         self._current: Any = None          # statement being executed
         self.error: Optional[BaseException] = None   # why the last run did not finish
@@ -647,6 +652,7 @@ class Executor:
                 resolved_args = self._bind_named(
                     cmd, lambda named: self.registry.bind(cmd.name, resolved_args, named))
             resolved_args = self._confine_args(cmd.name, resolved_args)
+            resolved_args = self._shift_positions(cmd.name, resolved_args)
             self.image = self.registry.invoke(cmd.name, self.image, resolved_args, self.context)
         except PixRuntimeError:
             raise
@@ -704,6 +710,17 @@ class Executor:
                 except PathConfinementError as exc:
                     raise PathConfinementError(f"[{info.name}] {exc}") from None
         return args
+
+    def _shift_positions(self, name: str, args: List[Any]) -> List[Any]:
+        """Inside a FRAME, move the command's declared position arguments by the frame origin."""
+        if not self.origins.in_frame:
+            return args
+        info = self.registry.get_info(name)
+        if info.undeclared_points:
+            raise ValueError(
+                f"[{info.name}] parameter '{info.undeclared_points[0]}' looks like a position "
+                "but the command does not declare it with points=...; refused inside FRAME")
+        return info.shifted(args, *self.origins.offset)
 
     def _command_error(self, cmd: Command, args: List[Any], exc: Exception) -> PixRuntimeError:
         where = f"line {cmd.line}"
@@ -939,6 +956,9 @@ class Executor:
         except (TypeError, ValueError) as exc:
             raise self._error(f"[ROI] coordinates must be integers ({exc})", stmt)
 
+        dx, dy = self.origins.offset
+        x, y = x + whole_pixels(dx), y + whole_pixels(dy)
+
         ih, iw = img.shape[:2]
         x1, y1 = max(0, x), max(0, y)
         x2, y2 = min(iw, x + w), min(ih, y + h)
@@ -956,7 +976,8 @@ class Executor:
         roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
         self.image = roi_image
-        self._exec_block(stmt.body)
+        with self.origins.region(stmt.line, stmt.file):
+            self._exec_block(stmt.body)
         processed_region, processed_meta = _unwrap(self.image)
 
         canvas = img.copy()
@@ -975,6 +996,15 @@ class Executor:
         if found and not resized:
             result.update(translate_geometry(found, x1, y1))
         self.image = result
+
+    def _do_frame(self, stmt: FrameBlock) -> None:
+        x, y = (memory.to_python(self._resolve(v)) for v in (stmt.x, stmt.y))
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                   for v in (x, y)):
+            raise self._error(f"[FRAME] the origin must be two finite numbers, got "
+                              f"x={_short(x)} y={_short(y)}", stmt)
+        with self.origins.frame(x, y, stmt.line, stmt.file):
+            self._exec_block(stmt.body)
 
     # ── Buffers & pointers ────────────────────────────────────────────────────
 
@@ -1056,7 +1086,8 @@ class Executor:
         saved = self.image
         self.image = _wrap(view.copy())
         try:
-            self._exec_block(stmt.body)
+            with self.origins.region(stmt.line, stmt.file):
+                self._exec_block(stmt.body)
             result, _meta = _unwrap(self.image)
         finally:
             produced = self.image
@@ -1365,6 +1396,7 @@ class Executor:
         WhileBlock: _do_while, ForBlock: _do_for, BreakStmt: _do_break,
         ContinueStmt: _do_continue, Command: _do_command,
         IncludeStmt: _do_include, AssertStmt: _do_assert, RoiBlock: _do_roi,
+        FrameBlock: _do_frame,
         MeasureStmt: _do_measure, CheckStmt: _do_check, VerdictStmt: _do_verdict,
         WithBlock: _do_with, ReturnStmt: _do_return, GlobalStmt: _do_global,
         FuncDef: _do_noop, ImportStmt: _do_noop, AllocStmt: _do_alloc,
