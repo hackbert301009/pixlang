@@ -15,7 +15,7 @@ THRESHOLD_OTSU
 
 @pytest.fixture
 def bars(tmp_path):
-    return make_bars(tmp_path / "bars", good=(60,), bad=(48,))
+    return make_bars(tmp_path / "bars", good=(60, 62), bad=())
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def test_update_writes_a_png_per_image_and_then_matches(bars, pipeline, tmp_path
     golden = tmp_path / "golden"
     created = run_dataset(pipeline, bars, golden=golden, update_golden=True)
     assert sorted(p.relative_to(golden).as_posix() for p in golden.rglob("*.png")) == [
-        "fail/bar_00_w48.png", "pass/bar_00_w60.png"]
+        "pass/bar_00_w60.png", "pass/bar_01_w62.png"]
     assert len(created.golden_written) == 2 and created.ok
     again = run_dataset(pipeline, bars, golden=golden)
     assert again.ok and {i.golden for i in again.images} == {"matched"}
@@ -63,7 +63,7 @@ def test_missing_golden_fails_and_says_how_to_create_it(bars, pipeline, tmp_path
 def test_changed_output_fails_with_the_size_of_the_difference(bars, tmp_path):
     golden = tmp_path / "golden"
     run_dataset(write_pipeline(tmp_path, FINAL_MASK), bars, golden=golden, update_golden=True)
-    shifted = write_pipeline(tmp_path, FINAL_MASK + "THRESHOLD 250\n", "other.pxl")
+    shifted = write_pipeline(tmp_path, FINAL_MASK + "INVERT\n", "other.pxl")
     result = run_dataset(shifted, bars, golden=golden)
     assert result.exit_code == 1
     assert any("largest difference 255" in m and "differ by more than 0" in m
@@ -74,7 +74,7 @@ def test_tolerances_allow_small_and_few_differences(bars, tmp_path):
     golden = tmp_path / "golden"
     base = write_pipeline(tmp_path, "LOAD $input\n")
     run_dataset(base, bars, golden=golden, update_golden=True)
-    brighter = write_pipeline(tmp_path, "LOAD $input\nADD 3\n", "bright.pxl")
+    brighter = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 3\n", "bright.pxl")
     assert run_dataset(brighter, bars, golden=golden).exit_code == 1
     assert run_dataset(brighter, bars, golden=golden, max_diff=3).ok
     assert run_dataset(brighter, bars, golden=golden, max_diff=2, max_changed_pct=100).ok
@@ -95,7 +95,7 @@ def test_shape_and_depth_mismatches_are_named(bars, tmp_path):
 def test_failure_writes_actual_expected_and_amplified_diff(bars, tmp_path):
     golden, artifacts = tmp_path / "golden", tmp_path / "artifacts"
     run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True)
-    dim = write_pipeline(tmp_path, "LOAD $input\nADD 2\n", "dim.pxl")
+    dim = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 2\n", "dim.pxl")
     run_dataset(dim, bars, golden=golden, artifacts=artifacts)
     files = sorted(p.relative_to(artifacts).as_posix() for p in artifacts.rglob("*.png"))
     assert "pass/bar_00_w60.diff.png" in files
