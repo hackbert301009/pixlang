@@ -8,7 +8,8 @@ Grammar (simplified EBNF; NL = end of line):
                  | roi | with | include | assert | measure | check | verdict | func | return | global
                  | import | alloc | buf | use | free | '*' unary '=' expr
 
-    command     := COMMAND ['.' COMMAND] arg*   |   IDENT '.' COMMAND arg*
+    command     := COMMAND ['.' COMMAND] arg* named*   |   IDENT '.' COMMAND arg* named*
+    named       := IDENT '=' arg          (no spaces around '='; after all positional args)
     arg         := INT | FLOAT | STRING | VAR | word | true | false | '(' expr ')'
     set         := SET target ['='] expr
     target      := word ['[' index_list ']']  |  '*' unary
@@ -42,7 +43,7 @@ their v0.4 meaning.
 """
 from __future__ import annotations
 
-from typing import Any, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .ast_nodes import (
     AllocStmt,
@@ -319,11 +320,44 @@ class _Parser:
             member = self._expect("COMMAND", what="a command name after '.'")
             name = f"{name}.{member.value}"
         args: List[Any] = []
+        named: Dict[str, Any] = {}
+        name_locs: Dict[str, Tuple[int, int]] = {}
         while not self._is("NEWLINE") and self._peek() is not None:
-            args.append(self._parse_arg())
+            if self._at_named_arg():
+                label = self._advance()
+                if label.value in named:
+                    raise self._error(f"argument '{label.value}' is given twice", label)
+                named[label.value] = self._parse_named_value(label)
+                name_locs[label.value] = (label.line, label.col)
+            elif named:
+                raise self._error(
+                    f"positional argument after named argument '{next(iter(named))}'; "
+                    f"put the positional arguments first", self._peek())
+            else:
+                args.append(self._parse_arg())
         if self._peek() is not None:
             self._advance()                       # NEWLINE
-        return Command(name=name, args=args, **self._loc(cmd_tok))
+        return Command(name=name, args=args, named=named, name_locs=name_locs,
+                       **self._loc(cmd_tok))
+
+    def _at_named_arg(self) -> bool:
+        """``word =`` where the word is a lower-case parameter name."""
+        return self._is("IDENT") and self._is_op_at(1, "=")
+
+    def _is_op_at(self, offset: int, value: str) -> bool:
+        return self._is("OP", value, offset)
+
+    def _parse_named_value(self, label: Token) -> Any:
+        equals = self._advance()
+        after = self._peek()
+        if equals.space_before or (after is not None and after.type != "NEWLINE"
+                                   and after.space_before):
+            raise self._error(
+                f"write it as name=value, without spaces around '=' "
+                f"(e.g. {label.value}=5)", equals)
+        if after is None or after.type == "NEWLINE":
+            raise self._error(f"argument '{label.value}=' needs a value", equals)
+        return self._parse_arg()
 
     def _parse_arg(self) -> Any:
         """One command argument: literal, $var, bare word or (expression)."""

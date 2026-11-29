@@ -37,7 +37,7 @@ Expressions
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterator, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
 
 @dataclass
@@ -217,13 +217,19 @@ class Command(ASTNode):
     Literal args are plain Python values; VarRef / BareIdent / parenthesised
     expressions are resolved at runtime. ``func_ref`` is set by the linker
     when the name resolves to a user FUNC.
+
+    Arguments given as ``name=value`` after the positional ones are in
+    ``named`` (source order); ``name_locs`` holds the (line, col) of each name.
     """
     name: str = ""
     args: List[Any] = field(default_factory=list)
     func_ref: Optional[str] = None
+    named: Dict[str, Any] = field(default_factory=dict)
+    name_locs: Dict[str, Tuple[int, int]] = field(default_factory=dict)
 
     def __repr__(self):
-        return f"Command({self.name!r}, args={self.args}, line={self.line})"
+        named = f", named={self.named}" if self.named else ""
+        return f"Command({self.name!r}, args={self.args}{named}, line={self.line})"
 
 
 @dataclass
@@ -501,7 +507,7 @@ def walk_expr(value: Any) -> Iterator[Any]:
 def statement_exprs(stmt: Any) -> List[Any]:
     """Return the expression-valued fields of a single statement (not bodies)."""
     if isinstance(stmt, Command):
-        return list(stmt.args)
+        return list(stmt.args) + list(stmt.named.values())
     if isinstance(stmt, SetVar):
         return [stmt.value, stmt.target]
     if isinstance(stmt, IfBlock):
