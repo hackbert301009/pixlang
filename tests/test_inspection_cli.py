@@ -5,7 +5,7 @@ import json
 import pytest
 from inspection_data import BAR_PIPELINE, LENIENT_PIPELINE, make_bars, write_pipeline
 
-from pixlang import cli
+from pixlang import cli, registry
 
 
 @pytest.fixture
@@ -101,7 +101,13 @@ def test_unknown_report_format_is_refused_before_running(bars, tmp_path, capsys)
     assert "Unknown report format" in capsys.readouterr().err
 
 
-def test_untrusted_plugin_hint_and_error(tmp_path, bars, capsys):
+@pytest.fixture
+def forget_local_cmd():
+    yield
+    registry.unregister("LOCAL_CMD")       # the trusted run registers it globally
+
+
+def test_untrusted_plugin_hint_and_error(tmp_path, bars, capsys, forget_local_cmd):
     pipeline = write_pipeline(tmp_path, "LOAD $input\nLOCAL_CMD\n")
     (tmp_path / "inspect.plugins.py").write_text(
         "def register(registry):\n"
