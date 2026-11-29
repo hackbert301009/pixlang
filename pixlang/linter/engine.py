@@ -31,7 +31,7 @@ Built-in rules:
                    one, or a required parameter is missing
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
-Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, WITH) and INCLUDEd files are
+Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
 analysed; FUNC bodies are checked for variables and unknown commands.
 """
 from __future__ import annotations
