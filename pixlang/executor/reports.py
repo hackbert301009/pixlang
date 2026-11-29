@@ -110,7 +110,7 @@ def write_reports(specs: Iterable[str], reports: Sequence[RunReport], *, batch: 
         for target, group in grouped.items():
             as_list = batch and target == spec
             text = _RENDERERS[Path(target).suffix.lower()](group, as_list)
-            written.append(_write_atomic(target, text, guard))
+            written.append(write_atomic(target, text, guard))
     return written
 
 
@@ -127,7 +127,8 @@ def _expand(spec: str, report: RunReport, index: int) -> str:
                           f"Fields: {', '.join(fields)}") from None
 
 
-def _write_atomic(target: str, text: str, guard: Optional[PathGuard]) -> Path:
+def write_atomic(target: str, text: str, guard: Optional[PathGuard] = None) -> Path:
+    """Write *text* so a reader never sees half a file: temp file, then rename."""
     path = Path(guard.resolve(target, "write")) if guard is not None else Path(target)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")

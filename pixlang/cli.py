@@ -8,6 +8,8 @@ Commands:
                           [--report FILE ...]
     batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
                           [--report FILE ...]
+    test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
+                          [--var k=v ...] [--report FILE ...] [--trust-plugins]
     lint     pipeline.pxl
     watch    pipeline.pxl [--verbose] [--interval 0.5] [--trust-plugins] [--var k=v ...]
     validate pipeline.pxl
@@ -20,6 +22,10 @@ Commands:
 Exit codes of run and batch: 0 every check passed (PASS), 1 the inspection
 rejected the part (FAIL), 2 the pipeline could not run (ERROR). A batch exits
 with the worst result of its files.
+
+Exit codes of test: 0 every image got its expected verdict, 1 a mismatch (a
+false accept, false reject, deviating measurement or golden image), 2 an error
+or an unusable dataset.
 
 Output conventions: results go to stdout, errors to stderr. ANSI colours are
 used only on a TTY and never when NO_COLOR is set; the banner is shown only
@@ -70,6 +76,26 @@ def _add_var_option(p: argparse.ArgumentParser) -> None:
                    help="Set a pipeline variable (repeatable); overrides pixlang.toml")
 
 
+def _add_test_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--dataset", required=True, metavar="DIR",
+                   help="Folder with pass/ (must pass) and fail/ (must be rejected) images")
+    p.add_argument("--input-var", default="input", metavar="NAME",
+                   help="Variable that receives each image path (default: input)")
+    p.add_argument("--expect", metavar="FILE",
+                   help="CSV input,measure,expected,tol pinning measurements per image")
+    p.add_argument("--repeat", type=int, default=1, metavar="N",
+                   help="Run every image N times and require identical results")
+    p.add_argument("--golden", metavar="DIR", help="Compare each final image with a stored PNG")
+    p.add_argument("--update-golden", action="store_true",
+                   help="Write the golden images instead of comparing")
+    p.add_argument("--max-diff", type=int, default=0, metavar="N",
+                   help="Per-pixel difference allowed against a golden image (default: 0)")
+    p.add_argument("--max-changed-pct", type=float, default=0.0, metavar="P",
+                   help="Percentage of pixels allowed to exceed --max-diff (default: 0)")
+    p.add_argument("--artifacts", metavar="DIR",
+                   help="Write actual, expected and difference images of failed golden checks")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="pixlang", description="PixLang — Computer Vision Pipeline DSL",
@@ -85,6 +111,11 @@ def main(argv=None):
     bp = sub.add_parser("batch",    help="Run a LOAD_GLOB pipeline once per matched file")
     _add_run_options(bp)
     _add_report_option(bp)
+
+    tp = sub.add_parser("test", help="Check a pipeline against a pass/ and fail/ image dataset")
+    _add_run_options(tp)
+    _add_report_option(tp)
+    _add_test_options(tp)
 
     lp = sub.add_parser("lint",     help="Lint a pipeline without running it")
     lp.add_argument("file")
@@ -138,6 +169,7 @@ def main(argv=None):
     handlers = {
         "run":      lambda: _cmd_run(args, force_batch=False),
         "batch":    lambda: _cmd_run(args, force_batch=True),
+        "test":     lambda: _cmd_test(args),
         "lint":     lambda: _cmd_lint(args.file, args.var),
         "watch":    lambda: _cmd_watch(args),
         "validate": lambda: _cmd_validate(args.file, args.var),
@@ -269,6 +301,43 @@ def _cmd_run(args, force_batch: bool = False):
     print(format_summary(report, Style()), end="")
     _write_reports(args.report, [report], batch=False)
     _exit_unless_pass(exit_code([report.verdict]))
+
+
+def _cmd_test(args):
+    from pixlang.config import load_config
+    from pixlang.executor.reports import ReportError, validate_report_spec
+    from pixlang.executor.results import EXIT_ERROR
+    from pixlang.testing import DatasetError, format_console, run_dataset, write_dataset_reports
+
+    path = _require_file(args.file, EXIT_ERROR)
+    cfg = load_config(path)
+    variables = _variables(cfg, args.var, EXIT_ERROR)
+    loader = _make_loader(args, path, cfg)
+    try:
+        for spec in args.report:
+            validate_report_spec(spec)
+    except ReportError as exc:
+        _error(str(exc), EXIT_ERROR)
+    pipeline = _parse_or_die(path, EXIT_ERROR)
+    if not args.no_preflight:
+        _preflight(pipeline, path, loader)
+
+    try:
+        result = run_dataset(
+            path, Path(args.dataset), variables=variables, input_var=args.input_var,
+            plugin_loader=loader, expect=Path(args.expect) if args.expect else None,
+            golden=Path(args.golden) if args.golden else None,
+            update_golden=args.update_golden, max_diff=args.max_diff,
+            max_changed_pct=args.max_changed_pct,
+            artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat)
+    except DatasetError as exc:
+        _error(str(exc), EXIT_ERROR)
+    print(format_console(result, Style()), end="")
+    try:
+        write_dataset_reports(args.report, result)
+    except OSError as exc:
+        _error(f"Cannot write report: {exc}", EXIT_ERROR)
+    _exit_unless_pass(result.exit_code)
 
 
 def _exit_unless_pass(code: int) -> None:
