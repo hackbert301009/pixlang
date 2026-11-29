@@ -38,7 +38,7 @@ GEOMETRY_MODES = (PRESERVES_GEOMETRY, CHANGES_GEOMETRY)
 
 # Metadata keys whose values are pixel coordinates (or counts of such things) of
 # one particular image; they are meaningless once the pixel grid changes.
-GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels")
+GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels", "detections")
 
 # The label image is as large as the region it was computed on, so it cannot be moved.
 UNTRANSLATABLE_META_KEYS = ("labels",)
@@ -530,7 +530,7 @@ def _settle_geometry(info: CommandInfo, image: Any, result: Any) -> Any:
 
 
 def translate_geometry(meta: dict, dx: int, dy: int) -> dict:
-    """Copy of *meta* with contours and components moved by (dx, dy) and the label image dropped.
+    """Copy of *meta* with contours, components and detections moved by (dx, dy) and the label image dropped.
 
     For metadata computed on a sub-region of an image, to express it in the
     coordinates of the whole image.
@@ -542,6 +542,10 @@ def translate_geometry(meta: dict, dx: int, dy: int) -> dict:
         out["components"] = [
             {**c, "x": c["x"] + dx, "y": c["y"] + dy, "cx": c["cx"] + dx, "cy": c["cy"] + dy}
             for c in out["components"]]
+    if "detections" in out:
+        out["detections"] = [
+            {**d, "bbox": [d["bbox"][0] + dx, d["bbox"][1] + dy, *d["bbox"][2:]]}
+            for d in out["detections"]]
     return out
 
 
