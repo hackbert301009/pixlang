@@ -47,6 +47,7 @@ SAVE "output/result.png"
 | **Editor** | Browser IDE: autocomplete, hover docs, live lint, compare slider, flow diagram, step debugger, a Results tab with the verdict, dark/light theme, phone layout |
 | **Composition** | `INCLUDE` sub-pipelines with shared context |
 | **Validation** | `ASSERT` runtime checks (width, height, channels, min, max, contour_count); `MEASURE` / `CHECK` results, a PASS / FAIL / ERROR verdict, JSON / CSV reports and exit codes ([docs/RESULTS.md](docs/RESULTS.md)) |
+| **Testing** | `pixlang test` runs a pipeline over a labelled `pass/` and `fail/` image folder and reports false accepts and rejects, pinned measurements, golden images and repeatability, with exit codes and reports for CI ([docs/TESTING.md](docs/TESTING.md)) |
 | **Blobs** | `BLOBS` measures the connected objects of a mask into a table (area, centroid, box, angle, circularity, ...), `SORT_BLOBS`, `DRAW_BLOBS` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#15-blob-analysis) |
 | **Metrology** | `CALIBRATE`, sub-pixel `CALIPER`, `LINE_PROFILE`, `FIT_RECT`, `FIT_CIRCLE`, `FIND_TEMPLATE` with results in mm — see [docs/LANGUAGE.md](docs/LANGUAGE.md#16-metrology) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
@@ -78,6 +79,7 @@ pixlang run examples/pipeline.pxl --verbose
 ```bash
 pixlang run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v] [--no-preflight]
 pixlang batch    pipeline.pxl [--var k=v]
+pixlang test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--report FILE]
 pixlang link     pipeline.pxl [--map]
 pixlang lint     pipeline.pxl [--var k=v]
 pixlang watch    pipeline.pxl [--verbose] [--interval 0.5]
