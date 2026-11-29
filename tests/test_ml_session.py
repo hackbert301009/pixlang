@@ -40,6 +40,21 @@ def image():
     return np.full((100, 200, 3), 90, np.uint8)
 
 
+def test_the_test_runner_loads_the_model_once_for_the_whole_dataset(tmp_path, model, sessions):
+    from pixlang.testing import run_dataset
+
+    data = tmp_path / "data"
+    for folder in ("pass", "fail"):
+        (data / folder).mkdir(parents=True)
+        for i in range(2):
+            cv2.imwrite(str(data / folder / f"s{i}.png"), image())
+    pxl = tmp_path / "p.pxl"
+    pxl.write_text(f'LOAD $input\nINFER "{model}"\nCHECK detection_count == 1\n')
+    result = run_dataset(pxl, data, repeat=2)
+    assert result.images and not result.exit_code == 2
+    assert len(sessions) == 1
+
+
 def test_a_model_is_loaded_once_for_a_whole_repeat_loop(tmp_path, model, sessions):
     cv2.imwrite(str(tmp_path / "scene.png"), image())
     ex = Executor(registry=registry)

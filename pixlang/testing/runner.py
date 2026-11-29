@@ -12,6 +12,7 @@ import numpy as np
 
 from pixlang import parse
 from pixlang.commands import registry as default_registry
+from pixlang.commands.ml import SESSIONS_KEY
 from pixlang.commands.registry import CommandRegistry
 from pixlang.executor import Executor
 from pixlang.executor.reports import format_operands, format_value, report_for
@@ -79,9 +80,12 @@ def run_dataset(pipeline: Path, dataset: Path, *,
         _require_distinct_stems(samples)
     program = parse(pipeline.read_text(), filename=str(pipeline))
     base = dict(variables or {})
+    model_sessions: dict = {}
 
     def execute(sample: Sample) -> _Run:
         ex = Executor(registry=registry, plugin_loader=plugin_loader, pipeline_path=pipeline)
+        # Only the loaded model is shared; results and variables stay per run.
+        ex.context[SESSIONS_KEY] = model_sessions
         ex.context["vars"].update(base)
         ex.context["vars"][input_var] = str(sample.path)
         failure = None
