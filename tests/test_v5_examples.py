@@ -11,9 +11,11 @@ from pixlang.linter import Linter, Severity
 from pixlang.parser import parse
 
 EXAMPLES = sorted(Path("examples/v05").glob("*.pxl"))
+NEEDS_A_MODEL = {"detect.pxl"}      # test_ml_example.py runs it against a generated model
 
 
-@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [p for p in EXAMPLES if p.name not in NEEDS_A_MODEL],
+                         ids=lambda p: p.name)
 def test_example_runs(path):
     out = Path("examples/v05/out") / f"{path.stem}.png"
     out.unlink(missing_ok=True)

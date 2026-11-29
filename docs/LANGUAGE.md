@@ -21,7 +21,8 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 [Builtin functions](#9-builtin-functions) · [Errors](#10-errors-and-diagnostics) ·
 [Linter](#11-linter) · [Configuration](#12-configuration-pixlangtoml) ·
 [Grammar](#13-grammar) · [Compatibility](#14-compatibility-with-v04) ·
-[Blob analysis](#15-blob-analysis) · [Metrology](#16-metrology)
+[Blob analysis](#15-blob-analysis) · [Metrology](#16-metrology) ·
+[ML inference](#17-ml-inference)
 
 ---
 
@@ -127,13 +128,13 @@ In command arguments and expressions a bare word `name` resolves, in order:
 variable, buffer slot, `_`, else the string `"name"` (`HEATMAP jet`). The left
 side of an `IF` comparison must be defined (error otherwise); in `ASSERT` it
 falls back to the image properties `width height channels depth min max
-contour_count ndim`. The linter warns (PX012) when such a word looks like a
+contour_count detection_count ndim`. The linter warns (PX012) when such a word looks like a
 typo of a variable.
 
 Outside `ASSERT` a bare `contour_count` or `width` is just the string
 `"contour_count"`, so `SET n contour_count` stores text. Read image
 properties with `_.width`, `_.height`, `_.channels`, `_.depth`, `_.ndim`,
-`_.min`, `_.max` and `_.contour_count` (`SET n _.contour_count`); the linter
+`_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
 warns (PX013) when a `SET` value is a bare property or command name.
 
 ## 4. Statements
@@ -502,13 +503,16 @@ Commands declare the variables they write (`CALIPER` writes `cal_n`,
 `STATS img` writes `img_mean`, ...), so `$cal_n` is fine after `CALIPER` and an
 error before it. The same declarations feed the editor's autocomplete.
 
-PX016 covers two ways of reading a missing value as a real one. `CALIPER` with
+PX016 covers three ways of reading a missing value as a real one. `CALIPER` with
 `min_edges 0` no longer stops when there is no edge and reports `cal_dist -1`,
 which passes `ASSERT $cal_dist < 6.1`; the rule asks for a read of `$cal_n`
 after the call. `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
 `$tpl_cy` are `-1` and `$tpl_score` is whatever scored best when nothing was
-found, so using any of them needs a read of `$tpl_found` after the call. A
-later call of the same command ends the range that is searched.
+found, so using any of them needs a read of `$tpl_found` after the call.
+`DETECTIONS_TO_VARS` writes zeros and an empty label when nothing was found,
+so using `$det_best_x` and its siblings needs a read of `$det_count` (or of the
+prefix you gave it) after the call. A later call of the same command ends the
+range that is searched.
 
 `pixlang run` and `pixlang batch` apply the PX011 and linker error checks
 before executing (after loading plugins); `--no-preflight` skips them.
@@ -736,3 +740,111 @@ ASSERT cal_dist_mm > 5.95 and cal_dist_mm < 6.05
 ```
 
 A complete example is `examples/v05/measure_width.pxl`.
+
+## 17. ML inference
+
+Commands in the `ML` category run an ONNX model on the current image and work
+with what it found. They need the optional dependency (`pip install
+"pixlang[ml]"`, which installs onnxruntime); without it `INFER` stops with
+`onnxruntime is not installed` and the other commands still work on detections
+that are already there.
+
+```
+LOAD "frame.jpg"
+INFER "yolov8n.onnx" 0.30 0.45 "coco.names"   # model [conf] [iou] [labels file]
+FILTER_DETECTIONS person 0.5
+DRAW_DETECTIONS 2
+DETECTIONS_TO_VARS                            # det_count, det_best_label, ...
+CHECK detection_count >= 1 "nothing found"
+SAVE "detected.jpg"
+```
+
+| Command | Effect |
+|---|---|
+| `INFER model [conf=0.25] [iou=0.45] [labels]` | runs the model; the image is unchanged, `detections` and `inference` are attached |
+| `FILTER_DETECTIONS label [min_conf=0]` | keeps the detections with that label (any case), that class id, or `"*"` for any, at `min_conf` or better |
+| `DRAW_DETECTIONS [thickness=2] [min_conf=0]` | draws each box and a `label 0.87` chip in a colour per class; gray becomes BGR, alpha is kept, other depths are scaled |
+| `CROP_DETECTION [index=0] [padding=0]` | crops to the index-th most confident detection (0 is the best), grown by `padding` pixels and clamped to the image |
+| `DETECTIONS_TO_VARS [prefix=det]` | sets `{prefix}_count`, `{prefix}_best_conf`, `{prefix}_best_label`, `{prefix}_best_x`, `{prefix}_best_y`, `{prefix}_best_w`, `{prefix}_best_h` |
+
+`ASSERT` and `CHECK` read the number of detections as `detection_count`, and
+expressions as `_.detection_count`; it is 0 before any inference.
+`DETECTIONS_TO_VARS` sets the number and the most confident detection; with
+nothing detected the numbers are 0 and the label is `""`, which the linter
+(PX016) wants you to rule out with `$det_count` before using the box.
+
+### What INFER feeds the model
+
+The model's declared input decides: NCHW or NHWC, rank 3 or 4, float32,
+float16, float64 or uint8, one or three channels. The image is converted from
+BGR to RGB (gray, BGRA with the alpha dropped, 16-bit and float images are
+accepted) and scaled to 0..1; a uint8 model gets the raw 0..255 values. With
+fixed height and width the image is scaled to fit and centred on a gray
+(114) canvas. With a dynamic size the image is scaled down only when its
+longest side exceeds 1280 pixels, then padded to multiples of 32. Models with
+more than one input are refused. The tensor is held to the per-image size
+limit.
+
+### What INFER understands
+
+| Output | Read as |
+|---|---|
+| `[1, 4+N, M]` or `[1, M, 4+N]` | YOLOv8 / v11: centre x, y, width, height, then one score per class |
+| `[1, M, 5+N]` | YOLOv5: confidence is objectness times class score |
+| `[1, M, 6]`, `[M, 6]` | already suppressed: x1, y1, x2, y2, score, class |
+| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`, softmax applied unless the scores already sum to 1 |
+
+Boxes given as 0..1 fractions are scaled to the model input. Candidates under
+`conf` are dropped, the best 3000 go to class-wise non-maximum suppression at
+`iou`, and at most 300 detections remain, best first. Boxes are mapped back
+through the letterbox to the original image, clamped, rounded to integers, and
+dropped when nothing is left of them.
+
+For a two-dimensional output the channel axis is the one that matches the
+labels file (`4+N` or `5+N`), else 84 or 85 (the COCO models), else the
+shorter one. A tensor with fewer candidates than channels is therefore
+misread; pass a labels file with one line per class and the right axis is
+found. An output that is not recognised yields no detections and a `note` in
+`inference` instead of an error. Exported detectors that rescale boxes to the
+original image themselves are not supported.
+
+Class names come from the labels file (one per line), else the COCO names for
+an 80-class model, else `class_<id>`.
+
+### Metadata
+
+`INFER` attaches to the image, which `SAVE` and the drawing commands ignore:
+
+* `detections`: a list of `{class_id, label, confidence, bbox}`, `bbox` being
+  `[x, y, w, h]` in pixels of the image INFER saw;
+* `inference`: `model`, `input_shape`, `outputs` (shape and dtype of each),
+  `ms`, and `note` when the output was not understood;
+* `outputs`: the raw output arrays; `classification` for score vectors.
+
+Plugins can read them with the registry (`image["detections"]`).
+
+### Detections and geometry
+
+`detections` are pixel coordinates, so they follow the same rules as contours
+(see the geometry notes in section 15). Commands that move pixels (`RESIZE`,
+`CROP`, `ROTATE`, `FLIP`, `PAD`, `CROP_DETECTION` ...) drop them and
+`_.detection_count` is 0 afterwards; commands that keep geometry (`BLUR`,
+`GRAYSCALE`, drawing ...) keep them. `DRAW_DETECTIONS` and `CROP_DETECTION`
+stop with a message when there are none, as do `FILTER_DETECTIONS` and
+`DETECTIONS_TO_VARS`, so run `INFER` after the last command that changes the
+size of the image.
+
+Inside `ROI`, `INFER` sees only the region, and at `ROI_RESET` the boxes it
+found are moved by the region's offset, which is exact for boxes. Detections
+of the whole image are not visible inside the body and survive a body that
+finds none. That makes tiling easy: run the model on each region and
+`DRAW_DETECTIONS` once at the end.
+
+### Models and files
+
+The model and labels paths are file paths; the editor only reads them from its
+workspace. A model is loaded once per run and reused by `REPEAT`, `FOR` and
+every image of a batch; it is loaded again when the file changes. No model is
+shipped with PixLang. `python scripts/make_demo_onnx.py models/demo.onnx`
+writes a synthetic detector that returns the same person and dog whatever the
+image, for trying the commands; `examples/v05/detect.pxl` uses it.

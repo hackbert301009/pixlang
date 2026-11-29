@@ -1,0 +1,536 @@
+# pixlang/commands/ml.py
+"""
+Object detection and classification with ONNX models.
+
+INFER runs a model and leaves the image alone; what it found travels in the
+image metadata as ``detections`` (boxes in the pixels of the image INFER saw).
+The other commands filter, draw, crop and summarise that list. onnxruntime is
+an optional dependency, imported when INFER first runs.
+"""
+from __future__ import annotations
+
+import colorsys
+import math
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import cv2
+import numpy as np
+
+from .builtin import (
+    CATEGORIES,
+    _color,
+    _color_canvas,
+    _command,
+    _match_channels,
+    _put_text,
+    _require_image,
+    _to_u8,
+    _unwrap,
+    _wrap,
+)
+from .limits import check_array
+from .registry import CommandRegistry
+
+CATEGORIES.update({
+    "INFER": "ML", "DRAW_DETECTIONS": "ML", "FILTER_DETECTIONS": "ML",
+    "CROP_DETECTION": "ML", "DETECTIONS_TO_VARS": "ML",
+})
+
+SESSIONS_KEY = "_onnx_sessions"
+INSTALL_HINT = "onnxruntime is not installed. Install it with 'pip install pixlang[ml]'"
+ORT_LOG_ERRORS_ONLY = 3
+
+PAD_VALUE = 114                  # the gray YOLO training pads with
+PAD_MULTIPLE = 32                # the largest stride of the usual detectors
+MAX_DYNAMIC_SIDE = 1280
+MAX_CANDIDATES = 3000            # kept for NMS, best first, so a noisy tensor stays cheap
+MAX_DETECTIONS = 300
+TOP_CLASSES = 5
+CONFIDENCE_DIGITS = 4
+NORMALISED_TOLERANCE = 1e-3
+PROBABILITY_TOLERANCE = 1e-3
+IMAGE_CHANNELS = (1, 3)
+NMS_COLUMNS = 6                  # x1 y1 x2 y2 score class
+COCO_CLASS_COUNT = 80
+YOLOV8_COCO_CHANNELS = 4 + COCO_CLASS_COUNT
+YOLOV5_COCO_CHANNELS = 5 + COCO_CLASS_COUNT
+VALUE_SCALE = 255.0
+
+ONNX_DTYPES = {
+    "tensor(float)": np.float32, "tensor(float16)": np.float16,
+    "tensor(double)": np.float64, "tensor(uint8)": np.uint8,
+}
+
+COCO_LABELS = (
+    "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat",
+    "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat",
+    "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "backpack",
+    "umbrella", "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball",
+    "kite", "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket",
+    "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple",
+    "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair",
+    "couch", "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse",
+    "remote", "keyboard", "cell phone", "microwave", "oven", "toaster", "sink",
+    "refrigerator", "book", "clock", "vase", "scissors", "teddy bear", "hair drier",
+    "toothbrush",
+)
+
+BOX_HUE_STEP = 0.618033988749895     # golden ratio: neighbouring class ids get distant hues
+BOX_SATURATION = 0.85
+CHIP_FONT = cv2.FONT_HERSHEY_SIMPLEX
+CHIP_SCALE = 0.5
+CHIP_TEXT_THICKNESS = 1
+CHIP_PADDING_PX = 3
+DARK_TEXT_LUMINANCE = 140.0          # chips brighter than this get black text
+VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+@dataclass(frozen=True)
+class InputSpec:
+    name: str
+    dtype: Any
+    channels: int
+    channels_first: bool
+    batched: bool
+    size: Optional[Tuple[int, int]]      # (height, width); None when the model takes any size
+
+
+@dataclass(frozen=True)
+class Letterbox:
+    scale: float
+    pad_x: int
+    pad_y: int
+
+
+@dataclass(frozen=True)
+class Candidates:
+    corners: np.ndarray                  # (n, 4) x1 y1 x2 y2 in network pixels
+    scores: np.ndarray
+    classes: np.ndarray
+    class_count: Optional[int]
+
+
+def _import_onnxruntime():
+    try:
+        import onnxruntime
+        from onnxruntime.capi import onnxruntime_pybind11_state
+    except ImportError:
+        raise RuntimeError(f"[INFER] {INSTALL_HINT}") from None
+    errors = tuple(v for v in vars(onnxruntime_pybind11_state).values()
+                   if isinstance(v, type) and issubclass(v, Exception)
+                   and v.__module__ == onnxruntime_pybind11_state.__name__)
+    return onnxruntime, errors
+
+
+def _session(ctx: dict, model: str):
+    ort, ort_errors = _import_onnxruntime()
+    path = Path(model)
+    if not path.is_file():
+        raise ValueError(f"[INFER] model file not found: {model!r}")
+    key = str(path.resolve())
+    stamp = path.stat().st_mtime_ns
+    cache = ctx.setdefault(SESSIONS_KEY, {})
+    cached = cache.get(key)
+    if cached is not None and cached[0] == stamp:
+        return cached[1], ort_errors
+    options = ort.SessionOptions()
+    options.log_severity_level = ORT_LOG_ERRORS_ONLY
+    try:
+        session = ort.InferenceSession(key, sess_options=options,
+                                       providers=["CPUExecutionProvider"])
+    except ort_errors as exc:
+        raise ValueError(f"[INFER] cannot load {model!r} as an ONNX model: "
+                         f"{_first_line(exc)}") from None
+    cache[key] = (stamp, session)
+    return session, ort_errors
+
+
+def _first_line(exc: BaseException) -> str:
+    lines = str(exc).strip().splitlines()
+    return lines[0] if lines else type(exc).__name__
+
+
+def _input_spec(session) -> InputSpec:
+    inputs = session.get_inputs()
+    if len(inputs) != 1:
+        raise ValueError(f"[INFER] the model has {len(inputs)} inputs; "
+                         "only models with a single image input are supported")
+    declared = inputs[0]
+    shape = list(declared.shape)
+    dtype = ONNX_DTYPES.get(declared.type)
+    if dtype is None:
+        raise ValueError(f"[INFER] the model input is {declared.type}; supported: "
+                         f"{', '.join(ONNX_DTYPES)}")
+    if len(shape) not in (3, 4):
+        raise ValueError(f"[INFER] the model input has shape {shape}; "
+                         "expected an image tensor of rank 3 or 4")
+    first, middle, last = shape[-3:]
+    if first in IMAGE_CHANNELS:
+        channels_first, channels, spatial = True, first, (middle, last)
+    elif last in IMAGE_CHANNELS:
+        channels_first, channels, spatial = False, last, (first, middle)
+    else:
+        raise ValueError(f"[INFER] the model input has shape {shape}; expected 1 or 3 "
+                         "channels, either first (NCHW) or last (NHWC)")
+    static = all(isinstance(d, int) and d > 0 for d in spatial)
+    return InputSpec(declared.name, dtype, channels, channels_first, len(shape) == 4,
+                     (int(spatial[0]), int(spatial[1])) if static else None)
+
+
+def _round_up(value: int, multiple: int) -> int:
+    return int(math.ceil(value / multiple) * multiple)
+
+
+def _letterbox(img: np.ndarray, spec: InputSpec) -> Tuple[np.ndarray, Letterbox]:
+    """Scale to fit and centre on a gray canvas; returns HWC uint8 and how it was placed."""
+    height, width = img.shape[:2]
+    if spec.size is not None:
+        target_h, target_w = spec.size
+        scale = min(target_h / height, target_w / width)
+    else:
+        scale = min(1.0, MAX_DYNAMIC_SIDE / max(height, width))
+    new_h = max(1, round(height * scale))
+    new_w = max(1, round(width * scale))
+    if spec.size is None:
+        target_h, target_w = _round_up(new_h, PAD_MULTIPLE), _round_up(new_w, PAD_MULTIPLE)
+    check_array("INFER", target_h, target_w, spec.channels, np.dtype(spec.dtype).itemsize)
+    resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    canvas = np.full((target_h, target_w, spec.channels), PAD_VALUE, np.uint8)
+    top, left = (target_h - new_h) // 2, (target_w - new_w) // 2
+    canvas[top:top + new_h, left:left + new_w] = resized.reshape(new_h, new_w, spec.channels)
+    return canvas, Letterbox(scale, left, top)
+
+
+def _preprocess(img: np.ndarray, spec: InputSpec) -> Tuple[np.ndarray, Letterbox]:
+    prepared = _match_channels(_to_u8(img), spec.channels)
+    if spec.channels == 3:
+        prepared = cv2.cvtColor(prepared, cv2.COLOR_BGR2RGB)
+    canvas, placement = _letterbox(prepared, spec)
+    if spec.dtype == np.uint8:
+        tensor = canvas
+    else:
+        tensor = (canvas.astype(np.float32) / VALUE_SCALE).astype(spec.dtype)
+    if spec.channels_first:
+        tensor = tensor.transpose(2, 0, 1)
+    if spec.batched:
+        tensor = tensor[np.newaxis]
+    return np.ascontiguousarray(tensor), placement
+
+
+def read_labels(path: str) -> List[str]:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        raise ValueError(f"[INFER] cannot read the labels file {path!r}") from None
+    names = [line.strip() for line in text.splitlines()]
+    while names and not names[-1]:
+        names.pop()
+    return names
+
+
+def _label(class_id: int, names: Sequence[str]) -> str:
+    return names[class_id] if 0 <= class_id < len(names) else f"class_{class_id}"
+
+
+def _layout(shape: Tuple[int, int], label_count: int) -> Optional[Tuple[str, bool]]:
+    """``(kind, channels_first)`` of a two-dimensional detector output.
+
+    The channel dimension is the one matching the labels file, else the one of
+    the 80-class models, else the shorter one: a tensor with fewer candidates
+    than channels is therefore misread.
+    """
+    rows, cols = shape
+    sizes = [(4 + label_count, "v8"), (5 + label_count, "v5")] if label_count else []
+    sizes += [(YOLOV8_COCO_CHANNELS, "v8"), (YOLOV5_COCO_CHANNELS, "v5")]
+    for channels, kind in sizes:
+        if cols == channels:
+            return kind, False
+        if rows == channels:
+            return kind, True
+    if cols == NMS_COLUMNS:
+        return "nms", False
+    if min(rows, cols) < 5:
+        return None
+    return "v8", rows < cols
+
+
+def _candidates(table: np.ndarray, kind: str, conf: float,
+                input_size: Tuple[int, int]) -> Candidates:
+    """Rows above *conf* of an ``(n, channels)`` table, as corner boxes in network pixels."""
+    if kind == "nms":
+        scores, classes, class_count = table[:, 4], table[:, 5].astype(np.int64), None
+    elif kind == "v8":
+        per_class = table[:, 4:]
+        classes = per_class.argmax(axis=1)
+        scores = per_class.max(axis=1)
+        class_count = per_class.shape[1]
+    else:
+        per_class = table[:, 5:]
+        classes = per_class.argmax(axis=1)
+        scores = table[:, 4] * per_class.max(axis=1)
+        class_count = per_class.shape[1]
+    keep = np.isfinite(table[:, :4]).all(axis=1) & (scores >= conf)
+    boxes = table[keep, :4].astype(np.float64)
+    if boxes.size and boxes.max() <= 1.0 + NORMALISED_TOLERANCE:
+        height, width = input_size
+        boxes = boxes * np.array([width, height, width, height])
+    if kind != "nms":
+        centre, size = boxes[:, :2], boxes[:, 2:]
+        boxes = np.hstack([centre - size / 2, centre + size / 2])
+    return Candidates(boxes, scores[keep].astype(np.float64), classes[keep], class_count)
+
+
+def _suppress(found: Candidates, iou: float) -> np.ndarray:
+    """Indices that survive class-wise non-maximum suppression, best score first."""
+    order = np.argsort(-found.scores, kind="stable")[:MAX_CANDIDATES]
+    if not order.size:
+        return order
+    corners = found.corners
+    # moving each class far from the others makes one pass equal to per-class suppression
+    span = float(corners.max() - corners.min()) + 1.0
+    shifted = corners + (found.classes.astype(np.float64) * span)[:, None]
+    areas = (shifted[:, 2] - shifted[:, 0]) * (shifted[:, 3] - shifted[:, 1])
+    kept: List[int] = []
+    while order.size and len(kept) < MAX_DETECTIONS:
+        best, rest = order[0], order[1:]
+        kept.append(int(best))
+        overlap_w = np.minimum(shifted[best, 2], shifted[rest, 2]) - np.maximum(
+            shifted[best, 0], shifted[rest, 0])
+        overlap_h = np.minimum(shifted[best, 3], shifted[rest, 3]) - np.maximum(
+            shifted[best, 1], shifted[rest, 1])
+        inter = np.clip(overlap_w, 0, None) * np.clip(overlap_h, 0, None)
+        union = areas[best] + areas[rest] - inter
+        order = rest[inter <= iou * np.maximum(union, np.finfo(np.float64).tiny)]
+    return np.array(kept, dtype=np.int64)
+
+
+def _detections(found: Candidates, picked: np.ndarray, placement: Letterbox,
+                image_size: Tuple[int, int], names: Sequence[str]) -> List[dict]:
+    height, width = image_size
+    shift = np.array([placement.pad_x, placement.pad_y] * 2)
+    corners = (found.corners[picked] - shift) / placement.scale
+    corners = np.clip(corners, 0, [width, height, width, height])
+    boxes = np.rint(corners).astype(np.int64)
+    out = []
+    for (x1, y1, x2, y2), index in zip(boxes, picked):
+        if x2 <= x1 or y2 <= y1:
+            continue
+        class_id = int(found.classes[index])
+        out.append({"class_id": class_id, "label": _label(class_id, names),
+                    "confidence": round(float(found.scores[index]), CONFIDENCE_DIGITS),
+                    "bbox": [int(x1), int(y1), int(x2 - x1), int(y2 - y1)]})
+    return out
+
+
+def _is_probabilities(scores: np.ndarray) -> bool:
+    return bool(scores.min() >= 0 and scores.max() <= 1
+                and abs(scores.sum() - 1.0) <= PROBABILITY_TOLERANCE)
+
+
+def _classification(scores: np.ndarray, names: Sequence[str]) -> List[dict]:
+    if not _is_probabilities(scores):
+        exp = np.exp(scores - scores.max())
+        scores = exp / exp.sum()
+    best = np.argsort(-scores, kind="stable")[:TOP_CLASSES]
+    return [{"class_id": int(i), "label": _label(int(i), names),
+             "confidence": round(float(scores[i]), CONFIDENCE_DIGITS)} for i in best]
+
+
+def _read_output(output: np.ndarray, conf: float, iou: float, input_size: Tuple[int, int],
+                 placement: Letterbox, image_size: Tuple[int, int],
+                 label_names: Sequence[str]) -> Tuple[List[dict], Optional[List[dict]], str]:
+    """``(detections, classification, note)`` for the model's first output."""
+    values = np.asarray(output, dtype=np.float32)
+    flat = values.squeeze()
+    if values.ndim in (1, 2, 4) and flat.ndim == 1 and flat.size > 1:
+        return [], _classification(flat.astype(np.float64), label_names), ""
+    table = values[0] if values.ndim == 3 else values
+    layout = _layout(table.shape, len(label_names)) if table.ndim == 2 else None
+    if layout is None:
+        return [], None, f"output of shape {list(values.shape)} is not recognised as detections"
+    kind, channels_first = layout
+    found = _candidates(table.T if channels_first else table, kind, conf, input_size)
+    if found.class_count == COCO_CLASS_COUNT and not label_names:
+        label_names = COCO_LABELS
+    return _detections(found, _suppress(found, iou), placement, image_size, label_names), None, ""
+
+
+def _check_probability(cmd: str, name: str, value: float) -> float:
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"[{cmd}] {name} must be between 0 and 1, got {value}")
+    return value
+
+
+def _detections_of(cmd: str, meta: dict) -> List[dict]:
+    if "detections" not in meta:
+        raise ValueError(
+            f"[{cmd}] the image has no detections: run INFER first, and after any command "
+            "that moves pixels (RESIZE, CROP, ROTATE, ...), because those drop them")
+    return meta["detections"]
+
+
+def box_color(class_id: int) -> Tuple[int, int, int]:
+    """BGR in 8-bit units, the same for a class every time."""
+    hue = (class_id * BOX_HUE_STEP) % 1.0
+    red, green, blue = colorsys.hsv_to_rgb(hue, BOX_SATURATION, 1.0)
+    return int(blue * 255), int(green * 255), int(red * 255)
+
+
+def _text_color(background: Tuple[int, int, int]) -> Tuple[int, int, int]:
+    blue, green, red = background
+    luminance = 0.114 * blue + 0.587 * green + 0.299 * red
+    return (0, 0, 0) if luminance > DARK_TEXT_LUMINANCE else (255, 255, 255)
+
+
+def _by_confidence(detections: List[dict]) -> List[dict]:
+    return sorted(detections, key=lambda d: -d["confidence"])
+
+
+def register(r: CommandRegistry) -> None:
+    @_command(r, "INFER", paths={"model": "read", "labels": "read"})
+    def cmd_infer(image, model: str, conf: float = 0.25, iou: float = 0.45,
+                  labels: str = None, _ctx: dict = None):
+        """INFER model [conf] [iou] [labels]  — run an ONNX detector or classifier; boxes go to the image's detections.
+
+        Reads the model's input (NCHW or NHWC, float32/float16/float64/uint8, 1 or
+        3 channels) and prepares the image to match: BGR to RGB, 0..1 scaling,
+        letterboxed to a fixed input size or padded to a multiple of 32 for a
+        model that takes any size. Understands YOLOv8/v11 [1, 4+classes, N] (also
+        transposed), YOLOv5 [1, N, 5+classes] and already-suppressed
+        [N, 6] rows (x1 y1 x2 y2 score class). A single score vector becomes the
+        top-5 "classification". With fewer candidates than channels the layout is
+        guessed wrong: pass labels (one name per line) or use a model with more.
+
+        The image is not changed. Metadata: detections (class_id, label,
+        confidence, bbox [x, y, w, h] in image pixels), inference, outputs.
+        """
+        _require_image("INFER", image)
+        _check_probability("INFER", "conf", conf)
+        _check_probability("INFER", "iou", iou)
+        ctx = _ctx if _ctx is not None else {}
+        session, ort_errors = _session(ctx, model)
+        names = read_labels(labels) if labels else []
+        img, _ = _unwrap(image)
+        spec = _input_spec(session)
+        tensor, placement = _preprocess(img, spec)
+        started = time.perf_counter()
+        try:
+            outputs = session.run(None, {spec.name: tensor})
+        except ort_errors as exc:
+            raise ValueError(f"[INFER] the model failed on a {list(tensor.shape)} input: "
+                             f"{_first_line(exc)}") from None
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        arrays = [np.asarray(o) for o in outputs]
+        input_size = tensor.shape[-2:] if spec.channels_first else tensor.shape[-3:-1]
+        detections, classification, note = _read_output(
+            arrays[0], conf, iou, (int(input_size[0]), int(input_size[1])), placement,
+            img.shape[:2], names)
+        info: Dict[str, Any] = {
+            "model": str(model), "input_shape": [int(d) for d in tensor.shape],
+            "outputs": [{"shape": [int(d) for d in a.shape], "dtype": str(a.dtype)}
+                        for a in arrays],
+            "ms": round(elapsed_ms, 3),
+        }
+        if note:
+            info["note"] = note
+        result = _wrap(image, {"detections": detections, "inference": info, "outputs": arrays})
+        result.pop("classification", None)
+        if classification is not None:
+            result["classification"] = classification
+        return result
+
+    @_command(r, "DRAW_DETECTIONS")
+    def cmd_draw_detections(image, thickness: int = 2, min_conf: float = 0.0):
+        """DRAW_DETECTIONS [thickness] [min_conf]  — draw every detection's box and a "label 0.87" chip, one colour per class."""
+        _require_image("DRAW_DETECTIONS", image)
+        if thickness < 1:
+            raise ValueError(f"[DRAW_DETECTIONS] thickness must be >= 1, got {thickness}")
+        img, meta = _unwrap(image)
+        detections = _detections_of("DRAW_DETECTIONS", meta)
+        canvas = _color_canvas(img)
+        height, width = canvas.shape[:2]
+        for det in detections:
+            if det["confidence"] < min_conf:
+                continue
+            x, y, w, h = det["bbox"]
+            background = box_color(det["class_id"])
+            colour = _color(canvas, *background)
+            cv2.rectangle(canvas, (x, y), (x + w, y + h), colour, thickness)
+            text = f"{det['label']} {det['confidence']:.2f}"
+            (text_w, text_h), baseline = cv2.getTextSize(
+                text, CHIP_FONT, CHIP_SCALE, CHIP_TEXT_THICKNESS)
+            chip_w = text_w + 2 * CHIP_PADDING_PX
+            chip_h = text_h + baseline + 2 * CHIP_PADDING_PX
+            left = max(0, min(x, width - chip_w))
+            top = y - chip_h if y - chip_h >= 0 else y
+            cv2.rectangle(canvas, (left, top), (left + chip_w, top + chip_h), colour, cv2.FILLED)
+            canvas = _put_text(canvas, text, (left + CHIP_PADDING_PX, top + CHIP_PADDING_PX + text_h),
+                               CHIP_FONT, CHIP_SCALE, _color(canvas, *_text_color(background)),
+                               CHIP_TEXT_THICKNESS)
+        return _wrap(canvas, meta)
+
+    @_command(r, "FILTER_DETECTIONS")
+    def cmd_filter_detections(image, label: str, min_conf: float = 0.0):
+        """FILTER_DETECTIONS label [min_conf]  — keep detections of one label or class id ("*" for any) above min_conf."""
+        _require_image("FILTER_DETECTIONS", image)
+        img, meta = _unwrap(image)
+        detections = _detections_of("FILTER_DETECTIONS", meta)
+        wanted = str(label).strip().lower()
+        kept = [d for d in detections
+                if d["confidence"] >= min_conf
+                and wanted in ("*", d["label"].lower(), str(d["class_id"]))]
+        return _wrap(img, {**meta, "detections": kept})
+
+    @_command(r, "CROP_DETECTION")
+    def cmd_crop_detection(image, index: int = 0, padding: int = 0):
+        """CROP_DETECTION [index] [padding]  — crop to the index-th most confident detection (0 is the best), grown by padding pixels."""
+        _require_image("CROP_DETECTION", image)
+        if index < 0 or padding < 0:
+            raise ValueError(f"[CROP_DETECTION] index and padding must be >= 0, "
+                             f"got index {index} and padding {padding}")
+        img, meta = _unwrap(image)
+        ranked = _by_confidence(_detections_of("CROP_DETECTION", meta))
+        if index >= len(ranked):
+            have = (f"only {len(ranked)} detection(s)" if ranked else "no detections")
+            raise ValueError(f"[CROP_DETECTION] index {index} asked for, but the image has {have}")
+        x, y, w, h = ranked[index]["bbox"]
+        height, width = img.shape[:2]
+        x1, y1 = max(0, x - padding), max(0, y - padding)
+        x2, y2 = min(width, x + w + padding), min(height, y + h + padding)
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError(f"[CROP_DETECTION] the box {ranked[index]['bbox']} lies outside "
+                             f"the {width}x{height} image")
+        channels = 1 if img.ndim == 2 else img.shape[2]
+        check_array("CROP_DETECTION", y2 - y1, x2 - x1, channels, img.itemsize)
+        return img[y1:y2, x1:x2].copy()
+
+    @_command(r, "DETECTIONS_TO_VARS",
+              defines=("{prefix}_count", "{prefix}_best_conf", "{prefix}_best_label",
+                       "{prefix}_best_x", "{prefix}_best_y", "{prefix}_best_w",
+                       "{prefix}_best_h"))
+    def cmd_detections_to_vars(image, prefix: str = "det", _ctx: dict = None):
+        """DETECTIONS_TO_VARS [prefix]  — store the count and the best detection in variables.
+
+        Sets $<prefix>_count and, for the most confident detection,
+        $<prefix>_best_conf, $<prefix>_best_label, $<prefix>_best_x,
+        $<prefix>_best_y, $<prefix>_best_w and $<prefix>_best_h. With nothing
+        detected the numbers are 0 and the label is empty, so test
+        $<prefix>_count before trusting the others.
+        """
+        _require_image("DETECTIONS_TO_VARS", image)
+        if not VARIABLE_NAME.fullmatch(str(prefix)):
+            raise ValueError(f"[DETECTIONS_TO_VARS] invalid variable prefix {prefix!r}")
+        _, meta = _unwrap(image)
+        ranked = _by_confidence(_detections_of("DETECTIONS_TO_VARS", meta))
+        best = ranked[0] if ranked else {"confidence": 0.0, "label": "", "bbox": [0, 0, 0, 0]}
+        variables = _ctx.setdefault("vars", {})
+        variables[f"{prefix}_count"] = len(ranked)
+        variables[f"{prefix}_best_conf"] = best["confidence"]
+        variables[f"{prefix}_best_label"] = best["label"]
+        for name, value in zip("xywh", best["bbox"]):
+            variables[f"{prefix}_best_{name}"] = value
+        return image

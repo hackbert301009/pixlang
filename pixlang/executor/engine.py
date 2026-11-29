@@ -99,11 +99,11 @@ SUBJECT_STATEMENTS = ("assert", "check", "measure")
 
 # Legacy ASSERT subjects measured on the current image
 IMAGE_SUBJECTS = ("width", "height", "channels", "depth", "min", "max",
-                  "contour_count", "ndim")
+                  "contour_count", "detection_count", "ndim")
 
 # Properties of the current image that are not plain array attributes; reachable
 # as `_.min`, `_.contour_count` ... in any expression
-IMAGE_ONLY_SUBJECTS = ("min", "max", "contour_count")
+IMAGE_ONLY_SUBJECTS = ("min", "max", "contour_count", "detection_count")
 
 # Significant digits shown for floats in diagnostics; hides binary noise
 # such as 338.99999999999994
@@ -794,6 +794,8 @@ class Executor:
             return memory.to_python(img.max())
         if name == "contour_count":
             return len(meta.get("contours", []))
+        if name == "detection_count":
+            return len(meta.get("detections", []))
         if name == "ndim":
             return img.ndim
         raise self._error(

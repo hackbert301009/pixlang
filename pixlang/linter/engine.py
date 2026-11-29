@@ -25,8 +25,9 @@ Built-in rules:
   PX014  WARNING — the same MEASURE name twice in one block
   PX015  WARNING — CHECK condition has no variable or image value, so it
                    gives the same result on every run
-  PX016  WARNING — a result that reads -1 when nothing was found is used
-                   without testing the variable that says whether it was
+  PX016  WARNING — a result that reads -1 (or 0, or empty) when nothing was
+                   found is used without testing the variable that says
+                   whether it was
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, WITH) and INCLUDEd files are
@@ -616,7 +617,7 @@ def rule_px012_bare_word_typo(ctx, flat, registry):
 
 
 IMAGE_SUBJECT_WORDS = ("width", "height", "channels", "depth", "min", "max",
-                       "contour_count", "ndim")
+                       "contour_count", "detection_count", "ndim")
 
 
 @_rule
@@ -701,11 +702,13 @@ class MissingValueGuard:
     """
     variable: str
     parameter: Optional[str] = None
+    reads_as: str = "-1 or a poor score"    # what the other results hold when nothing was found
 
 
 MISSING_VALUE_GUARDS = {
     "CALIPER": MissingValueGuard("cal_n", parameter="min_edges"),
     "FIND_TEMPLATE": MissingValueGuard("tpl_found"),
+    "DETECTIONS_TO_VARS": MissingValueGuard("{prefix}_count", reads_as="0 or empty"),
 }
 
 
@@ -762,30 +765,32 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
             if guard is None or stmt.name not in registry:
                 continue
             info = registry.get_info(stmt.name)
+            written, _ = info.written_names([_literal_name(a) for a in stmt.args])
+            variable = written[info.defines.index(guard.variable)]
             later = ordered[i + 1:]
             until_next_call = next(
                 (j for j, s in enumerate(later) if isinstance(s, Command) and s.name == stmt.name),
                 len(later))
             read = _variables_read(later[:until_next_call]) | elsewhere
-            if guard.variable in read:
+            if variable in read:
                 continue
             if guard.parameter:
                 if _opts_out_of_errors(info, stmt, guard):
                     diags.append(_diag(
                         "PX016", Severity.WARNING,
                         f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
-                        f"found, but ${guard.variable} is never read afterwards. Missing "
+                        f"found, but ${variable} is never read afterwards. Missing "
                         "positions are -1, which passes a test like `< 6.1`; test "
-                        f"${guard.variable} first.", stmt))
+                        f"${variable} first.", stmt))
                 continue
-            unreliable = sorted((set(info.defines) - {guard.variable}) & read)
+            unreliable = sorted((set(written) - {variable}) & read)
             if unreliable:
                 names = ", ".join(f"${n}" for n in unreliable)
                 diags.append(_diag(
                     "PX016", Severity.WARNING,
-                    f"{stmt.name} does not stop when nothing is found, so {names} can be -1 "
-                    f"or a poor score, but ${guard.variable} is never read afterwards. "
-                    f"Test ${guard.variable} before using them.", stmt))
+                    f"{stmt.name} does not stop when nothing is found, so {names} can be "
+                    f"{guard.reads_as}, but ${variable} is never read afterwards. "
+                    f"Test ${variable} before using them.", stmt))
 
     func_reads = _variables_read(walk_statements([s for fn in ctx.funcs.values() for s in fn.body]))
     scan(ctx.main_body, func_reads)
