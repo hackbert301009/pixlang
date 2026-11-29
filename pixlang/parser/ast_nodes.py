@@ -15,6 +15,7 @@ Statements
   ForBlock     FOR i = a TO b [STEP s] ... END
   BreakStmt / ContinueStmt
   RoiBlock     ROI x y w h ... ROI_RESET
+  FrameBlock   FRAME x y ... END
   WithBlock    WITH *p ... END
   IncludeStmt  INCLUDE "other.pxl"
   AssertStmt   ASSERT <expr> ["message"]
@@ -370,6 +371,14 @@ class RoiBlock(ASTNode):
 
 
 @dataclass
+class FrameBlock(ASTNode):
+    """FRAME x y ... END — positions inside the body are relative to the origin (x, y)."""
+    x: Any = 0
+    y: Any = 0
+    body: List[Statement] = field(default_factory=list)
+
+
+@dataclass
 class WithBlock(ASTNode):
     """WITH <view> ... END — run the body on a pointed region, in place."""
     target: Any = None
@@ -448,7 +457,7 @@ class FreeStmt(ASTNode):
 Statement = Union[
     Command, SetVar, IfBlock, RepeatBlock, WhileBlock, ForBlock, BreakStmt,
     ContinueStmt, IncludeStmt, AssertStmt, MeasureStmt, CheckStmt, VerdictStmt,
-    RoiBlock, WithBlock, FuncDef, ReturnStmt, GlobalStmt, ImportStmt, AllocStmt, BufStmt, UseStmt, FreeStmt,
+    RoiBlock, FrameBlock, WithBlock, FuncDef, ReturnStmt, GlobalStmt, ImportStmt, AllocStmt, BufStmt, UseStmt, FreeStmt,
 ]
 
 
@@ -527,6 +536,8 @@ def statement_exprs(stmt: Any) -> List[Any]:
         return [stmt.cond]
     if isinstance(stmt, RoiBlock):
         return [stmt.x, stmt.y, stmt.w, stmt.h]
+    if isinstance(stmt, FrameBlock):
+        return [stmt.x, stmt.y]
     if isinstance(stmt, WithBlock):
         return [stmt.target]
     if isinstance(stmt, ReturnStmt):

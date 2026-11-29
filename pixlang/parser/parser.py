@@ -5,7 +5,7 @@ Grammar (simplified EBNF; NL = end of line):
 
     pipeline    := (statement NL)*
     statement   := command | set | if | repeat | while | for | BREAK | CONTINUE
-                 | roi | with | include | assert | measure | check | verdict | func | return | global
+                 | roi | frame | with | include | assert | measure | check | verdict | func | return | global
                  | import | alloc | buf | use | free | '*' unary '=' expr
 
     command     := COMMAND ['.' COMMAND] arg* named*   |   IDENT '.' COMMAND arg* named*
@@ -18,6 +18,7 @@ Grammar (simplified EBNF; NL = end of line):
     while       := WHILE expr NL block END
     for         := FOR word ['='] expr TO expr [STEP expr] NL block END
     roi         := ROI arg arg arg arg NL block ROI_RESET
+    frame       := FRAME arg arg NL block END
     with        := WITH expr NL block END
     include     := INCLUDE STRING
     assert      := ASSERT expr [STRING]
@@ -61,6 +62,7 @@ from .ast_nodes import (
     ContinueStmt,
     ElifClause,
     ForBlock,
+    FrameBlock,
     FreeStmt,
     FuncDef,
     GlobalStmt,
@@ -106,7 +108,7 @@ _UNARY_BP   = 110
 
 # Which opener each block terminator closes (for helpful errors)
 _TERMINATOR_OWNER = {
-    "END":       "REPEAT, WHILE, FOR or WITH",
+    "END":       "REPEAT, WHILE, FOR, WITH or FRAME",
     "ENDIF":     "IF",
     "ELIF":      "IF",
     "ELSE":      "IF",
@@ -274,7 +276,7 @@ class _Parser:
                 "CONTINUE": self._parse_continue, "INCLUDE": self._parse_include,
                 "ASSERT": self._parse_assert, "MEASURE": self._parse_measure,
                 "CHECK": self._parse_check, "VERDICT": self._parse_verdict,
-                "ROI": self._parse_roi,
+                "ROI": self._parse_roi, "FRAME": self._parse_frame,
                 "WITH": self._parse_with, "FUNC": self._parse_func,
                 "EXPORT": self._parse_func, "RETURN": self._parse_return,
                 "GLOBAL": self._parse_global, "IMPORT": self._parse_import,
@@ -610,6 +612,22 @@ class _Parser:
         self._end_of_statement("ROI_RESET")
         x, y, w, h = coords
         return RoiBlock(x=x, y=y, w=w, h=h, body=body, **self._loc(kw))
+
+    def _parse_frame(self) -> FrameBlock:
+        kw = self._advance()
+        coords = []
+        for _ in range(2):
+            if self._is("NEWLINE") or self._peek() is None:
+                raise self._error("FRAME needs an origin: FRAME x y", kw)
+            coords.append(self._parse_arg())
+        if not (self._is("NEWLINE") or self._peek() is None):
+            # the third slot is kept free for an angle, so FRAME x y angle can come later
+            raise self._error("FRAME rotation is not supported yet: write FRAME x y")
+        self._end_of_statement("FRAME x y")
+        body = self._parse_block({"END"}, kw, "FRAME", "END")
+        self._expect("KEYWORD", "END")
+        self._end_of_statement("END")
+        return FrameBlock(x=coords[0], y=coords[1], body=body, **self._loc(kw))
 
     def _parse_with(self) -> WithBlock:
         kw = self._advance()
