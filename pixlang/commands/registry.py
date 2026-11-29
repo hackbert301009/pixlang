@@ -32,6 +32,7 @@ import numpy as np
 
 from .binding import ArgumentError, ParamSlot, bind_arguments
 from .confine import PATH_MODES, PATH_PARAM_NAMES
+from .frames import POSITION_PARAM_NAMES, Point, as_number, whole_pixels
 
 PRESERVES_GEOMETRY = "preserves"
 CHANGES_GEOMETRY = "changes"
@@ -67,6 +68,7 @@ class CommandInfo:
     geometry: str = CHANGES_GEOMETRY   # see CommandRegistry.register
     defines: Tuple[str, ...] = ()   # variables the command writes, see CommandRegistry.register
     buffers: Tuple[str, ...] = ()   # buffer slots the command writes
+    points: Optional[Tuple[Point, ...]] = None   # image positions, see CommandRegistry.register
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -138,6 +140,50 @@ class CommandInfo:
 
         return [expand(n) for n in self.defines], [expand(n) for n in self.buffers]
 
+    def point_slots(self) -> List[Tuple[int, int, Any]]:
+        """``(argument index, axis, default)`` of each declared position parameter, in argument order."""
+        slots = []
+        for pair in self.points or ():
+            for axis, name in enumerate(pair):
+                if name is None:
+                    continue
+                index, p = next((i, p) for i, p in enumerate(self._arg_params) if p.name == name)
+                default = None if p.default is inspect.Parameter.empty else p.default
+                slots.append((index, axis, default))
+        return sorted(slots)
+
+    def shifted(self, args: Sequence[Any], dx: float, dy: float) -> List[Any]:
+        """*args* with each declared position moved by the origin (dx, dy).
+
+        A whole-number parameter moves by the origin rounded to a pixel, a float
+        one by the exact origin. A position the call leaves out moves from its
+        default, one that is ``None`` stays unset, and text that is not a number
+        is left for the command to reject.
+        """
+        out = list(args)
+        if dx == 0 and dy == 0:
+            return out
+        types = {name: tname for name, tname, _ in self.params}
+        names = [p.name for p in self._arg_params]
+        for index, axis, default in self.point_slots():
+            if index == len(out) and default is not None:
+                out.append(default)
+            if index >= len(out):
+                continue
+            number = as_number(out[index])
+            if number is None:
+                continue
+            offset = (dx, dy)[axis]
+            out[index] = number + (whole_pixels(offset) if types[names[index]] == "int" else offset)
+        return out
+
+    @property
+    def undeclared_points(self) -> List[str]:
+        """Parameters named like a position that ``points=`` does not cover."""
+        if self.points is not None:
+            return []
+        return [p.name for p in self._arg_params if p.name in POSITION_PARAM_NAMES]
+
     @property
     def undeclared_paths(self) -> List[str]:
         """Parameters named like a path that ``paths=`` does not cover."""
@@ -203,7 +249,8 @@ class CommandRegistry:
     def register(self, name: str, *, source: str = "builtin", allow_override: bool = False,
                  category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
                  geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
-                 buffers: Sequence[str] = ()):
+                 buffers: Sequence[str] = (),
+                 points: Optional[Sequence[Sequence[Optional[str]]]] = None):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
@@ -222,6 +269,12 @@ class CommandRegistry:
         command writes into the context, so the linter and the editor know them
         before the pipeline runs. A name may contain ``{param}``, replaced by the
         argument of that parameter (``STATS`` writes ``{prefix}_mean``).
+
+        ``points`` lists the parameters that are image positions as (x, y) name
+        pairs, ``(("x", "y"),)``; ``("x", None)`` is a position with one axis.
+        Inside a FRAME block the executor moves them by the frame origin. A
+        command with parameters named like positions (``x``, ``y1``, ...) must
+        declare them, or ``points=()`` when they are something else.
         """
         if geometry not in GEOMETRY_MODES:
             raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
@@ -244,6 +297,7 @@ class CommandRegistry:
             declared = _check_paths(key, sig, paths or {})
             written = _check_names(key, sig, "defines", defines)
             slots = _check_names(key, sig, "buffers", buffers)
+            positions = _check_points(key, sig, points)
             origin = self._origin_stack[-1] if self._origin_stack else source
             cat = category or ("Plugin" if source != self.BUILTIN_SOURCE else "")
             self._commands[key] = CommandInfo(
@@ -251,6 +305,7 @@ class CommandRegistry:
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
                 geometry=geometry, defines=written, buffers=slots,
+                points=positions,
             )
             return fn
         return decorator
@@ -429,6 +484,42 @@ def _check_paths(name: str, sig: Optional[inspect.Signature],
             raise ValueError(f"[PixLang Registry] {name}: variadic parameter '{pname}' "
                              "cannot be a path")
     return dict(paths)
+
+
+def _check_points(cmd: str, sig: Optional[inspect.Signature],
+                  points: Optional[Sequence[Sequence[Optional[str]]]]) -> Optional[Tuple[Point, ...]]:
+    if points is None:
+        return None
+    if isinstance(points, str):
+        raise ValueError(f"[PixLang Registry] {cmd}: points must be a sequence of pairs, "
+                         f"got the string {points!r}")
+    seen = set()
+    pairs = []
+    for pair in points:
+        if isinstance(pair, str) or len(pair) != 2:
+            raise ValueError(f"[PixLang Registry] {cmd}: points must be pairs of parameter "
+                             f"names (x, y), got {pair!r}")
+        if pair[0] is None and pair[1] is None:
+            raise ValueError(f"[PixLang Registry] {cmd}: the position {pair!r} names no parameter")
+        for name in pair:
+            if name is None:
+                continue
+            param = sig.parameters.get(name) if sig is not None else None
+            if param is None:
+                raise ValueError(f"[PixLang Registry] {cmd} has no parameter '{name}' to mark "
+                                 "as a position")
+            if param.kind is param.VAR_POSITIONAL:
+                raise ValueError(f"[PixLang Registry] {cmd}: variadic parameter '{name}' "
+                                 "cannot be a position")
+            kind = _type_name(param.annotation)
+            if kind not in ("", "int", "float"):
+                raise ValueError(f"[PixLang Registry] {cmd}: position parameter '{name}' must be "
+                                 f"a number (int or float), got {kind}")
+            if name in seen:
+                raise ValueError(f"[PixLang Registry] {cmd}: '{name}' is declared twice in points")
+            seen.add(name)
+        pairs.append((pair[0], pair[1]))
+    return tuple(pairs)
 
 
 def _check_names(cmd: str, sig: Optional[inspect.Signature], what: str,
