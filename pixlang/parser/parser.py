@@ -5,10 +5,11 @@ Grammar (simplified EBNF; NL = end of line):
 
     pipeline    := (statement NL)*
     statement   := command | set | if | repeat | while | for | BREAK | CONTINUE
-                 | roi | with | include | assert | measure | check | verdict | func | return | global
+                 | roi | frame | with | include | assert | measure | check | verdict | func | return | global
                  | import | alloc | buf | use | free | '*' unary '=' expr
 
-    command     := COMMAND ['.' COMMAND] arg*   |   IDENT '.' COMMAND arg*
+    command     := COMMAND ['.' COMMAND] arg* named*   |   IDENT '.' COMMAND arg* named*
+    named       := IDENT '=' arg          (no spaces around '='; after all positional args)
     arg         := INT | FLOAT | STRING | VAR | word | true | false | '(' expr ')'
     set         := SET target ['='] expr
     target      := word ['[' index_list ']']  |  '*' unary
@@ -17,6 +18,7 @@ Grammar (simplified EBNF; NL = end of line):
     while       := WHILE expr NL block END
     for         := FOR word ['='] expr TO expr [STEP expr] NL block END
     roi         := ROI arg arg arg arg NL block ROI_RESET
+    frame       := FRAME arg arg NL block END
     with        := WITH expr NL block END
     include     := INCLUDE STRING
     assert      := ASSERT expr [STRING]
@@ -42,7 +44,7 @@ their v0.4 meaning.
 """
 from __future__ import annotations
 
-from typing import Any, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .ast_nodes import (
     AllocStmt,
@@ -60,6 +62,7 @@ from .ast_nodes import (
     ContinueStmt,
     ElifClause,
     ForBlock,
+    FrameBlock,
     FreeStmt,
     FuncDef,
     GlobalStmt,
@@ -105,7 +108,7 @@ _UNARY_BP   = 110
 
 # Which opener each block terminator closes (for helpful errors)
 _TERMINATOR_OWNER = {
-    "END":       "REPEAT, WHILE, FOR or WITH",
+    "END":       "REPEAT, WHILE, FOR, WITH or FRAME",
     "ENDIF":     "IF",
     "ELIF":      "IF",
     "ELSE":      "IF",
@@ -273,7 +276,7 @@ class _Parser:
                 "CONTINUE": self._parse_continue, "INCLUDE": self._parse_include,
                 "ASSERT": self._parse_assert, "MEASURE": self._parse_measure,
                 "CHECK": self._parse_check, "VERDICT": self._parse_verdict,
-                "ROI": self._parse_roi,
+                "ROI": self._parse_roi, "FRAME": self._parse_frame,
                 "WITH": self._parse_with, "FUNC": self._parse_func,
                 "EXPORT": self._parse_func, "RETURN": self._parse_return,
                 "GLOBAL": self._parse_global, "IMPORT": self._parse_import,
@@ -319,11 +322,44 @@ class _Parser:
             member = self._expect("COMMAND", what="a command name after '.'")
             name = f"{name}.{member.value}"
         args: List[Any] = []
+        named: Dict[str, Any] = {}
+        name_locs: Dict[str, Tuple[int, int]] = {}
         while not self._is("NEWLINE") and self._peek() is not None:
-            args.append(self._parse_arg())
+            if self._at_named_arg():
+                label = self._advance()
+                if label.value in named:
+                    raise self._error(f"argument '{label.value}' is given twice", label)
+                named[label.value] = self._parse_named_value(label)
+                name_locs[label.value] = (label.line, label.col)
+            elif named:
+                raise self._error(
+                    f"positional argument after named argument '{next(iter(named))}'; "
+                    f"put the positional arguments first", self._peek())
+            else:
+                args.append(self._parse_arg())
         if self._peek() is not None:
             self._advance()                       # NEWLINE
-        return Command(name=name, args=args, **self._loc(cmd_tok))
+        return Command(name=name, args=args, named=named, name_locs=name_locs,
+                       **self._loc(cmd_tok))
+
+    def _at_named_arg(self) -> bool:
+        """``word =`` where the word is a lower-case parameter name."""
+        return self._is("IDENT") and self._is_op_at(1, "=")
+
+    def _is_op_at(self, offset: int, value: str) -> bool:
+        return self._is("OP", value, offset)
+
+    def _parse_named_value(self, label: Token) -> Any:
+        equals = self._advance()
+        after = self._peek()
+        if equals.space_before or (after is not None and after.type != "NEWLINE"
+                                   and after.space_before):
+            raise self._error(
+                f"write it as name=value, without spaces around '=' "
+                f"(e.g. {label.value}=5)", equals)
+        if after is None or after.type == "NEWLINE":
+            raise self._error(f"argument '{label.value}=' needs a value", equals)
+        return self._parse_arg()
 
     def _parse_arg(self) -> Any:
         """One command argument: literal, $var, bare word or (expression)."""
@@ -576,6 +612,22 @@ class _Parser:
         self._end_of_statement("ROI_RESET")
         x, y, w, h = coords
         return RoiBlock(x=x, y=y, w=w, h=h, body=body, **self._loc(kw))
+
+    def _parse_frame(self) -> FrameBlock:
+        kw = self._advance()
+        coords = []
+        for _ in range(2):
+            if self._is("NEWLINE") or self._peek() is None:
+                raise self._error("FRAME needs an origin: FRAME x y", kw)
+            coords.append(self._parse_arg())
+        if not (self._is("NEWLINE") or self._peek() is None):
+            # the third slot is kept free for an angle, so FRAME x y angle can come later
+            raise self._error("FRAME rotation is not supported yet: write FRAME x y")
+        self._end_of_statement("FRAME x y")
+        body = self._parse_block({"END"}, kw, "FRAME", "END")
+        self._expect("KEYWORD", "END")
+        self._end_of_statement("END")
+        return FrameBlock(x=coords[0], y=coords[1], body=body, **self._loc(kw))
 
     def _parse_with(self) -> WithBlock:
         kw = self._advance()

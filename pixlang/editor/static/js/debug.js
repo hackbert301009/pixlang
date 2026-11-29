@@ -615,8 +615,9 @@ export function createDebugger(deps) {
     const stack = (snap && snap.stack) || [];
     const locals = vars && vars.frames[D.sel] ? vars.frames[D.sel] : [];
     const globals = vars ? vars.globals : [];
+    const origins = (vars && vars.coordinate_frames) || [];
     setBadge("dbg-vars-count", locals.length + globals.length);
-    if (!locals.length && !globals.length) {
+    if (!locals.length && !globals.length && !origins.length) {
       host.replaceChildren(empty("variable", D.state === "idle" ? "Start debugging to inspect variables."
         : isActive() ? "Waiting for the next pause…" : "No variables were set."));
       return;
@@ -628,6 +629,7 @@ export function createDebugger(deps) {
       const name = stack[D.sel] ? stack[D.sel].name.split("(")[0] : "Locals";
       groups.push(["Locals", name, locals.flatMap((v) => varRow(v, 0, `l${frameIdx}:${v.name}`, `f${frameIdx}:${v.name}`))]);
     }
+    if (origins.length) groups.push(["Coordinate frame", `${origins.length}`, origins.flatMap((v) => varRow(v, 0, `c:${v.name}`, null))]);
     if (globals.length) groups.push(["Globals", `${globals.length}`, globals.flatMap((v) => varRow(v, 0, `g:${v.name}`, `g:${v.name}`))]);
     host.replaceChildren(h("div", { class: "dbg-tree", role: "tree", "aria-label": "Variables" },
       groups.flatMap(([label, sub, rows]) => [

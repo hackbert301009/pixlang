@@ -2,13 +2,8 @@
 from pixlang.batch import register_batch_commands
 
 from . import blobs, builtin, lowlevel, metrology, ml
-from .registry import (
-    ArgumentError,
-    CommandInfo,
-    CommandRegistry,
-    ConflictError,
-    UnknownCommandError,
-)
+from .binding import ArgumentError, ParamSlot, bind_arguments
+from .registry import CommandInfo, CommandRegistry, ConflictError, UnknownCommandError
 
 registry = CommandRegistry()
 builtin.register_all(registry)
@@ -22,5 +17,5 @@ register_batch_commands(registry)
 
 __all__ = [
     "registry", "CommandRegistry", "CommandInfo", "ConflictError",
-    "UnknownCommandError", "ArgumentError",
+    "UnknownCommandError", "ArgumentError", "ParamSlot", "bind_arguments",
 ]

@@ -905,7 +905,8 @@ def register_v05(r):
                 3: cv2.ROTATE_90_CLOCKWISE}[k]
         return cv2.rotate(img, code)
 
-    @_command(r, "WARP_PERSPECTIVE")
+    @_command(r, "WARP_PERSPECTIVE",
+              points=(("x1", "y1"), ("x2", "y2"), ("x3", "y3"), ("x4", "y4")))
     def cmd_warp_perspective(image, x1: float, y1: float, x2: float, y2: float,
                              x3: float, y3: float, x4: float, y4: float,
                              w: int, h: int):

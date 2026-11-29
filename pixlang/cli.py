@@ -453,7 +453,8 @@ def _dump_stmts(stmts, indent=4):
     for s in stmts:
         line = getattr(s, "line", 0)
         if isinstance(s, Command):
-            print(f"{pad}line {line:>3}  {S.cyan}{s.name}{S.reset}  {S.dim}{s.args}{S.reset}")
+            named = f" {s.named}" if s.named else ""
+            print(f"{pad}line {line:>3}  {S.cyan}{s.name}{S.reset}  {S.dim}{s.args}{named}{S.reset}")
         elif isinstance(s, SetVar):
             print(f"{pad}line {line:>3}  {S.yellow}SET{S.reset}  {s.var_name} = {s.value!r}")
         elif isinstance(s, IfBlock):

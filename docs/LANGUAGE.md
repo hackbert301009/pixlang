@@ -44,7 +44,7 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 * **Variables**: `$name` reads a variable.
 * **Keywords**:
   `SET IF ELIF ELSE ENDIF REPEAT WHILE FOR TO STEP AS END BREAK CONTINUE
-  INCLUDE ASSERT MEASURE CHECK VERDICT ROI ROI_RESET WITH FUNC ENDFUNC RETURN
+  INCLUDE ASSERT MEASURE CHECK VERDICT ROI ROI_RESET FRAME WITH FUNC ENDFUNC RETURN
   GLOBAL EXPORT IMPORT FROM ALLOC BUF USE FREE LOAD_GLOB SAVE_EACH` and the lowercase expression
   words `and or not true false`.
 
@@ -148,12 +148,44 @@ warns (PX013) when a `SET` value is a bare property or command name.
 | `INCLUDE "file.pxl"` | splice another file (link-time) |
 | `ASSERT <expr> ["message"]` | fail the run if false |
 | `ROI x y w h` ... `ROI_RESET` | run the body on a crop and paste it back |
+| `FRAME x y` ... `END` | positions inside the body are relative to the origin (x, y) |
 | `WITH *p` ... `END` | run the body in place on a pointed region |
 | `ALLOC` `BUF` `USE` `FREE` | buffers (section 8) |
 | `FUNC` `RETURN` `GLOBAL` `IMPORT` `FROM` | functions and modules |
 
 `ASSERT` keeps the v0.4 forms: `ASSERT width == 640 "msg"` where `width` may
 be a variable or an image property.
+
+### Named arguments
+
+A parameter can be given by name after the positional ones, as `name=value`.
+That sets a late optional parameter without repeating the ones before it, and
+spells out which number is which:
+
+```
+CALIPER 20 50 160 1 polarity=dark_to_bright min_edges=0
+THRESHOLD 120 mode=inv
+IN_RANGE l1=40 l2=80 l3=80 h1=85 h2=255 h3=255
+STATS prefix=hole
+```
+
+* The names are the parameter names `pixlang commands` shows (`CALIPER <x:int>
+  <y:int> ... [min_edges:int=1]`). A FUNC called like a command takes its own
+  parameter names.
+* Positional arguments come first. A name may appear once and may not repeat a
+  parameter that was already given by position; a positional argument after a
+  named one is a syntax error. Required parameters are still required, named
+  or positional.
+* Parameters skipped on the way to a named one take their default, so
+  `CALIPER 20 50 160 1 min_edges=0` equals `CALIPER 20 50 160 1 h any 20 1.0 0`.
+* The value is anything a positional argument can be: a literal, `$var`, a
+  bare word, a string or a parenthesised expression (`width=($w / 2)`).
+  Write `name=value` without spaces around `=`; `==` and the other
+  comparison operators are unaffected, and so are `SET` and `MEASURE`.
+* A mistake in a name is reported at the name, with the closest parameter and
+  the usage line: `unknown argument 'polaritty'. Did you mean: polarity?`
+  The linter finds it before the run (PX017).
+* `ROI` and the other statements with a fixed shape do not take names.
 
 ### ASSERT messages
 
@@ -218,6 +250,93 @@ image value (PX015). Details and the report schema: [RESULTS.md](RESULTS.md).
 
 `ROI` clamps to the image, converts gray/colour mismatches, resizes a body
 result back to the region, and merges metadata exactly as in v0.4.
+
+### FRAME
+
+`FRAME x y` ... `END` makes the positions in its body relative to an origin,
+so a measurement is written once and follows the part. After a mark has been
+located, every region no longer has to be offset by hand:
+
+```
+FIND_TEMPLATE "fiducial.png" 0.8
+ASSERT $tpl_found == 1 "fiducial not found"
+FRAME $tpl_x $tpl_y            # origin, in image coordinates
+    ROI 195 105 30 30          # the hole, as drawn on the master picture
+        STATS hole
+    ROI_RESET
+    CALIPER 40 10 80 20 h any 20 1.0 2
+END
+```
+
+**The rule.** Inside the block, each *position* parameter of a command is
+moved by the origin: the corner of `ROI`, the `x y` of `CALIPER`, `CROP`,
+`DRAW_TEXT` and `FIND_TEMPLATE`'s search window, the end points of
+`LINE_PROFILE` and `CALIBRATE_FROM`, the four corners of `WARP_PERSPECTIVE`.
+Sizes (`w`, `h`, `width`), thresholds and every other value are never moved.
+Each command declares which of its parameters are positions (plugins do it
+with `points=` when they register, see CONTRIBUTING):
+
+| Command | Positions moved |
+|---------|-----------------|
+| `ROI` | `x y` |
+| `CROP`, `CALIPER`, `DRAW_TEXT` | `x y` |
+| `LINE_PROFILE`, `CALIBRATE_FROM` | `x1 y1`, `x2 y2` |
+| `WARP_PERSPECTIVE` | `x1 y1` to `x4 y4` |
+| `FIND_TEMPLATE` | `search_x search_y` (when a search window is given) |
+
+Frames nest: inside `FRAME 10 0` inside
+`FRAME 5 5` the origin is (15, 5). The origin is evaluated when the block
+starts and may be any expression (`FRAME $tpl_x ($tpl_y + 5)`).
+
+**Results are in image coordinates.** A FRAME moves what goes *into* a
+command, never what comes out: `$cal_pos1`, `$tpl_x`, `blobs[...]`, the
+`cal_edges` buffer, `MEASURE` values and everything else a command writes are
+positions in the picture, exactly as without the block. A `CALIPER` inside
+`FRAME 100 50` that finds an edge 20 px into its region reports `cal_pos1`
+as about 120.0, not 20.0. Nothing is converted back and forth behind your
+back, so a result can be used as the origin of the next frame.
+
+* **Whole-pixel parameters** (`CALIPER x y`, `CROP x y`, `ROI`, `DRAW_TEXT`)
+  move by the origin rounded to the nearest pixel, halves up, because a
+  sub-pixel template position such as 100.43 cannot address a pixel;
+  floating-point parameters (`LINE_PROFILE`, `WARP_PERSPECTIVE`,
+  `CALIBRATE_FROM`) move by the exact origin. A position left at its default
+  (`DRAW_TEXT "A"`) moves from the default; one that is unset
+  (`FIND_TEMPLATE` without a search window) stays unset.
+* **ROI and WITH inside a FRAME.** Their corner moves with the frame, but
+  inside them `_` is a crop with coordinates of its own, so the origin does
+  not apply there (the example above measures the hole inside the crop at
+  position 0, 0 relative to the crop). A `FRAME` inside a `ROI` is relative
+  to the crop.
+* **FUNCs called inside a FRAME inherit it**, like `ROI`: the origin is part
+  of the dynamic context, so a FUNC that measures can be called from any
+  frame. Its arguments are not positions and are not moved.
+* **Buffer indexing is not moved.** `SET b[y, x] ...`, `b[y, x]` and pointers
+  address buffer cells, not picture positions; `FRAME` does not touch them.
+* **A region that falls outside the image behaves as the command does
+  without a FRAME**: `CALIPER` and `LINE_PROFILE` stop with their usual error
+  (it names the shifted coordinates), `ROI` is clamped or reports a region
+  outside the image.
+* **`BREAK`, `CONTINUE`, `RETURN` and errors** leave the block like any other
+  and restore the origin.
+* The origin must be two finite numbers; `NaN`, infinity, text and booleans
+  are errors. A failed locate gives -1 -1 (`$tpl_found` is 0) and that is a
+  perfectly valid origin, so test `$tpl_found` before the block; the linter
+  warns (PX016) when the origin uses a result that can be -1 without that test.
+* The block does not follow geometry changes made inside it: after a `CROP`
+  the picture has new coordinates, but the origin stays where it was.
+* **Rotation is not supported.** The origin only translates. `FRAME x y angle`
+  is reserved for later and is a syntax error now (`FRAME rotation is not
+  supported yet`); a part that is rotated has to be levelled first
+  (`ROTATE $rect_angle`, see `FIT_RECT`).
+* A command whose parameters are named like positions (`x`, `y`, `x1`, ...)
+  but that does not declare them is refused inside a `FRAME` rather than run
+  with unshifted coordinates.
+
+The editor draws a `FRAME` as a block like `ROI`, and its debugger lists the
+active origins under Variables, "Coordinate frame". A complete example that
+finds a mark in four pictures and measures a bar with one caliper is
+`examples/v05/fixture.pxl`.
 
 ## 5. Control flow
 
@@ -493,6 +612,7 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX014 | warning | the same `MEASURE` name twice in one block |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`-1`) is used without the test that says whether it is real |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -545,6 +665,7 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | FOR word ['='] expr TO expr [STEP expr] NL block END
             | BREAK | CONTINUE
             | ROI arg arg arg arg NL block ROI_RESET
+            | FRAME arg arg NL block END
             | WITH expr NL block END
             | INCLUDE STRING | ASSERT expr [STRING]
             | MEASURE word expr [word | STRING]
@@ -555,7 +676,8 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | IMPORT STRING [AS word] | FROM STRING IMPORT word (',' word)*
             | ALLOC word arg arg [arg] [dtype] [arg]
             | BUF word [expr] | USE expr | FREE word (',' word)*
-command    := (COMMAND | word '.' COMMAND) arg*
+command    := (COMMAND | word '.' COMMAND) arg* named*
+named      := word '=' arg                     # no spaces around '='; after all positional args
 arg        := INT | FLOAT | STRING | VAR | word | true | false | '(' expr ')'
 target     := word ['[' index (',' index)* ']'] | '*' unary
 index      := expr | [expr] ':' [expr] [':' [expr]]
@@ -686,7 +808,8 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   `ROTATE $rect_angle expand` levels a part measured by `FIT_RECT`.
 * **Regions** must lie inside the image: a fixture that drifts out of frame is
   an error, never silently clamped. Coordinates are relative to the current
-  image (inside `ROI` that is the cropped region).
+  image (inside `ROI` that is the cropped region) and, inside a `FRAME`, to the
+  frame origin; results are always in image coordinates.
 * **Missing results** are never `NaN`: positions are `-1` (real edge
   positions are at least 0.5) and scores `0`. `CALIPER` raises when it finds
   fewer than `min_edges` edges (default 1), so a lost part stops the run;
@@ -734,8 +857,9 @@ reported.
 CALIBRATE_FROM 20 40 120 40 5            # 100 px are 5 mm
 FIND_TEMPLATE "fixture.png" 0.85
 ASSERT tpl_found == 1 "fixture not found"
-SET top round(tpl_y) + 10                # no coordinate frame yet: offset by hand
-CALIPER (round($tpl_x) + 40) $top 200 60 h any 20 1.5 2
+FRAME $tpl_x $tpl_y                      # positions below are relative to the template
+    CALIPER 40 10 200 60 h any 20 1.5 2
+END
 ASSERT cal_dist_mm > 5.95 and cal_dist_mm < 6.05
 ```
 

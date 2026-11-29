@@ -56,6 +56,10 @@ def test_set_literal_pattern(tmp_path):
     assert static_glob_pattern(pipeline) == "*.png"
 
 
+def test_pattern_given_by_name():
+    assert static_glob_pattern(parse('LOAD_GLOB pattern="a/*.png"\n')) == "a/*.png"
+
+
 def test_glob_found_in_nested_blocks():
     pipeline = parse('REPEAT 1\nIF x == 1\nLOAD_GLOB "a/*.png"\nENDIF\nEND\n')
     assert [c.args for c in find_glob_commands(pipeline)] == [["a/*.png"]]

@@ -56,6 +56,7 @@ from pixlang.parser.ast_nodes import (
     Command,
     Expr,
     ForBlock,
+    FrameBlock,
     IfBlock,
     IncludeStmt,
     MeasureStmt,
@@ -228,7 +229,8 @@ class FlowBuilder:
         line = int(getattr(s, "line", 0) or 0)
         end_line = int(getattr(s, "end_line", 0) or 0) or None
         if isinstance(s, Command):
-            args = " ".join(fmt_value(a) for a in s.args)
+            args = " ".join([fmt_value(a) for a in s.args]
+                            + [f"{key}={fmt_value(value)}" for key, value in s.named.items()])
             return {"id": self.new_id("cmd"), "kind": "stmt", "type": "command",
                     "name": s.name, "label": s.name, "args": args, "line": line,
                     "category": self.category(s.name)}
@@ -292,6 +294,9 @@ class FlowBuilder:
             args = f"{fmt_value(s.x)} {fmt_value(s.y)} {fmt_value(s.w)} {fmt_value(s.h)}"
             return self._block(s, "roi", "ROI", args, "ROI", line, end_line,
                                [("region", line, s.body)], "ROI_RESET")
+        if isinstance(s, FrameBlock):
+            return self._block(s, "frame", "FRAME", f"{fmt_value(s.x)} {fmt_value(s.y)}", "ROI",
+                               line, end_line, [("body", line, s.body)], "END")
         return self._generic(s, line, end_line)
 
     def _block(self, s, prefix, kw, args, cat, line, end_line, branches,

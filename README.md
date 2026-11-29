@@ -52,9 +52,10 @@ SAVE "output/result.png"
 | **Metrology** | `CALIBRATE`, sub-pixel `CALIPER`, `LINE_PROFILE`, `FIT_RECT`, `FIT_CIRCLE`, `FIND_TEMPLATE` with results in mm — see [docs/LANGUAGE.md](docs/LANGUAGE.md#16-metrology) |
 | **ML inference** | `INFER` runs an ONNX detector or classifier (YOLOv8/v11, YOLOv5, NMS-exported), `FILTER_DETECTIONS`, `DRAW_DETECTIONS`, `CROP_DETECTION`, `DETECTIONS_TO_VARS`, `ASSERT detection_count` — optional `pip install "pixlang[ml]"`, see [docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
+| **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 16 rules, `pixlang lint`, integrated into watch mode |
+| **Linter** | 17 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
 | **86 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
@@ -373,6 +374,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX014 | WARNING | Same `MEASURE` name twice in one block |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
 | PX016 | WARNING | `CALIPER` with `min_edges 0`, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
+| PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, or leaves a required one out |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 

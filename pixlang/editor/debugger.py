@@ -45,6 +45,7 @@ import numpy as np
 from pixlang.commands.confine import PathGuard
 from pixlang.executor import memory
 from pixlang.executor.engine import _short
+from pixlang.executor.frames import FRAME_KIND, Origin
 from pixlang.parser import parse_expression
 from pixlang.parser.ast_nodes import (
     BareIdent,
@@ -134,6 +135,15 @@ def _num_text(v: float) -> str:
 
 def _clip(text: str, n: int = 120) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def _describe_origin(origin: Origin) -> dict:
+    where = f"line {origin.line}"
+    if origin.kind == FRAME_KIND:
+        value = f"origin ({_num_text(origin.x)}, {_num_text(origin.y)})"
+    else:
+        value = "its own coordinates"
+    return {"name": f"{origin.kind} {where}", "type": origin.kind, "kind": "other", "value": value}
 
 
 def describe_value(name: str, v: Any, depth: int = 0) -> dict:
@@ -298,6 +308,7 @@ class DebugExecutor(_CapturingExecutor):
         # Frames alive when the first runtime error was raised; the executor
         # pops them while unwinding, but the error state wants to show them.
         self.error_frames: list | None = None
+        self.error_origins: tuple = ()
         self.error_node: Any = None
 
     def _on_statement(self, stmt: Any) -> None:
@@ -323,6 +334,7 @@ class DebugExecutor(_CapturingExecutor):
     def _error(self, msg: str, node: Any = None, raw: bool = False) -> Any:
         if self.error_frames is None and not self._evaluating:
             self.error_frames = list(self._frames)
+            self.error_origins = self.origins.entries
             self.error_node = node if node is not None else self._current
         return super()._error(msg, node, raw)
 
@@ -635,7 +647,8 @@ class DebugSession:
             with contextlib.suppress(Exception):
                 if state == "error" and ex.error_frames:
                     final = self._build_snapshot(ex, ex.error_node, "error", final=True,
-                                                 frames=ex.error_frames)
+                                                 frames=ex.error_frames,
+                                                 origins=ex.error_origins)
                 else:
                     final = self._build_snapshot(ex, None, "end", final=True)
         with self.cond:
@@ -753,9 +766,10 @@ class DebugSession:
 
     def _build_snapshot(self, ex: DebugExecutor, stmt: Any, reason: str, *,
                         message: str | None = None, final: bool = False,
-                        frames: list | None = None) -> dict:
+                        frames: list | None = None, origins: tuple | None = None) -> dict:
         keep_stack = frames is not None or not final
         frames = list(ex._frames) if frames is None else list(frames)
+        origins = ex.origins.entries if origins is None else origins
         n = len(frames)
         stack = []
         variables_by_frame = []
@@ -833,7 +847,8 @@ class DebugSession:
             "message": message,
             "location": None if stmt is None else self._location(stmt, stack),
             "stack": stack if keep_stack else [],
-            "variables": {"globals": gvars, "frames": variables_by_frame},
+            "variables": {"globals": gvars, "frames": variables_by_frame,
+                          "coordinate_frames": [_describe_origin(o) for o in origins]},
             "buffers": buffers,
             "image": image,
             "before": before,
