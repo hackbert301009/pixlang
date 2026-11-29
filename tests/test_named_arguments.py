@@ -179,6 +179,31 @@ def test_every_parameter_of_every_command_can_be_named():
         assert registry.bind(info.name, [], values) == list(values.values()), info.name
 
 
+SAMPLE_VALUES = {"int": 3, "float": 2.5, "str": "img", "bool": True}
+
+
+def outcome(info, args, named):
+    image = np.tile(np.linspace(0, 255, 40, dtype=np.uint8), (30, 1))
+    ctx = {"vars": {}, "checkpoints": {}, "stats": {"command_times": {}}}
+    try:
+        result = registry.invoke(info.name, image, args, ctx, named=named)
+    except (ValueError, TypeError, RuntimeError, OSError) as exc:
+        return "error", type(exc).__name__, str(exc)
+    pixels = result["_image"] if isinstance(result, dict) else result
+    return "ok", np.asarray(pixels).tobytes(), sorted(ctx["vars"])
+
+
+def test_naming_every_parameter_is_the_same_call_as_listing_them():
+    checked = 0
+    for info in registry.list_info():
+        if info.paths or not info.slots:
+            continue
+        values = {s.name: SAMPLE_VALUES.get(p[1], 1) for s, p in zip(info.slots, info.params)}
+        assert outcome(info, list(values.values()), None) == outcome(info, [], values), info.name
+        checked += 1
+    assert checked > 50
+
+
 def test_every_command_signature_matches_its_slots():
     for info in registry.list_info():
         fixed = [p.name for p in inspect.signature(info.fn).parameters.values()
