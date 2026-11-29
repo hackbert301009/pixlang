@@ -228,7 +228,8 @@ class FlowBuilder:
         line = int(getattr(s, "line", 0) or 0)
         end_line = int(getattr(s, "end_line", 0) or 0) or None
         if isinstance(s, Command):
-            args = " ".join(fmt_value(a) for a in s.args)
+            args = " ".join([fmt_value(a) for a in s.args]
+                            + [f"{key}={fmt_value(value)}" for key, value in s.named.items()])
             return {"id": self.new_id("cmd"), "kind": "stmt", "type": "command",
                     "name": s.name, "label": s.name, "args": args, "line": line,
                     "category": self.category(s.name)}

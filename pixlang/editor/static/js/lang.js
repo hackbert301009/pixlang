@@ -11,6 +11,7 @@ import {
 } from "../vendor/cm6.js";
 import { api, h, catVar } from "./util.js";
 import { declaredNames } from "./declared.js";
+import { splitTokens, freeParameters } from "./callcontext.js";
 
 // Keywords that open / close / redirect control flow get the control colour.
 const LINT_TIMEOUT_MS = 10_000;
@@ -33,7 +34,7 @@ export function pixlangLanguage(lang) {
 
   return StreamLanguage.define({
     name: "pixlang",
-    startState: () => ({ inString: false, afterFunc: false, lastSig: "", depth: 0, first: true }),
+    startState: () => ({ inString: false, afterFunc: false, lastSig: "", depth: 0, first: true, inCall: false }),
     token(stream, state) {
       // ── inside a string: chunks and escapes
       if (state.inString) {
@@ -43,7 +44,7 @@ export function pixlangLanguage(lang) {
         stream.next();
         return "pxString";
       }
-      if (stream.sol()) { state.lastSig = ""; state.first = true; }
+      if (stream.sol()) { state.lastSig = ""; state.first = true; state.inCall = false; }
       if (stream.eatSpace()) return null;
       const first = state.first;
       state.first = false;
@@ -66,6 +67,9 @@ export function pixlangLanguage(lang) {
 
       if (stream.match(/^_(?![\w])/)) { state.lastSig = "v"; return "pxRegister"; }
 
+      // name=value after a command: the name is a parameter
+      if (state.inCall && stream.match(/^[a-z_]\w*(?==(?!=))/)) { state.lastSig = "v"; return "pxParam"; }
+
       const m = stream.match(/^[A-Za-z_]\w*/);
       if (m) {
         const w = m[0];
@@ -81,7 +85,7 @@ export function pixlangLanguage(lang) {
           state.lastSig = "k";
           return CONTROL.has(w) ? "pxControl" : "pxKeyword";
         }
-        if (commands.has(w)) return "pxCommand";
+        if (commands.has(w)) { if (first) state.inCall = true; return "pxCommand"; }
         if (stream.peek() === "(") return "pxCall";
         if (/^[A-Z][A-Z0-9_]+$/.test(w)) return "pxCommandUnknown";
         return "pxIdent";
@@ -115,6 +119,7 @@ export function pixlangLanguage(lang) {
       pxKeyword: t.keyword,
       pxControl: t.controlKeyword,
       pxCommand: t.function(t.variableName),
+      pxParam: t.propertyName,
       pxCommandUnknown: t.macroName,
       pxCall: t.function(t.propertyName),
       pxFuncDef: t.function(t.definition(t.variableName)),
@@ -142,6 +147,7 @@ export const pixlangHighlight = HighlightStyle.define([
   { tag: t.macroName, color: "var(--syn-command)", textDecoration: "underline dotted", textUnderlineOffset: "3px" },
   { tag: t.function(t.propertyName), color: "var(--syn-funcdef)" },
   { tag: t.function(t.definition(t.variableName)), color: "var(--syn-funcdef)", fontWeight: "600" },
+  { tag: t.propertyName, color: "var(--syn-escape)" },
   { tag: t.variableName, color: "var(--syn-ident)" },
   { tag: t.invalid, color: "var(--syn-invalid)" },
 ]);
@@ -192,6 +198,7 @@ export const pixlangTheme = EditorView.theme({
   ".cm-completionIcon-variable::after": { content: "'$'", color: "var(--syn-var)" },
   ".cm-completionIcon-constant::after": { content: "'●'", color: "var(--syn-string)", fontSize: "8px" },
   ".cm-completionIcon-method::after": { content: "'λ'", color: "var(--syn-funcdef)" },
+  ".cm-completionIcon-property::after": { content: "'='", color: "var(--syn-escape)", fontWeight: "700" },
   ".cm-tooltip.cm-completionInfo": { padding: "0", marginLeft: "4px", maxWidth: "380px" },
   ".cm-panels": { backgroundColor: "var(--bg-1)", color: "var(--text-1)" },
   ".cm-panels-bottom": { borderTop: "1px solid var(--border)" },
@@ -337,6 +344,29 @@ export function commandDoc(cmd) {
   );
 }
 
+export function paramDoc(cmd, param) {
+  return h("div", { class: "px-doc" },
+    h("div", { class: "px-doc-head" },
+      h("span", { class: "px-doc-name" }, param.name + "="),
+      h("span", { class: "px-doc-cat", style: { "--rail": catVar(cmd.category) } }, cmd.name)),
+    h("div", { class: "px-doc-usage" }, cmd.usage || cmd.name),
+    h("div", { class: "px-doc-sum" },
+      [param.type, param.default != null ? `default ${param.default}` : (param.optional ? "optional" : "required")]
+        .filter(Boolean).join(" · ")),
+    param.doc ? h("div", { class: "px-doc-body" }, param.doc) : null);
+}
+
+/** The command a line (with its backslash-continued lines above it) calls, and the text before `pos`. */
+function callBefore(doc, pos, commands) {
+  const line = doc.lineAt(pos);
+  let text = doc.sliceString(line.from, pos);
+  for (let n = line.number - 1; n >= 1 && /\\\s*$/.test(doc.line(n).text); n--) {
+    text = doc.line(n).text.replace(/\\\s*$/, " ") + text;
+  }
+  const command = commands.get(splitTokens(text)[0]);
+  return command ? { command, before: text } : null;
+}
+
 export function pixlangHover(lang) {
   const byName = new Map((lang.commands || []).map(c => [c.name, c]));
   return hoverTooltip((view, pos) => {
@@ -347,6 +377,15 @@ export function pixlangHover(lang) {
     while (e < text.length && /\w/.test(text[e])) e++;
     if (s === e) return null;
     const word = text.slice(s, e);
+    if (text[e] === "=" && text[e + 1] !== "=" && !/[$&]/.test(text[s - 1] || "")) {
+      const call = callBefore(view.state.doc, line.from + s, byName);
+      const param = call && (call.command.params || []).find(p => p.name === word);
+      if (!param) return null;
+      return {
+        pos: line.from + s, end: line.from + e, above: true,
+        create: () => ({ dom: paramDoc(call.command, param) }),
+      };
+    }
     const cmd = byName.get(word);
     if (!cmd) return null;
     if (/[$&]/.test(text[s - 1] || "")) return null;
@@ -373,7 +412,7 @@ function collectSymbols(doc, commands, upTo) {
   const text = doc.toString();
   const { variables: written, buffers: writtenBuffers } =
     declaredNames(commands, doc.sliceString(0, upTo).split("\n"));
-  const vars = new Set(written), funcs = new Set(), bufs = new Set(writtenBuffers);
+  const vars = new Set(written), funcs = new Map(), bufs = new Set(writtenBuffers);
   let m;
   const reSet = /^\s*(?:SET|GLOBAL|EXPORT)\s+\$?([A-Za-z_]\w*)/gm;
   while ((m = reSet.exec(text))) vars.add(m[1]);
@@ -383,12 +422,33 @@ function collectSymbols(doc, commands, upTo) {
   while ((m = reRef.exec(text))) vars.add(m[1]);
   const reFunc = /^\s*FUNC\s+([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?/gm;
   while ((m = reFunc.exec(text))) {
-    funcs.add(m[1]);
-    for (const p of (m[2] || "").split(/[\s,]+/)) if (p) vars.add(p.replace(/^\$/, ""));
+    const params = (m[2] || "").split(/[\s,]+/).filter(Boolean).map(p => p.replace(/^\$/, ""));
+    funcs.set(m[1], params);
+    for (const p of params) vars.add(p);
   }
   const reBuf = /^\s*(?:ALLOC|BUF|CHECKPOINT)\s+"?([A-Za-z_][\w-]*)"?/gm;
   while ((m = reBuf.exec(text))) bufs.add(m[1]);
   return { vars, funcs, bufs };
+}
+
+/** `name=` completions for the parameters of the command being called that are still free. */
+function parameterOptions(doc, from, commands, funcs) {
+  const call = callBefore(doc, from, commands);
+  let command = call && call.command;
+  let before = call && call.before;
+  if (!command) {
+    const line = doc.lineAt(from);
+    const name = splitTokens(line.text)[0];
+    if (!funcs.has(name)) return [];
+    command = { name, usage: `${name} ${funcs.get(name).map(p => `<${p}>`).join(" ")}`, category: "FUNC",
+      params: funcs.get(name).map(p => ({ name: p, type: "", optional: false })) };
+    before = doc.sliceString(line.from, from);
+  }
+  return freeParameters(command, before).map(p => ({
+    label: p.name + "=", type: "property", boost: 2,
+    detail: [p.type, p.default != null ? `= ${p.default}` : ""].filter(Boolean).join(" "),
+    info: () => paramDoc(command, p),
+  }));
 }
 
 export function pixlangCompletion(lang) {
@@ -401,6 +461,7 @@ export function pixlangCompletion(lang) {
     info: () => commandDoc(cmd),
     boost: 1,
   }));
+  const byName = new Map((lang.commands || []).map(c => [c.name, c]));
   const kwOptions = keywords.map(k => ({ label: k, type: "keyword", detail: "keyword", boost: CONTROL.has(k) ? 0 : -1 }));
 
   return (context) => {
@@ -430,16 +491,19 @@ export function pixlangCompletion(lang) {
     const word = context.matchBefore(/[A-Za-z_]\w*/);
     if (!word && !context.explicit) return null;
     const from = word ? word.from : context.pos;
-    const atStart = /^\s*$/.test(line.text.slice(0, from - line.from));
+    const continued = line.number > 1 && /\\\s*$/.test(context.state.doc.line(line.number - 1).text);
+    const atStart = !continued && /^\s*$/.test(line.text.slice(0, from - line.from));
 
     if (atStart) {
-      const funcs = [...sym.funcs].map(f => ({ label: f, type: "method", detail: "FUNC" }));
+      const funcs = [...sym.funcs.keys()].map(f => ({ label: f, type: "method", detail: "FUNC" }));
       return { from, options: [...cmdOptions, ...kwOptions, ...funcs], validFor: /^\w*$/ };
     }
+    const valuePosition = line.text[from - line.from - 1] === "=";
     // Argument position: bare variable names, FUNC names, buffers, keywords like TO/STEP
     const opts = [
+      ...(valuePosition ? [] : parameterOptions(context.state.doc, from, byName, sym.funcs)),
       ...[...sym.vars].map(v => ({ label: v, type: "variable", detail: "variable" })),
-      ...[...sym.funcs].map(f => ({ label: f, type: "method", detail: "FUNC" })),
+      ...[...sym.funcs.keys()].map(f => ({ label: f, type: "method", detail: "FUNC" })),
       ...[...sym.bufs].map(b => ({ label: b, type: "constant", detail: "buffer" })),
       ...kwOptions.filter(k => ["TO", "STEP", "AS", "FROM", "WITH"].includes(k.label)),
     ];

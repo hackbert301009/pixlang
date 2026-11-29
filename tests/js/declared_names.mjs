@@ -21,3 +21,8 @@ assert.deepEqual(names(['STATS "cam"  # note']), [["cam_max", "cam_mean"], []]);
 assert.deepEqual(names(["STATS"]), [["stats_max", "stats_mean"], []]);
 assert.deepEqual(names(["STATS $p"]), [[], []]);
 assert.deepEqual(names(["BLUR 3", "# CALIPER 1", "  "]), [[], []]);
+
+assert.deepEqual(names(["STATS prefix=cam"]), [["cam_max", "cam_mean"], []]);
+assert.deepEqual(names(['STATS prefix="cam"']), [["cam_max", "cam_mean"], []]);
+assert.deepEqual(names(["STATS \\", "   prefix=cam"]), [["cam_max", "cam_mean"], []]);
+assert.deepEqual(names(["CALIPER 1 2 3 4 min_edges=0"]), [["cal_n"], ["cal_edges"]]);
