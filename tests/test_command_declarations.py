@@ -11,7 +11,7 @@ from pixlang.commands import registry
 from pixlang.commands.registry import CommandRegistry
 
 LANGUAGE_DOC = Path(__file__).resolve().parent.parent / "docs" / "LANGUAGE.md"
-DOCUMENTED_IN_LANGUAGE = {"BLOBS", "SORT_BLOBS"}
+DOCUMENTED_IN_LANGUAGE = {"BLOBS", "SORT_BLOBS", "DETECTIONS_TO_VARS"}
 
 
 class Recorder(dict):
