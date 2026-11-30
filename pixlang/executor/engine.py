@@ -41,11 +41,17 @@ import numpy as np
 from pixlang import memory
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.confine import PathConfinementError, PathGuard
+from pixlang.commands.errors import CommandError
 from pixlang.commands.frames import whole_pixels
 from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.commands.image import unwrap, wrap
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
-from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
+from pixlang.commands.registry import (
+    GEOMETRIC_META_KEYS,
+    CommandRegistry,
+    UnknownCommandError,
+    translate_geometry,
+)
 from pixlang.display import short_repr
 from pixlang.executor.interpolation import interpolate
 from pixlang.memory import Ref
@@ -666,9 +672,9 @@ class Executor:
             self.image = self.registry.invoke(cmd.name, self.image, resolved_args, self.context)
         except PixRuntimeError:
             raise
-        except NameError as exc:
+        except UnknownCommandError as exc:
             if cmd.name.upper() not in self.registry:
-                raise self._error(str(exc).replace("[PixLang] ", ""), cmd) from exc
+                raise self._error(exc.message, cmd) from exc
             raise self._command_error(cmd, resolved_args, exc) from exc
         except Exception as exc:
             raise self._command_error(cmd, resolved_args, exc) from exc
@@ -727,9 +733,9 @@ class Executor:
             return args
         info = self.registry.get_info(name)
         if info.undeclared_points:
-            raise ValueError(
-                f"[{info.name}] parameter '{info.undeclared_points[0]}' looks like a position "
-                "but the command does not declare it with points=...; refused inside FRAME")
+            raise CommandError(
+                info.name, f"parameter '{info.undeclared_points[0]}' looks like a position "
+                           "but the command does not declare it with points=...; refused inside FRAME")
         return info.shifted(args, *self.origins.offset)
 
     def _command_error(self, cmd: Command, args: List[Any], exc: Exception) -> PixRuntimeError:

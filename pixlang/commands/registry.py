@@ -367,7 +367,7 @@ class CommandRegistry:
         suggestions = self._suggestions(key)
         hint = f"  Did you mean: {', '.join(suggestions)}?" if suggestions else ""
         return UnknownCommandError(
-            f"[PixLang] Unknown command: '{key}'.{hint}\n"
+            f"Unknown command: '{key}'.{hint}\n"
             f"  Run 'pixlang commands' to list all {len(self._commands)} commands.",
             name=key, suggestions=suggestions,
         )
@@ -465,8 +465,9 @@ class ConflictError(Exception):
 class UnknownCommandError(NameError):
     """Raised for a command name that is not registered."""
 
-    def __init__(self, msg: str = "", name: str = "", suggestions: Optional[List[str]] = None):
-        super().__init__(msg)
+    def __init__(self, message: str = "", name: str = "", suggestions: Optional[List[str]] = None):
+        super().__init__(f"[PixLang] {message}")
+        self.message = message      # without the "[PixLang]" prefix, for callers that add their own
         self.command = name
         self.suggestions = list(suggestions or [])
 

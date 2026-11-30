@@ -22,6 +22,7 @@ import numpy as np
 from pixlang.memory import make_slot_entry
 
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
+from .errors import CommandError
 from .image import require_image, unwrap, value_max
 from .limits import check_array, check_image_file
 
@@ -66,7 +67,7 @@ def _gray255(img: np.ndarray) -> np.ndarray:
 def _choice(cmd: str, name: str, value: Any, choices: tuple) -> str:
     key = str(value).strip().lower()
     if key not in choices:
-        raise ValueError(f"[{cmd}] {name} must be one of {', '.join(choices)}, got {value!r}")
+        raise CommandError(cmd, f"{name} must be one of {', '.join(choices)}, got {value!r}")
     return key
 
 
@@ -116,7 +117,7 @@ def _largest_blob(cmd: str, image: Any):
     mask = (_ensure_gray_raw(img) != 0).astype(np.uint8)
     count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count < 2:
-        raise ValueError(f"[{cmd}] No foreground (nonzero) pixels in the image. Threshold it first.")
+        raise CommandError(cmd, "No foreground (nonzero) pixels in the image. Threshold it first.")
     biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     contours, _ = cv2.findContours((labels == biggest).astype(np.uint8),
                                    cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -145,7 +146,7 @@ def register(r):
         calibrated results (..._mm, ..._mm2) while $mm_per_px is defined.
         """
         if not (math.isfinite(mm_per_px) and mm_per_px > 0):
-            raise ValueError(f"[CALIBRATE] mm_per_px must be > 0, got {mm_per_px!r}")
+            raise CommandError("CALIBRATE", f"mm_per_px must be > 0, got {mm_per_px!r}")
         v = _vars("CALIBRATE", _ctx)
         v["mm_per_px"] = float(mm_per_px)
         v["px_per_mm"] = 1.0 / mm_per_px
@@ -160,9 +161,9 @@ def register(r):
         """
         length = math.hypot(x2 - x1, y2 - y1)
         if length == 0:
-            raise ValueError("[CALIBRATE_FROM] the two points are identical")
+            raise CommandError("CALIBRATE_FROM", "the two points are identical")
         if not (math.isfinite(known_mm) and known_mm > 0):
-            raise ValueError(f"[CALIBRATE_FROM] known_mm must be > 0, got {known_mm!r}")
+            raise CommandError("CALIBRATE_FROM", f"known_mm must be > 0, got {known_mm!r}")
         return cmd_calibrate(image, known_mm / length, _ctx=_ctx)
 
     @_command(r, "CALIPER", buffers=("cal_edges",), points=(("x", "y"),),
@@ -193,23 +194,23 @@ def register(r):
         direction = _choice("CALIPER", "direction", direction, SCAN_DIRECTIONS)
         polarity = _choice("CALIPER", "polarity", polarity, EDGE_POLARITIES)
         if threshold <= 0 or sigma < 0:
-            raise ValueError("[CALIPER] threshold must be > 0 and sigma >= 0")
+            raise CommandError("CALIPER", "threshold must be > 0 and sigma >= 0")
         ih, iw = img.shape[:2]
         if w <= 0 or h <= 0:
-            raise ValueError(f"[CALIPER] width and height must be > 0, got {w}x{h}")
+            raise CommandError("CALIPER", f"width and height must be > 0, got {w}x{h}")
         if x < 0 or y < 0 or x + w > iw or y + h > ih:
-            raise ValueError(f"[CALIPER] region x={x} y={y} w={w} h={h} is not inside the "
-                             f"{iw}x{ih} image")
+            raise CommandError("CALIPER", f"region x={x} y={y} w={w} h={h} is not inside the "
+                                          f"{iw}x{ih} image")
         region = _gray255(img[y:y + h, x:x + w])
         origin, profile = (x, region.mean(axis=0)) if direction == "h" else (y, region.mean(axis=1))
         if len(profile) < 3:
-            raise ValueError(f"[CALIPER] the region is only {len(profile)} px long along the scan direction (need 3)")
+            raise CommandError("CALIPER", f"the region is only {len(profile)} px long along the scan direction (need 3)")
         edges = find_edges(profile, sigma, threshold, polarity)
         edges[:, 0] += origin
         if len(edges) < min_edges:
-            raise ValueError(f"[CALIPER] found {len(edges)} edge(s), expected at least {min_edges} "
-                             f"(threshold {threshold:g}, polarity {polarity}); lower the threshold "
-                             f"or check the fixture position")
+            raise CommandError("CALIPER", f"found {len(edges)} edge(s), expected at least {min_edges} "
+                                          f"(threshold {threshold:g}, polarity {polarity}); lower the threshold "
+                                          f"or check the fixture position")
 
         strongest = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
         strongest = strongest[np.argsort(strongest[:, 0])]
@@ -244,9 +245,9 @@ def register(r):
         img, _ = unwrap(image)
         length = math.hypot(x2 - x1, y2 - y1)
         if length == 0:
-            raise ValueError("[LINE_PROFILE] the line has zero length")
+            raise CommandError("LINE_PROFILE", "the line has zero length")
         if width < 1:
-            raise ValueError(f"[LINE_PROFILE] width must be >= 1, got {width}")
+            raise CommandError("LINE_PROFILE", f"width must be >= 1, got {width}")
         count = math.ceil(length) + 1
         check_array("LINE_PROFILE", width, count, 1, np.dtype(np.float32).itemsize)
         t = np.linspace(0.0, 1.0, count)
@@ -256,8 +257,8 @@ def register(r):
         ys = y1 + np.outer(across * ux, np.ones(count)) + np.outer(np.ones(width), t * (y2 - y1))
         ih, iw = img.shape[:2]
         if xs.min() < 0 or ys.min() < 0 or xs.max() > iw - 1 or ys.max() > ih - 1:
-            raise ValueError(f"[LINE_PROFILE] the line ({x1:g},{y1:g})-({x2:g},{y2:g}) with width "
-                             f"{width} leaves the {iw}x{ih} image")
+            raise CommandError("LINE_PROFILE", f"the line ({x1:g},{y1:g})-({x2:g},{y2:g}) with width "
+                                               f"{width} leaves the {iw}x{ih} image")
         samples = cv2.remap(_gray255(img).astype(np.float32), xs.astype(np.float32),
                             ys.astype(np.float32), cv2.INTER_LINEAR)
         profile = samples.mean(axis=0).astype(np.float32)
@@ -309,7 +310,7 @@ def register(r):
         v = _vars("FIT_CIRCLE", _ctx)
         pts = _largest_blob("FIT_CIRCLE", image).reshape(-1, 2).astype(np.float64)
         if len(pts) < 3:
-            raise ValueError("[FIT_CIRCLE] the blob has fewer than 3 outline points")
+            raise CommandError("FIT_CIRCLE", "the blob has fewer than 3 outline points")
         # Algebraic fit x^2 + y^2 + a*x + b*y + c = 0, solved linearly.
         design = np.column_stack((pts, np.ones(len(pts))))
         target = -(pts ** 2).sum(axis=1)
@@ -317,7 +318,7 @@ def register(r):
         cx, cy = -a / 2.0, -b / 2.0
         radius_sq = cx * cx + cy * cy - c
         if radius_sq <= 0:
-            raise ValueError("[FIT_CIRCLE] the outline is not circular enough to fit")
+            raise CommandError("FIT_CIRCLE", "the outline is not circular enough to fit")
         radius = math.sqrt(radius_sq)
         residual = np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - radius
         v.update(circle_cx=float(cx), circle_cy=float(cy), circle_r=float(radius) + PIXEL_HALF,
@@ -344,7 +345,7 @@ def register(r):
         img, _ = unwrap(image)
         rect = (search_x, search_y, search_w, search_h)
         if any(p is not None for p in rect) and any(p is None for p in rect):
-            raise ValueError("[FIND_TEMPLATE] give all four of search_x search_y search_w search_h or none")
+            raise CommandError("FIND_TEMPLATE", "give all four of search_x search_y search_w search_h or none")
         check_image_file("FIND_TEMPLATE", str(path))
         tpl_img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
         if tpl_img is None:
@@ -352,16 +353,16 @@ def register(r):
             raise FileNotFoundError(f"[FIND_TEMPLATE] Could not read template image: {path!r}{hint}")
         template = _gray255(tpl_img).astype(np.float32)
         if template.std() == 0:
-            raise ValueError(f"[FIND_TEMPLATE] template {path!r} is flat; correlation needs contrast")
+            raise CommandError("FIND_TEMPLATE", f"template {path!r} is flat; correlation needs contrast")
         ih, iw = img.shape[:2]
         sx, sy, sw, sh = rect if search_x is not None else (0, 0, iw, ih)
         if sw <= 0 or sh <= 0 or sx < 0 or sy < 0 or sx + sw > iw or sy + sh > ih:
-            raise ValueError(f"[FIND_TEMPLATE] search region x={sx} y={sy} w={sw} h={sh} is not "
-                             f"inside the {iw}x{ih} image")
+            raise CommandError("FIND_TEMPLATE", f"search region x={sx} y={sy} w={sw} h={sh} is not "
+                                                f"inside the {iw}x{ih} image")
         th, tw = template.shape
         if th > sh or tw > sw:
-            raise ValueError(f"[FIND_TEMPLATE] template ({tw}x{th}) is larger than the search "
-                             f"region ({sw}x{sh})")
+            raise CommandError("FIND_TEMPLATE", f"template ({tw}x{th}) is larger than the search "
+                                                f"region ({sw}x{sh})")
         check_array("FIND_TEMPLATE", sh - th + 1, sw - tw + 1, 1, np.dtype(np.float32).itemsize)
         scene = _gray255(img[sy:sy + sh, sx:sx + sw]).astype(np.float32)
         scores = np.nan_to_num(cv2.matchTemplate(scene, template, cv2.TM_CCOEFF_NORMED),

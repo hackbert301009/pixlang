@@ -38,7 +38,8 @@ What a package exports (its `__init__.py` / `__all__`) is the public API. Names 
 
 - Say what went wrong and what to do, in one line: `Unknown command 'TRESHOLD'. Did you mean: THRESHOLD?`
 - Point at the source: `file:line:col`, or `line N` inside a running pipeline.
-- Prefix command errors with the command in brackets (`[LOAD] Could not read image: 'a.png'`).
+- Command handlers reject bad arguments or input with `raise CommandError("LOAD", "Could not read image: 'a.png'")` (`pixlang.commands.errors`). It renders as `[LOAD] Could not read image: 'a.png'`, carries `command` and `message`, and is a `ValueError`, so `except ValueError` keeps working. Do not write the bracket prefix by hand.
+- The executor wraps command failures as `[PixLang] Error at line N ... (CMD args): reason`; read `exc.message` / `exc.command` rather than stripping prefixes from the text.
 - Expected failures (a failed ASSERT, a user typo, a bad file) print the message only. A traceback is for bugs in PixLang itself.
 - Quote the user's value and show valid choices when there is a fixed set.
 

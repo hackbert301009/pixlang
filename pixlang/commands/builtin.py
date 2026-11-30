@@ -33,6 +33,7 @@ from typing import Any, Optional, Tuple
 import cv2
 import numpy as np
 
+from .errors import CommandError
 from .image import (
     cast,
     dtype_max,
@@ -143,7 +144,7 @@ def register_all(r: CommandRegistry):
         require_image("RESIZE", image)
         img, _ = unwrap(image)
         if width <= 0 or height <= 0:
-            raise ValueError(f"[RESIZE] width and height must be > 0, got {width}x{height}")
+            raise CommandError("RESIZE", f"width and height must be > 0, got {width}x{height}")
         check_array("RESIZE", height, width, _channels(img), img.itemsize)
         return _cv("RESIZE", img, cv2.resize, img, (width, height),
                    interpolation=cv2.INTER_AREA)
@@ -158,14 +159,14 @@ def register_all(r: CommandRegistry):
         require_image("CROP", image)
         img, _ = unwrap(image)
         if w <= 0 or h <= 0:
-            raise ValueError(f"[CROP] width and height must be > 0, got {w}x{h}")
+            raise CommandError("CROP", f"width and height must be > 0, got {w}x{h}")
         ih, iw = img.shape[:2]
         x1, y1 = max(0, x), max(0, y)
         x2, y2 = min(iw, x + w), min(ih, y + h)
         if x2 <= x1 or y2 <= y1:
-            raise ValueError(
-                f"[CROP] Region x={x} y={y} w={w} h={h} does not overlap the "
-                f"{iw}x{ih} image."
+            raise CommandError(
+                "CROP", f"Region x={x} y={y} w={w} h={h} does not overlap the "
+                        f"{iw}x{ih} image."
             )
         return img[y1:y2, x1:x2].copy()
 
@@ -186,7 +187,7 @@ def register_all(r: CommandRegistry):
         img, _ = unwrap(image)
         mode = str(mode).lower()
         if mode not in ("crop", "expand"):
-            raise ValueError(f"[ROTATE] mode must be 'crop' or 'expand', got {mode!r}")
+            raise CommandError("ROTATE", f"mode must be 'crop' or 'expand', got {mode!r}")
         a = float(angle) % 360.0
         if a == 0:
             return img.copy()
@@ -213,8 +214,8 @@ def register_all(r: CommandRegistry):
         require_image("FLIP", image)
         img, _ = unwrap(image)
         if axis not in (-1, 0, 1):
-            raise ValueError(
-                f"[FLIP] axis must be 0 (vertical), 1 (horizontal) or -1 (both), got {axis}"
+            raise CommandError(
+                "FLIP", f"axis must be 0 (vertical), 1 (horizontal) or -1 (both), got {axis}"
             )
         return cv2.flip(img, axis)
 
@@ -243,11 +244,11 @@ def register_all(r: CommandRegistry):
             inv = np.iinfo(color.dtype).max - color
         elif np.issubdtype(color.dtype, np.floating):
             if color.size and color.min() < 0:
-                raise ValueError("[INVERT] float images must be non-negative to invert")
+                raise CommandError("INVERT", "float images must be non-negative to invert")
             inv = (float_max(color) - color).astype(color.dtype)
         else:
-            raise ValueError(f"[INVERT] Unsupported dtype {color.dtype}; "
-                             f"use CONVERT_DEPTH u8 first.")
+            raise CommandError("INVERT", f"Unsupported dtype {color.dtype}; "
+                                         f"use CONVERT_DEPTH u8 first.")
         return merge_alpha(inv, alpha)
 
     @_command(r, "NORMALIZE")
@@ -261,7 +262,7 @@ def register_all(r: CommandRegistry):
         else:
             if not (np.issubdtype(color.dtype, np.integer)
                     or np.issubdtype(color.dtype, np.floating)):
-                raise ValueError(f"[NORMALIZE] Unsupported dtype {color.dtype}")
+                raise CommandError("NORMALIZE", f"Unsupported dtype {color.dtype}")
             f = color.astype(np.float64)
             lo, hi = (float(f.min()), float(f.max())) if f.size else (0.0, 0.0)
             top = 1.0 if np.issubdtype(color.dtype, np.floating) else dtype_max(color.dtype)
@@ -290,8 +291,8 @@ def register_all(r: CommandRegistry):
         gray = _ensure_gray(image)
         m = str(mode).lower()
         if m not in _THRESH_MODES:
-            raise ValueError(f"[THRESHOLD] Unknown mode '{mode}'. "
-                             f"Valid: {', '.join(sorted(set(_THRESH_MODES) - {'binary_inv'}))}")
+            raise CommandError("THRESHOLD", f"Unknown mode '{mode}'. "
+                                            f"Valid: {', '.join(sorted(set(_THRESH_MODES) - {'binary_inv'}))}")
         maxval = value_max(gray)
         if gray.dtype in (np.uint8, np.float32):
             _, result = cv2.threshold(gray, float(value), maxval, _THRESH_MODES[m])
@@ -349,12 +350,12 @@ def register_all(r: CommandRegistry):
             img = img.astype(np.float32)
         if img.dtype != np.uint8:
             if img.dtype not in (np.uint16, np.float32):
-                raise ValueError(f"[MEDIAN_BLUR] Unsupported dtype {img.dtype}; "
-                                 f"use CONVERT_DEPTH u8 first.")
+                raise CommandError("MEDIAN_BLUR", f"Unsupported dtype {img.dtype}; "
+                                                  f"use CONVERT_DEPTH u8 first.")
             if k > 5:
-                raise ValueError(
-                    f"[MEDIAN_BLUR] ksize {k} needs a uint8 image (got {img.dtype}, "
-                    f"which supports only 3 or 5). Use CONVERT_DEPTH u8 first."
+                raise CommandError(
+                    "MEDIAN_BLUR", f"ksize {k} needs a uint8 image (got {img.dtype}, "
+                                   f"which supports only 3 or 5). Use CONVERT_DEPTH u8 first."
                 )
         return _cv("MEDIAN_BLUR", img, cv2.medianBlur, img, k)
 
@@ -472,8 +473,8 @@ def register_all(r: CommandRegistry):
         cmap_key = colormap.lower()
         if cmap_key not in _COLORMAPS:
             valid = ", ".join(sorted(_COLORMAPS))
-            raise ValueError(
-                f"[HEATMAP] Unknown colormap '{colormap}'. Valid options: {valid}"
+            raise CommandError(
+                "HEATMAP", f"Unknown colormap '{colormap}'. Valid options: {valid}"
             )
         gray = _ensure_gray_raw(img).astype(np.float32)
         normalised = cv2.normalize(gray, None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)
@@ -531,7 +532,7 @@ def register_all(r: CommandRegistry):
         font_key = font.lower()
         if font_key not in _FONT_MAP:
             valid = ", ".join(sorted(_FONT_MAP))
-            raise ValueError(f"[DRAW_TEXT] Unknown font '{font}'. Valid: {valid}")
+            raise CommandError("DRAW_TEXT", f"Unknown font '{font}'. Valid: {valid}")
         canvas = _color_canvas(img)
         colour = _color(canvas, b_col, g_col, r_col)
         canvas = _put_text(canvas, str(text), (int(x), int(y)), _FONT_MAP[font_key],
@@ -664,9 +665,9 @@ def _cv(cmd: str, img: np.ndarray, fn, *args, **kwargs):
     except cv2.error as exc:
         ch = 1 if img.ndim == 2 else img.shape[2]
         detail = str(exc).strip().splitlines()[-1] if str(exc).strip() else ""
-        raise ValueError(
-            f"[{cmd}] OpenCV cannot process this image (dtype {img.dtype}, "
-            f"{ch} channel(s)). Try CONVERT_DEPTH u8 first. ({detail})"
+        raise CommandError(
+            cmd, f"OpenCV cannot process this image (dtype {img.dtype}, "
+                 f"{ch} channel(s)). Try CONVERT_DEPTH u8 first. ({detail})"
         ) from None
 
 
@@ -674,15 +675,15 @@ def _odd_kernel(cmd: str, k: int, minimum: int = 1) -> int:
     """Validate a kernel size: >= minimum; even values round up to the next odd."""
     k = int(k)
     if k < minimum:
-        raise ValueError(f"[{cmd}] kernel size must be ≥ {minimum}, got {k}")
+        raise CommandError(cmd, f"kernel size must be ≥ {minimum}, got {k}")
     return k if k % 2 == 1 else k + 1
 
 
 def _morph_kernel(cmd: str, ksize: int, iterations: int):
     if ksize < 1:
-        raise ValueError(f"[{cmd}] ksize must be ≥ 1, got {ksize}")
+        raise CommandError(cmd, f"ksize must be ≥ 1, got {ksize}")
     if iterations < 1:
-        raise ValueError(f"[{cmd}] iterations must be ≥ 1, got {iterations}")
+        raise CommandError(cmd, f"iterations must be ≥ 1, got {iterations}")
     return cv2.getStructuringElement(cv2.MORPH_RECT, (ksize, ksize))
 
 
@@ -788,7 +789,7 @@ def register_v03(r):
         img, meta = unwrap(image)
         factor = float(pct) / 100.0
         if factor <= 0:
-            raise ValueError(f"[RESIZE_PERCENT] Percentage must be > 0, got {pct}")
+            raise CommandError("RESIZE_PERCENT", f"Percentage must be > 0, got {pct}")
         h, w = img.shape[:2]
         new_w = max(1, int(w * factor))
         new_h = max(1, int(h * factor))
@@ -951,7 +952,7 @@ def register_v04(r):
         """
         require_image("AUTO_CROP", image)
         if padding < 0:
-            raise ValueError(f"[AUTO_CROP] padding must be ≥ 0, got {padding}")
+            raise CommandError("AUTO_CROP", f"padding must be ≥ 0, got {padding}")
         img, meta = unwrap(image)
         color, _ = split_alpha(img)
         mask = color != 0
@@ -1018,7 +1019,7 @@ def register_v04(r):
             result_f = al * np.minimum(a, b) + (1.0 - al) * a
         else:
             valid = "normal, difference, multiply, screen, add, lighten, darken"
-            raise ValueError(f"[BLEND] Unknown mode '{mode}'. Valid: {valid}")
+            raise CommandError("BLEND", f"Unknown mode '{mode}'. Valid: {valid}")
 
         out = merge_alpha(from_float01(result_f, like), base_alpha)
         return wrap(out, current_meta)

@@ -12,6 +12,8 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from .errors import CommandError
+
 FLOAT_FORMATS = {".tif", ".tiff", ".exr", ".hdr", ".pfm"}
 U16_FORMATS = {".png", ".tif", ".tiff", ".pgm", ".ppm", ".pnm", ".jp2"}
 NO_ALPHA_FORMATS = {".jpg", ".jpeg", ".jpe", ".ppm", ".pgm", ".pnm"}
@@ -132,8 +134,8 @@ def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     p = Path(path)
     ext = p.suffix.lower()
     if not ext:
-        raise ValueError(f"[{cmd}] Output path {path!r} has no file extension "
-                         f"(e.g. .png, .jpg, .tif).")
+        raise CommandError(cmd, f"Output path {path!r} has no file extension "
+                                f"(e.g. .png, .jpg, .tif).")
     out = img
     if out.dtype == np.bool_:
         out = out.astype(np.uint8) * 255
