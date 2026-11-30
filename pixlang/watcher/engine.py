@@ -1,6 +1,6 @@
 # pixlang/watcher/engine.py
 """
-PixLang File Watcher  v0.5
+PixLang File Watcher
 
 Polls a .pxl pipeline file and everything it depends on for modification.
 On change, re-parses, lints, and re-executes the pipeline, then prints the
@@ -145,8 +145,6 @@ class Watcher:
         self._mtimes: Dict[Path, FileState] = {}
         self._run_count = 0
 
-    # ── Public API ────────────────────────────────────────────────────────────
-
     def run(self) -> None:
         """Block forever, re-running pipeline on file changes. Ctrl-C to stop."""
         st = self._style
@@ -170,8 +168,6 @@ class Watcher:
     @property
     def watched_files(self) -> List[Path]:
         return list(self._mtimes)
-
-    # ── Internals ─────────────────────────────────────────────────────────────
 
     @property
     def _style(self) -> Style:

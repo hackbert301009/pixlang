@@ -75,8 +75,6 @@ from .payload import (
 )
 from .rungate import MAX_STDOUT_CHARS, RunGate, RunTicket, capture_thread_stdout
 
-# ── Limits ────────────────────────────────────────────────────────────────────
-
 DEFAULT_IDLE_TIMEOUT_S = 600.0      # paused + untouched for this long -> stopped
 MAX_BREAKPOINTS = 500
 MAX_WATCH = 32
@@ -115,10 +113,6 @@ class DebugError(ValueError):
 class WatchError(Exception):
     """An expression that must not (or cannot) be evaluated."""
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Value description
-# ══════════════════════════════════════════════════════════════════════════════
 
 def _buffer_text(arr: np.ndarray) -> str:
     dims = "×".join(str(d) for d in arr.shape) or "scalar"
@@ -184,10 +178,6 @@ def describe_value(name: str, v: Any, depth: int = 0) -> dict:
     return out
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Image cache (pause-time images and buffer thumbnails)
-# ══════════════════════════════════════════════════════════════════════════════
-
 class _ImageCache:
     """Small LRU of display-size images; PNGs are encoded on first request."""
 
@@ -243,10 +233,6 @@ def _signature(arr: np.ndarray) -> tuple:
     return (flat.shape, flat.dtype.str, zlib.crc32(flat.data))
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Expression safety
-# ══════════════════════════════════════════════════════════════════════════════
-
 _LOC_PREFIX = re.compile(r"^<[^>]*>:\d+:\d+:\s*(error:\s*)?")
 
 
@@ -282,10 +268,6 @@ def parse_safe_expression(text: Any, registry: Any = None) -> Any:
             raise WatchError(f"{sub.func}() is not available in the debugger")
     return node
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Executor
-# ══════════════════════════════════════════════════════════════════════════════
 
 class DebugExecutor(CapturingExecutor):
     """:class:`CapturingExecutor` that parks in the owning session before
@@ -365,10 +347,6 @@ class DebugExecutor(CapturingExecutor):
             self._evaluating -= 1
             self._current = saved
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Session
-# ══════════════════════════════════════════════════════════════════════════════
 
 class _Breakpoint:
     __slots__ = ("line", "text", "node", "error")
@@ -473,8 +451,6 @@ class DebugSession:
         self._bps: dict[int, _Breakpoint] = {}
         self._set_bps(breakpoints)
 
-    # ── breakpoints / watch ────────────────────────────────────────────────
-
     def _set_bps(self, items: list[tuple[int, str | None]]) -> None:
         reg = self.manager.registry
         self._bps = {line: _Breakpoint(line, cond, reg) for line, cond in items}
@@ -520,13 +496,9 @@ class DebugSession:
             out.update(ok=False, error=clip(re.sub(r"\.\s*Available:.*$", "", msg), 240))
         return out
 
-    # ── timing ─────────────────────────────────────────────────────────────
-
     def running_seconds(self) -> float:
         extra = (time.monotonic() - self._seg_start) if self._seg_start is not None else 0.0
         return self._run_acc + extra
-
-    # ── thread lifecycle ───────────────────────────────────────────────────
 
     def start_thread(self, executor: DebugExecutor, loader: Any, ticket: RunTicket) -> None:
         self.executor = executor
@@ -650,8 +622,6 @@ class DebugSession:
             self.cond.notify_all()
         self._done.set()
 
-    # ── executor hook (worker thread) ──────────────────────────────────────
-
     def on_statement(self, ex: DebugExecutor, stmt: Any) -> None:
         if self.stop_reason:
             raise DebugAbort(self.stop_reason)
@@ -733,8 +703,6 @@ class DebugSession:
                 self._mode, self._target_frames = "out_frame", ex.call_depth - 1
             elif ex.step_depth > 0:
                 self._mode, self._target_depth = "out_loop", ex.step_depth - 1
-
-    # ── snapshot (worker thread, or finish) ────────────────────────────────
 
     def _image_ref(self, arr: Any, label: str | None = None,
                    sig: tuple | None = None) -> dict | None:
@@ -859,8 +827,6 @@ class DebugSession:
             line, col = (site["line"], site["col"]) if site else (None, None)
         return {"line": line or None, "col": col or None, "statement": type(stmt).__name__}
 
-    # ── control (request threads) ──────────────────────────────────────────
-
     def control(self, action: str, settle: float = 1.0) -> dict:
         if action not in ACTIONS:
             raise DebugError(f"Unknown action '{action}'")
@@ -914,8 +880,6 @@ class DebugSession:
         with self.cond:
             self._wait_locked(lambda: self.seq > after or self.state in STATES_FINAL, timeout)
             return self._view_locked()
-
-    # ── views ──────────────────────────────────────────────────────────────
 
     def view(self) -> dict:
         with self.cond:
@@ -971,10 +935,6 @@ def _run_with_timeout(fn: Callable[[], Any], timeout: float) -> Any:
         raise box["e"]
     return box["v"]
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Manager (one active session at a time)
-# ══════════════════════════════════════════════════════════════════════════════
 
 class DebugManager:
     def __init__(self, *, registry: Any, root: Path, gate: RunGate,

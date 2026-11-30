@@ -1,6 +1,6 @@
 # pixlang/parser/errors.py
 """
-PixLang error types and diagnostic rendering  v0.5
+PixLang error types and diagnostic rendering
 
 Every error raised by the language core carries a source location so tools
 (CLI, editor, linter) can point at the offending code:
@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Sequence
 
-# ── Source locations ──────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
 class SourceLoc:
@@ -88,8 +87,6 @@ def format_diagnostic(
         out.append(f"  note: {note}")
     return "\n".join(out)
 
-
-# ── Error classes ─────────────────────────────────────────────────────────────
 
 class PixSyntaxError(SyntaxError):
     """A lexer or parser error with standard SyntaxError location attributes."""

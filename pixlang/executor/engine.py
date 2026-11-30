@@ -1,9 +1,9 @@
 """
-PixLang Execution Engine  v0.5
+PixLang Execution Engine
 
 Runs a LinkedProgram (see pixlang.linker) — or a bare Pipeline, which is
 linked on the fly (INCLUDE then stays a run-time statement resolved relative
-to the including file, exactly like v0.4).
+to the including file, as before).
 
 State
   self.image                 the current-image register ``_``
@@ -123,12 +123,10 @@ IMAGE_SUBJECTS = ("width", "height", "channels", "depth", "min", "max",
 # as `_.min`, `_.contour_count` ... in any expression
 IMAGE_ONLY_SUBJECTS = ("min", "max", "contour_count", "detection_count")
 
-# Kept for backwards compatibility (v0.3 imported these from here)
+# Kept for importers of the old location
 _OPS = {op: (lambda o: (lambda a, b: memory.compare(o, a, b)))(op)
         for op in ("==", "!=", "<", ">", "<=", ">=")}
 
-
-# ── Control-flow signals ──────────────────────────────────────────────────────
 
 class _Signal(Exception):
     """Base for non-error control transfer."""
@@ -147,8 +145,6 @@ class _ReturnSignal(_Signal):
         super().__init__()
         self.value = value
 
-
-# ── Frames ────────────────────────────────────────────────────────────────────
 
 class _Frame:
     """One activation record."""
@@ -214,8 +210,6 @@ class Executor:
         self.error: Optional[BaseException] = None   # why the last run did not finish
         self.duration_ms = 0.0
 
-    # ── Plugin loading ────────────────────────────────────────────────────────
-
     def _load_plugins(self) -> None:
         if self.plugin_loader is None:
             return
@@ -228,8 +222,6 @@ class Executor:
             print("  Plugins:")
             print(loader.summary())
             print()
-
-    # ── Main entry ────────────────────────────────────────────────────────────
 
     def run(self, pipeline: Union[Pipeline, LinkedProgram]) -> Any:
         """Execute a Pipeline or LinkedProgram; returns the final image."""
@@ -327,12 +319,10 @@ class Executor:
         finally:
             sys.setrecursionlimit(old)
 
-    # ── Statement dispatcher ─────────────────────────────────────────────────
-
     def _run_body(self, stmts: List[Statement], image: Any) -> Any:
         """Run *stmts* with *image* as ``_`` and return the resulting image.
 
-        Kept for v0.4 callers (e.g. the editor's capturing executor). If no
+        Kept for callers that run a statement list directly (e.g. the editor's capturing executor). If no
         program has been prepared yet, the statements are linked first.
         """
         if self.program is None:
@@ -347,7 +337,7 @@ class Executor:
         self._exec_block(stmts)
         return self.image
 
-    # v0.4-style single-statement entry points: (stmt, image) -> image
+    # single-statement entry points: (stmt, image) -> image
     def _exec_set(self, stmt, image=None):     return self._run_body([stmt], image)
     def _exec_if(self, stmt, image=None):      return self._run_body([stmt], image)
     def _exec_repeat(self, stmt, image=None):  return self._run_body([stmt], image)
@@ -372,7 +362,6 @@ class Executor:
             except Exception as exc:
                 raise self._error(str(exc), stmt) from exc
 
-    # ── Embedder surface ──────────────────────────────────────────────────────
     # Editors, debuggers and test harnesses subclass Executor and override the
     # hooks on_statement, before_command, after_command and check_include_path; they read the run state through the two properties.
 
@@ -396,8 +385,6 @@ class Executor:
 
     def after_command(self, cmd: Command, elapsed_ms: float) -> None:
         """Called after a registry command succeeded."""
-
-    # ── Errors ────────────────────────────────────────────────────────────────
 
     def _trace(self, node: Any = None) -> List[str]:
         """PixLang call stack, outermost first."""
@@ -424,8 +411,6 @@ class Executor:
         file = getattr(node, "file", None)
         return PixRuntimeError(msg, line=line, col=col, file=file,
                                trace=self._trace(node), raw=raw)
-
-    # ── Variables ─────────────────────────────────────────────────────────────
 
     @property
     def _frame(self) -> _Frame:
@@ -487,8 +472,6 @@ class Executor:
                     else:
                         g.pop(k, None)
 
-    # ── SET ───────────────────────────────────────────────────────────────────
-
     def _do_set(self, stmt: SetVar) -> None:
         value = self._eval(stmt.value)
         if stmt.target is not None:
@@ -536,11 +519,9 @@ class Executor:
                               f"(got {memory.type_name(value)})", node)
         return value
 
-    # ── IF ────────────────────────────────────────────────────────────────────
-
     def _do_if(self, stmt: IfBlock) -> None:
         cond = stmt.cond
-        if cond is None:          # programmatically built v0.3 node
+        if cond is None:          # programmatically built node without a parsed condition
             cond = Binary(op=stmt.op, left=BareIdent(name=stmt.var_name, strict="if",
                                                      line=stmt.line, file=stmt.file),
                           right=stmt.cmp_value, line=stmt.line, col=stmt.col, file=stmt.file)
@@ -556,8 +537,6 @@ class Executor:
                 return
         if stmt.else_body:
             self._exec_block(stmt.else_body)
-
-    # ── Loops ─────────────────────────────────────────────────────────────────
 
     def _int_count(self, value: Any, what: str, node: Any) -> int:
         if isinstance(value, str):
@@ -642,8 +621,6 @@ class Executor:
 
     def _do_continue(self, stmt: ContinueStmt) -> None:
         raise _ContinueSignal()
-
-    # ── COMMAND ───────────────────────────────────────────────────────────────
 
     def _do_command(self, cmd: Command) -> None:
         qual = self.program.lookup(self._frame.unit, cmd.name) if self.program else None
@@ -760,8 +737,6 @@ class Executor:
             return v
         return value
 
-    # ── Functions ─────────────────────────────────────────────────────────────
-
     def _call_function(self, fn: FuncDef, qual: str, args: List[Any], node: Any) -> Any:
         if len(args) != len(fn.params):
             raise self._error(
@@ -804,8 +779,6 @@ class Executor:
 
     def _do_noop(self, stmt: Any) -> None:
         """FUNC / IMPORT are handled by the linker."""
-
-    # ── INCLUDE (run-time, unlinked pipelines) ────────────────────────────────
 
     def check_include_path(self, inc_path: Path, stmt: IncludeStmt) -> None:
         """Hook for embedders to restrict which files INCLUDE may read."""
@@ -856,8 +829,6 @@ class Executor:
             self._exec_block(stmts)
         finally:
             self._include_stack.pop()
-
-    # ── ASSERT ────────────────────────────────────────────────────────────────
 
     def _image_subject(self, name: str, node: Any, label: str = "ASSERT") -> Any:
         if self.image is None:
@@ -914,7 +885,7 @@ class Executor:
 
     def _do_assert(self, stmt: AssertStmt) -> None:
         cond = stmt.cond
-        if cond is None:          # programmatically built v0.4 node
+        if cond is None:          # programmatically built node without a parsed condition
             cond = Binary(op=stmt.op,
                           left=BareIdent(name=stmt.subject, strict="assert",
                                          line=stmt.line, file=stmt.file),
@@ -979,8 +950,6 @@ class Executor:
         if self.verbose:
             print(f"  ✗  VERDICT FAIL  {message or ''}".rstrip())
 
-    # ── ROI ───────────────────────────────────────────────────────────────────
-
     def _do_roi(self, stmt: RoiBlock) -> None:
         """Execute body commands on a cropped region, then paste result back."""
         if self.image is None:
@@ -1041,8 +1010,6 @@ class Executor:
                               f"x={short_repr(x)} y={short_repr(y)}", stmt)
         with self.origins.frame(x, y, stmt.line, stmt.file):
             self._exec_block(stmt.body)
-
-    # ── Buffers & pointers ────────────────────────────────────────────────────
 
     def _slots(self) -> Dict[str, Any]:
         return self.context["checkpoints"]
@@ -1218,8 +1185,6 @@ class Executor:
         if isinstance(v, bool) or not isinstance(v, int):
             raise self._error(f"index must be an integer, got {memory.type_name(v)} {v!r}", node)
         return v
-
-    # ── Expression evaluation ─────────────────────────────────────────────────
 
     def _eval(self, node: Any) -> Any:
         if not isinstance(node, Expr):
@@ -1398,8 +1363,6 @@ class Executor:
     def _ev_slice(self, node: Slice) -> Any:
         raise self._error("a slice (a:b) is only valid inside [...]", node)
 
-    # ── Value helpers ─────────────────────────────────────────────────────────
-
     def _plain(self, value: Any, allow_ref: bool = False) -> Any:
         """Unwrap image dicts; pointers must be dereferenced explicitly."""
         if isinstance(value, dict) and "_image" in value:
@@ -1425,8 +1388,6 @@ class Executor:
             return value.astype(np.uint8) * 255
         return value.copy()
 
-    # ── Dispatch tables ───────────────────────────────────────────────────────
-
     _HANDLERS = {
         SetVar: _do_set, IfBlock: _do_if, RepeatBlock: _do_repeat,
         WhileBlock: _do_while, ForBlock: _do_for, BreakStmt: _do_break,
@@ -1445,8 +1406,6 @@ class Executor:
         Call: _ev_call, AsType: _ev_astype, Slice: _ev_slice,
     }
 
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _cond_text(node: Any) -> str:
     text = expr_source(node)
@@ -1475,7 +1434,7 @@ def display_value(v: Any, compared: Sequence[Any] = ()) -> str:
 def _fit_channels(canvas: np.ndarray, region: np.ndarray, promote_canvas: bool = True):
     """Make *region* channel-compatible with *canvas* (gray ↔ BGR).
 
-    ROI promotes a gray canvas to BGR (v0.4 behaviour); WITH writes into a
+    ROI promotes a gray canvas to BGR ; WITH writes into a
     fixed buffer, so there the region is converted to gray instead.
     """
     import cv2

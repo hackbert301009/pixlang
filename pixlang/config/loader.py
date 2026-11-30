@@ -1,6 +1,6 @@
 # pixlang/config/loader.py
 """
-PixLang Project Configuration  v0.5
+PixLang Project Configuration
 ═════════════════════════════════════
 
 Reads a `pixlang.toml` file from the pipeline directory (or any parent)

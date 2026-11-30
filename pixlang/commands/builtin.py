@@ -5,7 +5,7 @@ Built-in PixLang commands backed by OpenCV + NumPy.
 Each function signature:
     fn(image: np.ndarray | dict | None, *args[, _ctx]) -> np.ndarray | dict
 
-Conventions shared by all built-ins (v0.5):
+Conventions shared by all built-ins:
 
 * **Metadata** — an image may travel as a "wrapped" dict ``{"_image": arr, ...meta}``
   (e.g. ``contours`` from FIND_CONTOURS). Every built-in that returns a bare
@@ -110,8 +110,6 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
 def register_all(r: CommandRegistry):
     """Wire all built-ins into the given registry."""
 
-    # ── I/O ──────────────────────────────────────────────────────────────────
-
     @_command(r, "LOAD", fresh=True, paths={"path": "read"})
     def cmd_load(image, path: str):
         """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
@@ -135,8 +133,6 @@ def register_all(r: CommandRegistry):
         img, _ = unwrap(image)
         write_image("SAVE", str(path), img)
         return image  # pass through unchanged
-
-    # ── Geometry ─────────────────────────────────────────────────────────────
 
     @_command(r, "RESIZE")
     def cmd_resize(image, width: int, height: int):
@@ -219,8 +215,6 @@ def register_all(r: CommandRegistry):
             )
         return cv2.flip(img, axis)
 
-    # ── Color ─────────────────────────────────────────────────────────────────
-
     @_command(r, "GRAYSCALE")
     def cmd_grayscale(image):
         """GRAYSCALE  — converts to single-channel grayscale."""
@@ -272,8 +266,6 @@ def register_all(r: CommandRegistry):
                 f = np.zeros_like(f)
             out = cast(f, color.dtype)
         return merge_alpha(out, alpha)
-
-    # ── Thresholding ──────────────────────────────────────────────────────────
 
     @_command(r, "THRESHOLD")
     def cmd_threshold(image, value: float, mode: str = "binary"):
@@ -440,8 +432,6 @@ def register_all(r: CommandRegistry):
               f"min={img.min()}  max={img.max()}")
         return image
 
-    # ── HEATMAP ───────────────────────────────────────────────────────────────
-
     _COLORMAPS = {
         "jet":     cv2.COLORMAP_JET,
         "inferno": cv2.COLORMAP_INFERNO,
@@ -480,8 +470,6 @@ def register_all(r: CommandRegistry):
         normalised = cv2.normalize(gray, None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)
         colored = cv2.applyColorMap(normalised, _COLORMAPS[cmap_key])
         return wrap(colored, meta)
-
-    # ── DRAW_TEXT ─────────────────────────────────────────────────────────────
 
     _FONT_MAP = {
         "simplex":    cv2.FONT_HERSHEY_SIMPLEX,
@@ -539,8 +527,6 @@ def register_all(r: CommandRegistry):
                            float(scale), colour, max(1, int(thickness)))
         return wrap(canvas, meta)
 
-    # ── CHECKPOINT / OVERLAY ──────────────────────────────────────────────────
-
     @_command(r, "CHECKPOINT", buffers=("{name}",))
     def cmd_checkpoint(image, name: str = "default", _ctx: dict = None):
         """CHECKPOINT [name]  — save a named snapshot of the current image state.
@@ -591,8 +577,6 @@ def register_all(r: CommandRegistry):
         merged.update(current_meta)
         return wrap(merge_alpha(out, base_alpha), merged)
 
-
-# ── Helpers ────────────────────────────────────────────────────────────────────
 
 _THRESH_MODES = {
     "binary": cv2.THRESH_BINARY, "inv": cv2.THRESH_BINARY_INV,
@@ -766,12 +750,8 @@ def _put_text(canvas: np.ndarray, text: str, origin: tuple, font: int, scale: fl
     return cast(canvas.astype(np.float64) * (1 - cov) + col * cov, canvas.dtype)
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# v0.3 — utility, statistics, percentage resizing
-# ══════════════════════════════════════════════════════════════════════════════
-
 def register_v03(r):
-    """Register v0.3 utility commands into an existing registry."""
+    """Register HISTOGRAM_SAVE, PIPELINE_STATS and RESIZE_PERCENT into an existing registry."""
 
     @_command(r, "RESIZE_PERCENT")
     def cmd_resize_percent(image, pct: float):
@@ -889,12 +869,8 @@ def register_v03(r):
         return image
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# v0.4
-# ══════════════════════════════════════════════════════════════════════════════
-
 def register_v04(r):
-    """Register v0.4 commands into an existing registry."""
+    """Register AUTO_CROP, BLEND and COMPARE into an existing registry."""
 
     @_command(r, "COMPARE", buffers=("diff",))
     def cmd_compare(image, checkpoint_name: str = "default", _ctx: dict = None):

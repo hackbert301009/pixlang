@@ -93,8 +93,6 @@ log = logging.getLogger(__name__)
 
 _default_app: Flask | None = None
 
-# ── Path constants ────────────────────────────────────────────────────────────
-
 STATIC_DIR     = Path(__file__).parent / "static"
 EXAMPLES_DIR   = Path(__file__).parent.parent.parent / "examples"
 WORKSPACE_FILE = Path.home() / ".pixlang_editor_workspace.json"
@@ -112,8 +110,6 @@ MAX_LISTED_FILES   = 500
 _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox",
               ".mypy_cache", ".pytest_cache", "build", "dist", ".idea", ".vscode"}
-
-# ── Command categories (fallback when CommandInfo has no .category) ───────────
 
 _COMMAND_CATEGORIES: dict[str, list[str]] = {
     "IO":          ["LOAD", "SAVE", "PRINT_INFO", "LOAD_GLOB", "SAVE_EACH"],
@@ -134,10 +130,6 @@ _CMD_TO_CATEGORY: dict[str, str] = {
 _OPERATORS = ["==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%",
               "&", "|", "^", "~", "<<", ">>", "=", "&&", "||", "!"]
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Value / label formatting (never leak Python reprs into the UI)
-# ══════════════════════════════════════════════════════════════════════════════
 
 def fmt_value(v: Any, depth: int = 0) -> str:
     """Render an AST argument the way it would be written in PixLang."""
@@ -213,10 +205,6 @@ def _kw_from_class(node: Any) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Flow graph builder
-# ══════════════════════════════════════════════════════════════════════════════
-
 _BRANCH_LABELS = {"body": "body", "else_body": "else", "orelse": "else",
                   "then_body": "then", "elifs": "elif", "branches": "branch"}
 
@@ -232,8 +220,6 @@ class FlowBuilder:
     def new_id(self, prefix: str = "n") -> str:
         self._n += 1
         return f"{prefix}_{self._n}"
-
-    # ── tree ──────────────────────────────────────────────────────────────────
 
     def tree(self, stmts: Iterable[Any]) -> list[dict]:
         return [self._item(s) for s in stmts if s is not None]
@@ -400,8 +386,6 @@ class FlowBuilder:
             return "Function"
         return "Statement"
 
-    # ── flat graph (legacy) ───────────────────────────────────────────────────
-
     def flat(self, stmts: list) -> tuple[list, list, str | None, str | None]:
         return _flatten(self.tree(stmts), self)
 
@@ -479,21 +463,6 @@ def _serialize_stmts(stmts: list) -> tuple[list, list, str | None, str | None]:
 
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Error location helpers
-# ══════════════════════════════════════════════════════════════════════════════
-
-
-
-
-
-
-
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Image helpers
-# ══════════════════════════════════════════════════════════════════════════════
 
 
 
@@ -507,9 +476,12 @@ def _serialize_stmts(stmts: list) -> tuple[list, list, str | None, str | None]:
 
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Command metadata
-# ══════════════════════════════════════════════════════════════════════════════
+
+
+
+
+
+
 
 def _param_list(info: CommandInfo) -> list[dict]:
     out = []
@@ -572,10 +544,6 @@ def _keywords() -> list[str]:
     return sorted(KEYWORDS)
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Templates
-# ══════════════════════════════════════════════════════════════════════════════
-
 def new_file_template(file_dir: Path, workspace_root: Path) -> str:
     """A pipeline that runs out of the box from ``file_dir``."""
     if SAMPLE_IMAGE.exists():
@@ -593,22 +561,17 @@ LOAD "{src}"
 RESIZE $size 480
 CHECKPOINT "original"
 
-# ── Edges ─────────────────────────────────
 GRAYSCALE
 BLUR 5
 CANNY 60 160
 DILATE 3 1
 
-# ── Composite back onto the original ──────
 OVERLAY "original" 0.6
 
 SAVE "out/result.png"
 """
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Run result payload (shared by /api/run and the step debugger)
-# ══════════════════════════════════════════════════════════════════════════════
 
 
 
@@ -620,11 +583,6 @@ SAVE "out/result.png"
 
 
 
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# App factory
-# ══════════════════════════════════════════════════════════════════════════════
 
 def create_app(workspace: str | os.PathLike | None = None, *,
                token: str | None = None,
@@ -664,8 +622,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         idle_timeout=DEFAULT_IDLE_TIMEOUT_S if debug_idle_timeout is None
         else float(debug_idle_timeout))
     app.config["PIXLANG_DEBUG"] = dbg
-
-    # ── security ──────────────────────────────────────────────────────────────
 
     def _host_ok(host: str | None) -> bool:
         if not host:
@@ -732,8 +688,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             abort(413)
         return code
 
-    # ── path helpers ──────────────────────────────────────────────────────────
-
     def _ws_path(rel: Any, must_exist: bool = False) -> Path | None:
         """Resolve a workspace-relative .pxl path, or None when invalid."""
         if not isinstance(rel, str) or not rel.strip():
@@ -775,8 +729,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         base = p.parent if p is not None else root
         return p, PathGuard(base, [root, ex_dir], [root], fallback_dir=root)
 
-    # ── routes: shell ─────────────────────────────────────────────────────────
-
     @app.route("/")
     def index() -> Any:
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
@@ -790,8 +742,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         return jsonify({"workspace": str(root), "workspace_name": root.name or str(root),
                         "examples_dir": str(ex_dir), "run_timeout": app.config["PIXLANG_RUN_TIMEOUT"],
                         "command_count": len(reg)})
-
-    # ── routes: language ──────────────────────────────────────────────────────
 
     @app.route("/api/language")
     def api_language() -> Any:
@@ -817,8 +767,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                            "doc": meta["summary"], "example": meta["usage"],
                            "usage": meta["usage"], "params": meta["params"]})
         return jsonify({"commands": result})
-
-    # ── routes: analysis ──────────────────────────────────────────────────────
 
     @app.route("/api/lint", methods=["POST"])
     def api_lint() -> Any:
@@ -855,8 +803,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         tree = FlowBuilder().tree(body)
         nodes, edges, _, _ = _flatten(tree, FlowBuilder())
         return jsonify({"nodes": nodes, "edges": edges, "tree": tree})
-
-    # ── routes: run ───────────────────────────────────────────────────────────
 
     @app.route("/api/run", methods=["POST"])
     def api_run() -> Any:
@@ -941,8 +887,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         resp = Response(data, mimetype="image/png")
         resp.headers["Cache-Control"] = "private, max-age=3600, immutable"
         return resp
-
-    # ── routes: step debugger ─────────────────────────────────────────────────
 
     def _session(sid: str) -> Any:
         s = dbg.get(sid) if re.fullmatch(r"[0-9a-f]{32}", sid) else None
@@ -1039,8 +983,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             return _err("expr must be a string", 400)
         return jsonify(s.evaluate_paused(expr))
 
-    # ── routes: files ─────────────────────────────────────────────────────────
-
     @app.route("/api/files")
     def api_files() -> Any:
         files: list[dict] = []
@@ -1098,8 +1040,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         d = p.parent if p is not None else root
         return jsonify({"code": new_file_template(d, root)})
 
-    # ── routes: examples ──────────────────────────────────────────────────────
-
     @app.route("/api/examples")
     def api_examples() -> Any:
         examples = []
@@ -1122,8 +1062,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         if not path.is_file():
             return jsonify({"error": f"Example '{safe}' not found"}), 404
         return jsonify({"code": path.read_text(encoding="utf-8"), "name": safe})
-
-    # ── routes: legacy workspace blob ─────────────────────────────────────────
 
     @app.route("/api/workspace/save", methods=["POST"])
     def api_workspace_save() -> Any:

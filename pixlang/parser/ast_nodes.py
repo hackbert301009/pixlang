@@ -1,5 +1,5 @@
 """
-AST node definitions for PixLang v0.5.
+AST node definitions for PixLang.
 
 Every node carries a source location: ``line`` (1-based), ``col`` (1-based)
 and ``file`` (None for in-memory sources). Nodes holding a statement list
@@ -53,8 +53,6 @@ class ASTNode:
         from .errors import SourceLoc
         return SourceLoc(self.file, self.line, self.col)
 
-
-# ── Expressions ───────────────────────────────────────────────────────────────
 
 @dataclass
 class Expr(ASTNode):
@@ -206,8 +204,6 @@ class AsType(Expr):
     def to_source(self) -> str:
         return f"{expr_source(self.value)} AS {self.dtype}"
 
-
-# ── Statements ────────────────────────────────────────────────────────────────
 
 @dataclass
 class Command(ASTNode):
@@ -463,8 +459,6 @@ Statement = Union[
     RoiBlock, FrameBlock, WithBlock, FuncDef, ReturnStmt, GlobalStmt, ImportStmt, AllocStmt, BufStmt, UseStmt, FreeStmt,
 ]
 
-
-# ── Generic traversal helpers ─────────────────────────────────────────────────
 
 def iter_child_bodies(stmt: Any) -> Iterator[List[Any]]:
     """Yield every nested statement list of *stmt* (body, elif bodies, else)."""

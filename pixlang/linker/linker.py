@@ -1,6 +1,6 @@
 # pixlang/linker/linker.py
 """
-PixLang Linker  v0.5
+PixLang Linker
 ═════════════════════
 
 Turns one or more .pxl files into a single LinkedProgram the Executor can run
@@ -54,8 +54,6 @@ from pixlang.parser.errors import PixLinkError, format_diagnostic
 
 ENTRY_KEY = "<input>"
 
-
-# ── Data types ────────────────────────────────────────────────────────────────
 
 @dataclass
 class LinkDiagnostic:
@@ -174,8 +172,6 @@ def _relative_key(key: str) -> str:
         return key
 
 
-# ── Linker ────────────────────────────────────────────────────────────────────
-
 class Linker:
     """Compile and link PixLang units.
 
@@ -189,8 +185,6 @@ class Linker:
         self.registry = registry
         self.search_paths = [Path(p) for p in (search_paths or [])]
         self.guard = guard      # optional pixlang.commands.confine.PathGuard
-
-    # ── Public API ────────────────────────────────────────────────────────────
 
     def link(self, path, raise_on_error: bool = True) -> LinkedProgram:
         """Compile *path* and everything it imports/includes into a program."""
@@ -240,8 +234,6 @@ class Linker:
                                diagnostics=errors, line=errors[0].line,
                                col=errors[0].col, file=errors[0].file)
         return sub.body
-
-    # ── Compile ───────────────────────────────────────────────────────────────
 
     def _error(self, code: str, msg: str, node: Any = None, file=None, line=0, col=0):
         if node is not None:
@@ -333,8 +325,6 @@ class Linker:
                     body[:] = self._splice(body, cur, stack, False, unit)
             out.append(stmt)
         return out
-
-    # ── Link ──────────────────────────────────────────────────────────────────
 
     def _resolve_module(self, imp: ImportStmt, unit: ObjectUnit) -> Optional[Path]:
         bases = []
@@ -428,8 +418,6 @@ class Linker:
                 for name in mod.exports:
                     table[f"{alias}.{name}"] = mod.qualname(name)
 
-    # ── Reference checks ──────────────────────────────────────────────────────
-
     def _check_refs(self, program: LinkedProgram) -> None:
         for key, unit in program.units.items():
             table = program.symbols.get(key, {})
@@ -507,8 +495,6 @@ def _suggest(name: str, pool: Sequence[str]) -> str:
     close = difflib.get_close_matches(name, list(pool), n=3, cutoff=0.6)
     return f" (did you mean {', '.join(close)}?)" if close else ""
 
-
-# ── Convenience ───────────────────────────────────────────────────────────────
 
 def link(path, registry=None, search_paths=None, raise_on_error: bool = True) -> LinkedProgram:
     """Link the .pxl file at *path*; search paths default to pixlang.toml's

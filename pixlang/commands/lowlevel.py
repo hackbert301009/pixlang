@@ -1,6 +1,6 @@
 # pixlang/commands/lowlevel.py
 """
-v0.5 commands — hardware-near image manipulation.
+Hardware-near image manipulation commands.
 
 Groups:
   Depth     CONVERT_DEPTH, CONVERT_SCALE
@@ -74,8 +74,6 @@ _DEPTHS = {
 RAW_FORMATS = ("gray8", "rgb565", "rgb888", "bgr888", "rgba8888")
 _BPP = {"gray8": 1, "rgb565": 2, "rgb888": 3, "bgr888": 3, "rgba8888": 4}
 
-
-# ── Shared helpers ────────────────────────────────────────────────────────────
 
 def _require_int_image(cmd: str, img: np.ndarray) -> None:
     if not (np.issubdtype(img.dtype, np.integer) or img.dtype == np.bool_):
@@ -252,9 +250,7 @@ def floyd_steinberg(img: np.ndarray, levels: int = 2) -> np.ndarray:
 
 
 def register_v05(r):
-    """Register the v0.5 hardware-near command set."""
-
-    # ── Depth ─────────────────────────────────────────────────────────────────
+    """Register the hardware-near command set."""
 
     @_command(r, "CONVERT_DEPTH")
     def cmd_convert_depth(image, depth: str, scale: float = None):
@@ -310,8 +306,6 @@ def register_v05(r):
         if img.dtype.itemsize == 1:
             return img.copy()
         return img.byteswap()
-
-    # ── Bitwise ───────────────────────────────────────────────────────────────
 
     def _bitwise(cmd, op):
         def fn(image, operand, _ctx: dict = None):
@@ -384,8 +378,6 @@ def register_v05(r):
         out = img.copy()
         out[~m] = 0
         return out
-
-    # ── LUT ───────────────────────────────────────────────────────────────────
 
     @_command(r, "GAMMA")
     def cmd_gamma(image, g: float):
@@ -484,8 +476,6 @@ def register_v05(r):
         img, _ = unwrap(image)
         return _apply_lut_color(img, lambda c: floyd_steinberg(c, levels))
 
-    # ── Channels ──────────────────────────────────────────────────────────────
-
     @_command(r, "EXTRACT_CHANNEL")
     def cmd_extract_channel(image, n: int):
         """EXTRACT_CHANNEL n  — keep channel n (0=B, 1=G, 2=R, 3=A) as a gray image."""
@@ -543,8 +533,6 @@ def register_v05(r):
         if not 0 <= v <= top:
             raise CommandError("ADD_ALPHA", f"value must be in 0..{top}, got {value}")
         return np.dstack([color, np.full(color.shape[:2], v, dtype=color.dtype)])
-
-    # ── Raw / embedded ────────────────────────────────────────────────────────
 
     @_command(r, "SAVE_RAW", paths={"path": "write"})
     def cmd_save_raw(image, path: str, fmt: str = "rgb888", endian: str = "le"):
@@ -635,8 +623,6 @@ def register_v05(r):
         _ensure_parent(path, "EXPORT_C_ARRAY").write_text(text)
         return image
 
-    # ── Analysis ──────────────────────────────────────────────────────────────
-
     @_command(r, "STATS", defines=("{prefix}_mean", "{prefix}_std", "{prefix}_min", "{prefix}_max",
                                    "{prefix}_width", "{prefix}_height", "{prefix}_channels"))
     def cmd_stats(image, prefix: str = "stats", _ctx: dict = None):
@@ -711,8 +697,6 @@ def register_v05(r):
             other = cast(other.astype(np.float64) * (value_max(img) / value_max(other)),
                           img.dtype)
         return _cv("ABSDIFF", img, cv2.absdiff, img, other)
-
-    # ── Classic CV ────────────────────────────────────────────────────────────
 
     _TO_BGR = {"hsv": cv2.COLOR_HSV2BGR, "lab": cv2.COLOR_LAB2BGR,
                "ycrcb": cv2.COLOR_YCrCb2BGR, "rgb": cv2.COLOR_RGB2BGR}

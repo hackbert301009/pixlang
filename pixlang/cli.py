@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# pixlang/cli.py  v0.5
+# pixlang/cli.py
 """
 PixLang CLI
 
@@ -184,8 +184,6 @@ def main(argv=None):
     handler()
 
 
-# ── shared option handling ────────────────────────────────────────────────────
-
 def parse_var(spec: str, code: int = 1):
     """``key=value`` → (key, typed value): int, float, true/false, else string."""
     if "=" not in spec:
@@ -225,8 +223,6 @@ def _make_loader(args, path: Path, cfg):
     trust = bool(args.trust_plugins) or trust_from_config(path.parent)
     return PluginLoader(registry, trust_local=trust)
 
-
-# ── run / batch ───────────────────────────────────────────────────────────────
 
 def _cmd_run(args, force_batch: bool = False):
     from pixlang import Executor, registry
@@ -413,8 +409,6 @@ def _cmd_lint(filepath, var_specs=()):
         print(f"{S.yellow}{summary}{S.reset}")
 
 
-# ── watch ─────────────────────────────────────────────────────────────────────
-
 def _cmd_watch(args):
     from pixlang import registry
     from pixlang.config import load_config
@@ -429,8 +423,6 @@ def _cmd_watch(args):
             plugin_loader=loader if loader is not None else False,
             variables=_variables(cfg, args.var, EXIT_ERROR)).run()
 
-
-# ── validate ──────────────────────────────────────────────────────────────────
 
 def _cmd_validate(filepath, var_specs=()):
     path     = _require_file(filepath)
@@ -470,8 +462,6 @@ def _dump_stmts(stmts, indent=4):
                     _dump_stmts([v for v in value if isinstance(v, ASTNode)], indent + 4)
 
 
-# ── link ──────────────────────────────────────────────────────────────────────
-
 def _cmd_link(filepath, show_map=False):
     from pixlang import registry
     from pixlang.config import load_config
@@ -501,8 +491,6 @@ def _cmd_link(filepath, show_map=False):
     _success("Link OK.")
 
 
-# ── commands ──────────────────────────────────────────────────────────────────
-
 def _cmd_list_commands(source_filter, category_filter=None):
     from pixlang import registry
     S = Style()
@@ -530,8 +518,6 @@ def _cmd_list_commands(source_filter, category_filter=None):
         print()
 
 
-# ── plugins ───────────────────────────────────────────────────────────────────
-
 def _cmd_plugins(trust: bool = False):
     from pixlang import registry
     from pixlang.plugins import PluginLoader, trust_from_config
@@ -558,8 +544,6 @@ def _cmd_plugins(trust: bool = False):
         print(f"  {S.yellow}-{S.reset}  {S.bold}{p.stem}{S.reset}  {S.dim}[directory, not trusted]{S.reset}")
         print(f"       path     : {p}\n")
 
-
-# ── new ───────────────────────────────────────────────────────────────────────
 
 def _cmd_new(name: str):
     """Scaffold a minimal but complete project that runs as printed."""
@@ -593,22 +577,17 @@ LOAD "images/input.png"
 RESIZE 640 480
 PRINT_INFO
 
-# ── Pre-processing ────────────────────────────────────────────────────────────
 GRAYSCALE
 BLUR 5
 
-# ── Analysis ──────────────────────────────────────────────────────────────────
 THRESHOLD_OTSU
 FIND_CONTOURS
 DRAW_BOUNDING_BOXES
 
-# ── Custom command from pipeline.plugins.py ──────────────────────────────────
 CUSTOM_CMD
 
-# ── Annotation ────────────────────────────────────────────────────────────────
 DRAW_TEXT "{safe_title}" 12 35 1.0 255 255 255 2 "duplex"
 
-# ── Output ────────────────────────────────────────────────────────────────────
 SAVE "output/result.png"
 """
 
@@ -684,8 +663,6 @@ Edit `pipeline.plugins.py`. It is loaded because `pixlang.toml` sets
     print("  3. Replace images/input.png with your own image")
 
 
-# ── editor ────────────────────────────────────────────────────────────────────
-
 def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
                 timeout: float = 30.0, no_plugins: bool = False):
     try:
@@ -724,8 +701,6 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
     # use_reloader=False prevents double-import of the command registry
     app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)
 
-
-# ── Shared utilities ──────────────────────────────────────────────────────────
 
 _BANNER = """
   ██████╗ ██╗██╗  ██╗██╗      █████╗ ███╗   ██╗ ██████╗

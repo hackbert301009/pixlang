@@ -74,8 +74,6 @@ class CommandInfo:
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
 
-    # ── Derived metadata ────────────────────────────────────────────────────
-
     @property
     def _arg_params(self) -> List[inspect.Parameter]:
         if self.signature is None:
@@ -245,8 +243,6 @@ class CommandRegistry:
         self._commands: Dict[str, CommandInfo] = {}
         self._origin_stack: List[str] = []
 
-    # ── Registration ─────────────────────────────────────────────────────────
-
     def register(self, name: str, *, source: str = "builtin", allow_override: bool = False,
                  category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
                  geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
@@ -356,8 +352,6 @@ class CommandRegistry:
                 info = self._commands.get(key)
         return sorted(set(removed))
 
-    # ── Lookup ───────────────────────────────────────────────────────────────
-
     def _unknown(self, key: str) -> UnknownCommandError:
         suggestions = self._suggestions(key)
         hint = f"  Did you mean: {', '.join(suggestions)}?" if suggestions else ""
@@ -416,8 +410,6 @@ class CommandRegistry:
             result = info.fn(image, *args)
         return _settle_geometry(info, image, _carry_meta(info.fn, image, result))
 
-    # ── Introspection ─────────────────────────────────────────────────────────
-
     def list_commands(self) -> List[str]:
         return sorted(self._commands.keys())
 
@@ -445,8 +437,6 @@ class CommandRegistry:
         return found
 
 
-# ── Errors ────────────────────────────────────────────────────────────────────
-
 class ConflictError(Exception):
     """Raised when two sources try to register the same command name."""
 
@@ -460,8 +450,6 @@ class UnknownCommandError(NameError):
         self.command = name
         self.suggestions = list(suggestions or [])
 
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _type_name(ann: Any) -> str:
     if ann is inspect.Parameter.empty:

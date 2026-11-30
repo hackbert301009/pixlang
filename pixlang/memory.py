@@ -31,8 +31,6 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-# ── dtypes ────────────────────────────────────────────────────────────────────
-
 DTYPES: Dict[str, np.dtype] = {
     "u8":  np.dtype(np.uint8),   "i8":  np.dtype(np.int8),
     "u16": np.dtype(np.uint16),  "i16": np.dtype(np.int16),
@@ -60,8 +58,6 @@ def dtype_name(dt: np.dtype) -> str:
     return _DTYPE_NAMES.get(np.dtype(dt), str(dt))
 
 
-# ── Slot storage helpers ──────────────────────────────────────────────────────
-
 def slot_array(entry: Any) -> Optional[np.ndarray]:
     """Extract the ndarray from a checkpoint/buffer entry of any form."""
     if isinstance(entry, np.ndarray):
@@ -77,8 +73,6 @@ def make_slot_entry(arr: np.ndarray) -> Tuple[np.ndarray, dict]:
     """Build a slot entry in the same shape CHECKPOINT uses."""
     return (arr, {})
 
-
-# ── Pointers ──────────────────────────────────────────────────────────────────
 
 @dataclass(eq=False)
 class Ref:
@@ -115,8 +109,6 @@ def _fmt_index(i: Any) -> str:
     return str(i)
 
 
-# ── Attributes ────────────────────────────────────────────────────────────────
-
 BUFFER_ATTRS = ("width", "height", "channels", "dtype", "nbytes", "stride",
                 "itemsize", "size", "addr", "ndim", "shape")
 
@@ -148,8 +140,6 @@ def buffer_attr(arr: np.ndarray, name: str) -> Any:
     raise AttributeError(
         f"buffer has no attribute '{name}'. Valid: {', '.join(BUFFER_ATTRS)}")
 
-
-# ── Scalar / array conversion ─────────────────────────────────────────────────
 
 def to_python(value: Any) -> Any:
     """Convert numpy scalars / 0-d arrays to plain Python values."""
@@ -187,8 +177,6 @@ def store_cast(target: np.ndarray, value: Any) -> Any:
     return value
 
 
-# ── Operators ─────────────────────────────────────────────────────────────────
-
 _ARITH = {
     "+": operator.add, "-": operator.sub, "*": operator.mul,
     "/": operator.truediv, "//": operator.floordiv, "%": operator.mod,
@@ -213,7 +201,7 @@ def type_name(v: Any) -> str:
 
 
 def coerce_for_compare(v: Any) -> Any:
-    """Legacy v0.3 rule: make strings numeric when possible."""
+    """Legacy rule: make strings numeric when possible."""
     if isinstance(v, (int, float, np.ndarray, np.generic)):
         return v
     if isinstance(v, str):
@@ -226,7 +214,7 @@ def coerce_for_compare(v: Any) -> Any:
 
 
 def compare(op: str, a: Any, b: Any) -> Any:
-    """Comparison with v0.3 string→number coercion; clear error on mismatch."""
+    """Comparison with legacy string→number coercion; clear error on mismatch."""
     fn = _COMPARE[op]
     if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
         return fn(a, b)

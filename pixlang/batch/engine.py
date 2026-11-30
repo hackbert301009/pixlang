@@ -87,8 +87,6 @@ def static_glob_pattern(pipeline: Any, variables: Optional[dict] = None) -> Opti
     return str(arg)
 
 
-# ── BatchRunner ───────────────────────────────────────────────────────────────
-
 class BatchRunner:
     """
     Run a pipeline once per file matched by its LOAD_GLOB pattern.
