@@ -54,7 +54,9 @@ class Expectation:
 
 def load_expectations(path: Path) -> List[Expectation]:
     try:
-        text = Path(path).read_text(encoding="utf-8-sig", newline="")
+        # Path.read_text only accepts newline= from Python 3.13 on
+        with open(path, encoding="utf-8-sig", newline="") as handle:
+            text = handle.read()
     except OSError as exc:
         raise ExpectationError(f"Cannot read expectations {str(path)!r}: {exc}") from None
     reader = csv.DictReader(text.splitlines())
