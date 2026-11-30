@@ -24,16 +24,11 @@ from pixlang.parser import (
 from pixlang.parser.ast_nodes import (
     AssertStmt,
     Attr,
-    BareIdent,
     Binary,
     Call,
-    Command,
     IfBlock,
     Index,
-    Literal,
-    SetVar,
     Unary,
-    VarRef,
     walk_statements,
 )
 
@@ -247,7 +242,6 @@ class TestExpressionStatements:
         run("SET width 640\nASSERT width == 640")
 
     def test_assert_image_subject(self):
-        import cv2
         ex = Executor(registry=default_registry)
         img = np.zeros((20, 30, 3), np.uint8)
         node = parse("ASSERT width == 30").commands[0]

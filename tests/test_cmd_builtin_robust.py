@@ -6,7 +6,7 @@ import pytest
 from helpers import arr, bgr, bgra, run_command
 
 from pixlang.commands import registry
-from pixlang.commands.builtin import _unwrap, _wrap
+from pixlang.commands.builtin import _wrap
 
 # ── Task 1: HISTOGRAM_SAVE ────────────────────────────────────────────────────
 

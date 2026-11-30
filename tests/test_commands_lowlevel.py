@@ -7,7 +7,7 @@ import pytest
 from helpers import arr, bgr, run_command
 
 from pixlang.commands import registry
-from pixlang.commands.builtin import _unwrap, _wrap
+from pixlang.commands.builtin import _wrap
 from pixlang.executor import Executor
 from pixlang.parser import parse
 

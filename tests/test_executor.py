@@ -8,7 +8,7 @@ import pytest
 from helpers import bgr, gray
 
 from pixlang.commands import registry
-from pixlang.commands.builtin import _unwrap, _wrap
+from pixlang.commands.builtin import _unwrap
 from pixlang.executor import Executor
 from pixlang.parser.ast_nodes import Command, Pipeline
 

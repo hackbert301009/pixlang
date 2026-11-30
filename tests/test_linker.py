@@ -13,7 +13,6 @@ import sys
 import textwrap
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from pixlang.commands import registry as default_registry
@@ -83,7 +82,6 @@ class TestFunctions:
         assert (v["a"], v["b"], v["c"]) == (0, 255, 7)
 
     def test_command_function_receives_and_returns_image(self, probe_reg):
-        import cv2
         src = textwrap.dedent("""\
             FUNC DARKEN(k)
                 PROBE $k

@@ -427,8 +427,8 @@ to rebuild them see `pixlang/editor/static/vendor/BUILD.md`.
 ```bash
 pytest                      # whole suite
 pytest --cov=pixlang        # with coverage
-pytest tests/test_editor.py tests/test_editor_v5.py tests/test_editor_debug.py  # editor + debugger API
-pytest tests/test_v4.py     # v0.4 only
+pytest tests/test_editor.py tests/test_editor_api.py tests/test_editor_debug.py  # editor + debugger API
+pytest tests/test_executor_assert.py  # one subject
 ```
 
 ---
