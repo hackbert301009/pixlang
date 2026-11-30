@@ -62,8 +62,7 @@ from pixlang.parser.ast_nodes import (
 )
 from pixlang.parser.errors import PixSyntaxError
 
-from .rungate import MAX_STDOUT_CHARS, RunGate, RunTicket, capture_thread_stdout
-from .server import (
+from .payload import (
     EDITOR_LIMITS,
     THUMB_MAX_SIDE,
     _as_array,
@@ -74,6 +73,7 @@ from .server import (
     empty_run_payload,
     error_info,
 )
+from .rungate import MAX_STDOUT_CHARS, RunGate, RunTicket, capture_thread_stdout
 
 # ── Limits ────────────────────────────────────────────────────────────────────
 
