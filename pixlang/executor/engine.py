@@ -1489,9 +1489,3 @@ def _fit_channels(canvas: np.ndarray, region: np.ndarray, promote_canvas: bool =
         if canvas.shape[2] == 4:
             region = cv2.cvtColor(region, cv2.COLOR_BGR2BGRA)
     return canvas, region
-
-
-def _coerce_for_compare(v: Any):
-    """Kept for backwards compatibility; see memory.coerce_for_compare."""
-    v = memory.coerce_for_compare(v)
-    return v if isinstance(v, (int, float)) else str(v)

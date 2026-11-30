@@ -466,7 +466,6 @@ class DebugSession:
         self._pauses = 0
         self._touched = time.monotonic()      # last user activity (idle clock)
         self._prev_buffers: dict[str, tuple] = {}
-        self._prev_image_sig: tuple | None = None
         self.watch_exprs = list(watch)
         self._watch_results: list[dict] = []
         self.stmt_lines = {s.line for s in walk_statements(_pipeline_body(pipeline))

@@ -4,9 +4,10 @@
 Generates a synthetic test image for the example pipelines.
 Run: python scripts/make_sample.py
 """
-import numpy as np
-import cv2
 from pathlib import Path
+
+import cv2
+import numpy as np
 
 Path("examples").mkdir(exist_ok=True)
 

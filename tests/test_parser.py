@@ -1,4 +1,3 @@
-# tests/test_parser.py
 """
 Unit tests for the PixLang parser layer.
 """
@@ -7,7 +6,6 @@ import pytest
 from pixlang.parser import parse
 from pixlang.parser.lexer import tokenize
 
-# ── Lexer tests ───────────────────────────────────────────────────────────────
 
 def test_tokenize_basic():
     tokens = tokenize('LOAD "image.png"')
@@ -41,8 +39,6 @@ def test_tokenize_multiline():
     cmds = [t for t in tokens if t.type == "COMMAND"]
     assert [c.value for c in cmds] == ["LOAD", "RESIZE", "GRAYSCALE"]
 
-
-# ── Parser tests ──────────────────────────────────────────────────────────────
 
 def test_parse_single_command():
     pipeline = parse("GRAYSCALE")
@@ -107,8 +103,6 @@ def test_parse_unknown_token_raises():
         parse("load 'lowercase'")  # lowercase COMMAND is invalid
 
 
-# ── Registry tests ────────────────────────────────────────────────────────────
-
 def test_registry_has_core_commands():
     from pixlang.commands import registry
     for cmd in ["LOAD", "SAVE", "RESIZE", "GRAYSCALE", "THRESHOLD",
@@ -121,8 +115,6 @@ def test_registry_unknown_raises():
     with pytest.raises(NameError):
         registry.get("UNKNOWN_COMMAND_XYZ")
 
-
-# ── Backslash continuation tests ──────────────────────────────────────────────
 
 def test_continuation_basic():
     """Backslash at line end joins the next line into the same command."""

@@ -1,4 +1,3 @@
-# tests/test_editor.py
 """
 Test suite for the PixLang visual editor API.
 Uses the Flask test client — no real HTTP server, all in-process.
@@ -33,18 +32,12 @@ def client(tmp_path, monkeypatch):
         yield c
 
 
-# ── helpers ────────────────────────────────────────────────────────────────────
-
 def _make_image(tmp_path, name="img.png", shape=(40, 40, 3)):
     import cv2
     p = tmp_path / name
     cv2.imwrite(str(p), np.zeros(shape, dtype=np.uint8))
     return p
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 1. Serve index
-# ══════════════════════════════════════════════════════════════════════════════
 
 class TestServeIndex:
 
@@ -58,19 +51,15 @@ class TestServeIndex:
         assert b"<!DOCTYPE html>" in r.data.lower() or b"<!doctype html>" in r.data.lower()
 
     def test_static_css_served(self, client):
-        r = client.get("/static/css/editor.css")
-        assert r.status_code == 200
-        assert b"toolbar" in r.data.lower() or b"#toolbar" in r.data
+        with client.get("/static/css/editor.css") as r:
+            assert r.status_code == 200
+            assert b"toolbar" in r.data.lower() or b"#toolbar" in r.data
 
     def test_static_js_app_served(self, client):
-        r = client.get("/static/js/app.js")
-        assert r.status_code == 200
-        assert b"runPipeline" in r.data or b"boot" in r.data
+        with client.get("/static/js/app.js") as r:
+            assert r.status_code == 200
+            assert b"runPipeline" in r.data or b"boot" in r.data
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2. /api/run
-# ══════════════════════════════════════════════════════════════════════════════
 
 class TestRunEndpoint:
 
@@ -142,10 +131,6 @@ class TestRunEndpoint:
         assert r.status_code == 200
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# 3. /api/lint
-# ══════════════════════════════════════════════════════════════════════════════
-
 class TestLintEndpoint:
 
     def test_clean_pipeline_zero_issues(self, client):
@@ -192,10 +177,6 @@ class TestLintEndpoint:
         assert r.status_code == 200
         assert "issues" in r.get_json()
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 4. /api/parse
-# ══════════════════════════════════════════════════════════════════════════════
 
 class TestParseEndpoint:
 
@@ -278,10 +259,6 @@ class TestParseEndpoint:
         assert len(ids) == len(set(ids))
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# 5. /api/commands
-# ══════════════════════════════════════════════════════════════════════════════
-
 class TestCommandsEndpoint:
 
     def test_returns_200(self, client):
@@ -317,10 +294,6 @@ class TestCommandsEndpoint:
             assert cmd["name"] in cmd["signature"], \
                 f"{cmd['name']} signature missing name"
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 6. /api/examples
-# ══════════════════════════════════════════════════════════════════════════════
 
 class TestExamplesEndpoint:
 
@@ -363,10 +336,6 @@ class TestExamplesEndpoint:
         assert r.status_code in (400, 404)
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# 7. /api/workspace
-# ══════════════════════════════════════════════════════════════════════════════
-
 class TestWorkspaceEndpoint:
 
     def test_load_when_no_file_returns_null(self, client):
@@ -399,10 +368,6 @@ class TestWorkspaceEndpoint:
         parsed = json.loads(raw)
         assert parsed["code"] == ws["code"]
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 8. CapturingExecutor + _image_to_b64
-# ══════════════════════════════════════════════════════════════════════════════
 
 class TestCapturingExecutor:
 
@@ -454,10 +419,6 @@ class TestCapturingExecutor:
         decoded = cv2.imdecode(buf, cv2.IMREAD_COLOR)
         assert max(decoded.shape[:2]) <= 1200
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 9. _serialize_stmts (flow diagram unit tests)
-# ══════════════════════════════════════════════════════════════════════════════
 
 class TestFlowDiagram:
 

@@ -1,6 +1,5 @@
-# tests/test_v5_linker.py
 """
-v0.5 language-core tests, part 3: functions, modules and the linker.
+Functions, modules and the linker:
 
   - FUNC (command-style and expression), frames, GLOBAL, RETURN
   - recursion cap with call-stack trace
@@ -14,15 +13,15 @@ import sys
 import textwrap
 from pathlib import Path
 
-import numpy as np
 import pytest
+from helpers import REPO_ROOT
 
 from pixlang.commands import registry as default_registry
 from pixlang.commands.registry import CommandRegistry
 from pixlang.executor import Executor
 from pixlang.linker import LinkedProgram, Linker, link
 from pixlang.parser import PixLinkError, PixRuntimeError, PixSyntaxError, parse
-from pixlang.parser.ast_nodes import FuncDef, ImportStmt
+from pixlang.parser.ast_nodes import BreakStmt, ForBlock, FuncDef, ImportStmt
 
 
 def run(src, reg=None, path=None):
@@ -55,10 +54,6 @@ def probe_reg():
     return reg
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# Functions
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestFunctions:
 
     def test_parse_func(self):
@@ -84,7 +79,6 @@ class TestFunctions:
         assert (v["a"], v["b"], v["c"]) == (0, 255, 7)
 
     def test_command_function_receives_and_returns_image(self, probe_reg):
-        import cv2
         src = textwrap.dedent("""\
             FUNC DARKEN(k)
                 PROBE $k
@@ -207,12 +201,11 @@ class TestFunctions:
 
     def test_break_inside_function_loop(self):
         src = "FUNC f()\nFOR i = 1 TO 10\nIF $i == 3\nBREAK\nENDIF\nEND\nRETURN $i\nENDFUNC"
-        parse(src)
+        (func,) = parse(src).commands
+        loop = func.body[0]
+        assert isinstance(loop, ForBlock)
+        assert isinstance(loop.body[0].body[0], BreakStmt)
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Modules
-# ═════════════════════════════════════════════════════════════════════════════
 
 LIB = """\
     SET lib_k 3
@@ -295,10 +288,6 @@ class TestModules:
         with pytest.raises(PixLinkError, match="only FUNC, SET, GLOBAL and IMPORT"):
             link(main)
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Linker diagnostics
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestLinkerDiagnostics:
 
@@ -423,10 +412,6 @@ class TestLinkerDiagnostics:
         assert "clamp" in text and "-> " in text
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# LinkedProgram execution
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestLinkedProgram:
 
     def test_run_linked_program_without_files(self, tmp_path, probe_reg):
@@ -464,15 +449,11 @@ class TestLinkedProgram:
         assert probe_reg.log == [(2,)]
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# CLI
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestLinkCLI:
 
     def cli(self, *args):
         import os
-        env = dict(os.environ, PYTHONPATH=str(Path.cwd()))
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
         return subprocess.run([sys.executable, "-m", "pixlang.cli", *args],
                               capture_output=True, text=True, env=env)
 

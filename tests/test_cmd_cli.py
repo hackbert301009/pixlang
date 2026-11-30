@@ -1,4 +1,3 @@
-# tests/test_cmd_cli.py
 """CLI: stderr errors, no ANSI off-TTY, --var, plugin trust, scaffold, commands."""
 import os
 import subprocess

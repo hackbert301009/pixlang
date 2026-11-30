@@ -469,10 +469,6 @@ def _builder() -> FlowBuilder:
     return b
 
 
-def _new_id(prefix: str = "n") -> str:
-    return _builder().new_id(prefix)
-
-
 def _reset_id() -> None:
     _tls.builder = FlowBuilder()
 

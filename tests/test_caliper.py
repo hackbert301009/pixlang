@@ -246,4 +246,7 @@ CALIBRATE 0.1
 CALIPER 0 0 120 20 h any 20 1.0 2
 ASSERT $cal_dist_mm > 5.9 and $cal_dist_mm < 6.1
 """
-    Executor(registry=registry).run(parse(source))
+    ex = Executor(registry=registry)
+    ex.run(parse(source))
+    assert ex.context["vars"]["cal_dist_mm"] == pytest.approx(6.0, abs=0.1)
+    assert ex.results == ()   # the ASSERT passed, so nothing is recorded
