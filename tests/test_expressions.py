@@ -45,10 +45,6 @@ def ev(expr, setup=""):
     return ex.context["vars"]["__r"]
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# Locations & diagnostics
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestLocations:
 
     def test_every_node_has_line_col_file(self):
@@ -90,10 +86,6 @@ class TestLocations:
         assert e.line == 2 and "division by zero" in str(e)
         assert e.col == 10          # the operator
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Expression parser
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestExpressionParser:
 
@@ -153,10 +145,6 @@ class TestExpressionParser:
         e = parse_expression("(1 + $x) * f(2)")
         assert parse_expression(e.to_source()).to_source() == e.to_source()
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Expressions in statements
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestExpressionStatements:
 

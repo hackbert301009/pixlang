@@ -1,4 +1,3 @@
-# tests/test_cmd_builtin_robust.py
 """Built-in robustness: histogram, metadata, dtype/alpha handling, validation."""
 import cv2
 import numpy as np
@@ -8,7 +7,6 @@ from helpers import arr, bgr, bgra, run_command
 from pixlang.commands import registry
 from pixlang.commands.builtin import _wrap
 
-# ── Task 1: HISTOGRAM_SAVE ────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("img", [
     bgr(40, 50), bgr(40, 50)[:, :, 0], bgra(40, 50),
@@ -26,8 +24,6 @@ def test_histogram_save_bad_ext_raises(tmp_path):
     with pytest.raises(ValueError, match="extension"):
         run_command("HISTOGRAM_SAVE", bgr(40, 50), str(tmp_path / "noext"))
 
-
-# ── Task 2: metadata preservation ────────────────────────────────────────────
 
 META_CMDS = [
     ("RESIZE", 20, 10), ("CROP", 0, 0, 10, 10), ("ROTATE", 30), ("FLIP", 1),
@@ -62,8 +58,6 @@ def test_load_drops_meta(tmp_path):
     out = run_command("LOAD", {"_image": bgr(40, 50), "contours": [1]}, str(p))
     assert isinstance(out, np.ndarray)
 
-
-# ── Task 3: dtype + alpha ─────────────────────────────────────────────────────
 
 U16 = (bgr(40, 50).astype(np.uint16) * 257)
 F32 = bgr(40, 50).astype(np.float32) / 255.0
@@ -142,8 +136,6 @@ def test_buffer_accepts_raw_and_wrapped():
     run_command("OVERLAY", bgr(40, 50), "raw", 0.5, ctx=ctx)
     run_command("BLEND", bgr(40, 50), "wrapped", 0.5, ctx=ctx)
 
-
-# ── Task 4: validation ───────────────────────────────────────────────────────
 
 def test_crop_clamps_and_errors():
     img = bgr(40, 50)

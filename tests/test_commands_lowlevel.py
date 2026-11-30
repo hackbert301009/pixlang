@@ -20,8 +20,6 @@ def grad(h=48, w=64):
     return np.tile(np.linspace(0, 255, w).astype(np.uint8), (h, 1))
 
 
-# ── Depth ─────────────────────────────────────────────────────────────────────
-
 def test_convert_depth_conventions():
     u8 = np.array([[0, 128, 255]], np.uint8)
     u16 = arr(run_command("CONVERT_DEPTH", u8, "u16"))
@@ -46,8 +44,6 @@ def test_byteswap():
     assert arr(run_command("BYTESWAP", img))[0, 0] == 0x0201
     np.testing.assert_array_equal(arr(run_command("BYTESWAP", bgr(24, 32, seed=1))), bgr(24, 32, seed=1))
 
-
-# ── Bitwise ───────────────────────────────────────────────────────────────────
 
 def test_bitwise_constant_and_buffer():
     img = np.array([[0b10101010, 0xFF]], np.uint8)
@@ -85,8 +81,6 @@ def test_mask():
     out = arr(run_command("MASK", img, "m", ctx=ctx_with(m=(m, {}))))
     assert (out[:, 10:] == 0).all() and (out[:, :10] == img[:, :10]).all()
 
-
-# ── LUT ───────────────────────────────────────────────────────────────────────
 
 def test_gamma_and_posterize():
     img = np.array([[0, 64, 255]], np.uint8)
@@ -144,8 +138,6 @@ def test_dither_matches_reference_scan():
     np.testing.assert_array_equal(out, ref)
 
 
-# ── Channels ──────────────────────────────────────────────────────────────────
-
 def test_channel_ops():
     img = bgr(24, 32, seed=1)
     assert arr(run_command("EXTRACT_CHANNEL", img, 2)).tolist() == img[:, :, 2].tolist()
@@ -161,8 +153,6 @@ def test_channel_ops():
     with pytest.raises(ValueError, match="out of range"):
         run_command("EXTRACT_CHANNEL", img, 3)
 
-
-# ── Raw / embedded ────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("fmt", ["gray8", "rgb888", "bgr888", "rgba8888", "rgb565"])
 @pytest.mark.parametrize("endian", ["le", "be"])
@@ -211,8 +201,6 @@ def test_export_c_array(tmp_path):
         run_command("EXPORT_C_ARRAY", img, str(p), "1bad")
 
 
-# ── Stats & analysis ─────────────────────────────────────────────────────────
-
 def test_stats_into_vars():
     ctx = ctx_with()
     img = np.array([[0, 100], [200, 100]], np.uint8)
@@ -245,8 +233,6 @@ def test_absdiff():
     b = np.array([[30, 100]], np.uint8)
     assert arr(run_command("ABSDIFF", a, "b", ctx=ctx_with(b=b))).tolist() == [[20, 100]]
 
-
-# ── Classic CV ────────────────────────────────────────────────────────────────
 
 def test_cvt_color_roundtrip_and_in_range():
     img = np.zeros((4, 4, 3), np.uint8)

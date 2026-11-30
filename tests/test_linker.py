@@ -53,10 +53,6 @@ def probe_reg():
     return reg
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# Functions
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestFunctions:
 
     def test_parse_func(self):
@@ -207,10 +203,6 @@ class TestFunctions:
         parse(src)
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# Modules
-# ═════════════════════════════════════════════════════════════════════════════
-
 LIB = """\
     SET lib_k 3
     EXPORT FUNC SHARPEN_TWICE(k)
@@ -292,10 +284,6 @@ class TestModules:
         with pytest.raises(PixLinkError, match="only FUNC, SET, GLOBAL and IMPORT"):
             link(main)
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Linker diagnostics
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestLinkerDiagnostics:
 
@@ -420,10 +408,6 @@ class TestLinkerDiagnostics:
         assert "clamp" in text and "-> " in text
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# LinkedProgram execution
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestLinkedProgram:
 
     def test_run_linked_program_without_files(self, tmp_path, probe_reg):
@@ -460,10 +444,6 @@ class TestLinkedProgram:
         ex._run_body(stmts, None)
         assert probe_reg.log == [(2,)]
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# CLI
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestLinkCLI:
 

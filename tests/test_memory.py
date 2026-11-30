@@ -33,10 +33,6 @@ def buf(ex, name):
     return entry[0] if isinstance(entry, tuple) else entry
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# ALLOC / BUF / USE / FREE
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestBuffers:
 
     def test_parse_nodes(self):
@@ -147,10 +143,6 @@ class TestBuffers:
         assert "ALLOC a" in out and "BUF b" in out
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# PEEK / POKE / attributes
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestPeekPoke:
 
     def test_peek_poke(self):
@@ -246,10 +238,6 @@ class TestPeekPoke:
             run("SET a SIZEOF(u7)")
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# Whole-buffer arithmetic
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestBufferArithmetic:
 
     def test_bitwise_mask(self):
@@ -327,10 +315,6 @@ class TestBufferArithmetic:
     def test_scalar_int_ops_are_python_ints(self):
         assert run("SET x 255 + 1").context["vars"]["x"] == 256
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Pointers
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestPointers:
 
@@ -470,10 +454,6 @@ class TestPointers:
         assert (v["s"] == 6).all() and v["s"].shape == (1, 2)
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# AS reinterpretation
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestReinterpret:
 
     def test_parse(self):
@@ -511,10 +491,6 @@ class TestReinterpret:
         with pytest.raises(PixRuntimeError, match="Unknown dtype"):
             run("ALLOC b 4 4\nSET r b AS u7")
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# WITH, ROI
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestWithAndRoi:
 
@@ -592,10 +568,6 @@ class TestWithAndRoi:
         img, _ = _unwrap(ex.image)
         assert img.ndim == 3 and img.shape[:2] == (20, 20)
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Loops
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestLoops:
 

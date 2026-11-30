@@ -1,4 +1,3 @@
-# tests/test_executor.py
 """
 Integration tests for the PixLang execution engine.
 Uses synthetic numpy arrays — no disk I/O required.
@@ -24,8 +23,6 @@ def _pipeline(*cmds) -> Pipeline:
 def _run(pipeline: Pipeline):
     Executor(registry=registry).run(pipeline)
 
-
-# ── Direct command tests ───────────────────────────────────────────────────────
 
 def test_grayscale_returns_2d():
     img = bgr(100, 100)

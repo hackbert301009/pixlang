@@ -1,4 +1,3 @@
-# tests/test_cmd_registry.py
 """Registry: suggestions, UnknownCommandError, arity, coercion, metadata, unregister."""
 import numpy as np
 import pytest

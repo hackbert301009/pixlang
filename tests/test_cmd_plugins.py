@@ -1,4 +1,3 @@
-# tests/test_cmd_plugins.py
 """Plugin loader: opt-in trust, idempotence/reload, rollback, visible errors."""
 import os
 import textwrap
