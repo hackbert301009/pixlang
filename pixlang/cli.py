@@ -45,11 +45,8 @@ PREFLIGHT_CODES = ("PX011", "PARSE")
 
 
 def _version() -> str:
-    try:
-        from pixlang import __version__
-        return __version__
-    except Exception:   # pragma: no cover
-        return "unknown"
+    from pixlang import __version__
+    return __version__
 
 
 def _add_run_options(p: argparse.ArgumentParser) -> None:
@@ -223,7 +220,7 @@ def _make_loader(args, path: Path, cfg):
     """PluginLoader honouring --no-plugins, pixlang.toml and --trust-plugins."""
     from pixlang import registry
     from pixlang.plugins import PluginLoader, trust_from_config
-    if args.no_plugins or not getattr(cfg, "plugins", True):
+    if args.no_plugins or not cfg.plugins:
         return None
     trust = bool(args.trust_plugins) or trust_from_config(path.parent)
     return PluginLoader(registry, trust_local=trust)
@@ -451,7 +448,7 @@ def _dump_stmts(stmts, indent=4):
     S = Style()
     pad = " " * indent
     for s in stmts:
-        line = getattr(s, "line", 0)
+        line = s.line
         if isinstance(s, Command):
             named = f" {s.named}" if s.named else ""
             print(f"{pad}line {line:>3}  {S.cyan}{s.name}{S.reset}  {S.dim}{s.args}{named}{S.reset}")
@@ -756,6 +753,7 @@ def _require_file(filepath, code: int = 1):
 
 def _parse_or_die(path: Path, code: int = 1):
     from pixlang import parse
+    from pixlang.parser.errors import PixSyntaxError
     from pixlang.watcher.engine import format_syntax_error
     try:
         source = path.read_text()
@@ -764,12 +762,9 @@ def _parse_or_die(path: Path, code: int = 1):
     try:
         return parse(source, filename=str(path))
     except (SyntaxError, RecursionError) as e:
-        if isinstance(e, SyntaxError) and not getattr(e, "filename", None):
-            try:
-                e.filename = str(path)
-            except Exception:
-                pass
-        _error(e.pretty() if hasattr(e, "pretty") else format_syntax_error(e, path), code)
+        if isinstance(e, SyntaxError) and not e.filename:
+            e.filename = str(path)
+        _error(e.pretty() if isinstance(e, PixSyntaxError) else format_syntax_error(e, path), code)
 
 
 def _fail(exc: BaseException, verbose: bool = False, code: int = 1):

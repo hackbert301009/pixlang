@@ -102,7 +102,7 @@ class Ref:
         try:
             addr = self.raw_view().__array_interface__["data"][0]
             return f"<ptr {self.describe()} @0x{addr:x}>"
-        except Exception:
+        except (IndexError, ValueError):     # the slot was reshaped or freed
             return f"<ptr {self.describe()}>"
 
     __repr__ = __str__

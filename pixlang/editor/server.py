@@ -240,7 +240,7 @@ class FlowBuilder:
         return [self._item(s) for s in stmts if s is not None]
 
     def _item(self, s: Any) -> dict:
-        line = int(getattr(s, "line", 0) or 0)
+        line = int(s.line or 0)
         end_line = int(getattr(s, "end_line", 0) or 0) or None
         if isinstance(s, Command):
             args = " ".join([fmt_value(a) for a in s.args]
@@ -277,16 +277,15 @@ class FlowBuilder:
                     "args": f"FAIL {fmt_value(s.message)}" if s.reject else "",
                     "line": line, "category": "Assert"}
         if isinstance(s, IfBlock):
-            cond = (getattr(s, "cond_text", "")
-                    or f"{s.var_name} {s.op} {fmt_value(s.cmp_value)}")
+            cond = s.cond_text or f"{s.var_name} {s.op} {fmt_value(s.cmp_value)}"
             branches = [("then", line, s.body)]
-            for e in getattr(s, "elifs", None) or []:
-                branches.append((f"elif {fmt_value(e.cond)}", getattr(e, "line", None), e.body))
-            branches.append(("else", None, getattr(s, "else_body", None) or []))
+            for e in s.elifs:
+                branches.append((f"elif {fmt_value(e.cond)}", e.line, e.body))
+            branches.append(("else", None, s.else_body))
             return self._block(s, "if", "IF", cond, "Control", line, end_line,
                                branches, "ENDIF")
         if isinstance(s, WhileBlock):
-            cond = getattr(s, "cond_text", "") or fmt_value(s.cond)
+            cond = s.cond_text or fmt_value(s.cond)
             return self._block(s, "while", "WHILE", cond, "Control", line, end_line,
                                [("body", line, s.body)], "END", loop=True)
         if isinstance(s, ForBlock):
@@ -574,11 +573,8 @@ def _command_meta(info: Any) -> dict:
 
 
 def _keywords() -> list[str]:
-    try:
-        from pixlang.parser.lexer import KEYWORDS
-        return sorted(KEYWORDS)
-    except Exception:  # pragma: no cover
-        return ["SET", "IF", "ENDIF", "REPEAT", "END", "INCLUDE", "ASSERT", "ROI", "ROI_RESET"]
+    from pixlang.parser.lexer import KEYWORDS
+    return sorted(KEYWORDS)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -841,7 +837,8 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                 "code": "PARSE", "message": info["message"]}]})
         try:
             diags = Linter(reg).lint(pipeline)
-        except Exception as exc:  # linter bug must never break the editor
+        except Exception as exc:  # request boundary: a linter bug must never break the editor
+            log.exception("Linter failed")
             return jsonify({"issues": [], "warning": f"linter failed: {exc}"})
         issues = [{"line": d.line, "col": getattr(d, "col", None),
                    "severity": d.severity.value, "code": d.code, "message": d.message}

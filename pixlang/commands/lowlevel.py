@@ -445,7 +445,7 @@ def register_v05(r):
             table = np.load(str(path), allow_pickle=False)
         except FileNotFoundError:
             raise FileNotFoundError(f"[LUT] table not found: {path!r}") from None
-        except Exception as exc:
+        except (OSError, ValueError, EOFError) as exc:
             raise CommandError("LUT", f"cannot read {path!r}: {exc}") from None
         if img.dtype not in (np.uint8, np.uint16):
             raise CommandError("LUT", f"needs a uint8 or uint16 image, got {img.dtype}")

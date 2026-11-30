@@ -45,6 +45,7 @@ from pixlang.parser.ast_nodes import (
     IncludeStmt,
     Pipeline,
     SetVar,
+    iter_child_bodies,
     statement_exprs,
     walk_expr,
     walk_statements,
@@ -328,12 +329,8 @@ class Linker:
             if isinstance(stmt, FuncDef):
                 stmt.body = self._splice(stmt.body, cur, stack, False, unit)
             else:
-                if isinstance(getattr(stmt, "body", None), list):
-                    stmt.body = self._splice(stmt.body, cur, stack, False, unit)
-                for clause in getattr(stmt, "elifs", None) or []:
-                    clause.body = self._splice(clause.body, cur, stack, False, unit)
-                if getattr(stmt, "else_body", None):
-                    stmt.else_body = self._splice(stmt.else_body, cur, stack, False, unit)
+                for body in iter_child_bodies(stmt):
+                    body[:] = self._splice(body, cur, stack, False, unit)
             out.append(stmt)
         return out
 

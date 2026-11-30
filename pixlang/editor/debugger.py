@@ -154,11 +154,7 @@ def describe_value(name: str, v: Any, depth: int = 0) -> dict:
         out.update(type=f"buffer({memory.dtype_name(v.dtype)})", kind="buffer",
                    value=_buffer_text(v))
     elif isinstance(v, memory.Ref):
-        try:
-            text = v.describe()
-        except Exception:
-            text = "<ptr>"
-        out.update(type="pointer", kind="pointer", value=text)
+        out.update(type="pointer", kind="pointer", value=v.describe())
     elif isinstance(v, bool):
         out.update(type="bool", kind="bool", value="true" if v else "false")
     elif isinstance(v, (int, float)):
@@ -182,7 +178,7 @@ def describe_value(name: str, v: Any, depth: int = 0) -> dict:
     else:
         try:
             text = short_repr(v)
-        except Exception:
+        except (TypeError, ValueError, AttributeError):    # a plugin object with a broken __str__
             text = object.__repr__(v)
         out.update(type=type(v).__name__, kind="other", value=clip(text, 100))
     return out

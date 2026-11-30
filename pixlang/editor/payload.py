@@ -115,7 +115,7 @@ def _as_array(image: Any) -> Any:
         return image[0]
     try:
         img, _ = unwrap(image)
-    except Exception:
+    except KeyError:      # a dict without "_image" is not an image
         return None
     return img if isinstance(img, np.ndarray) else None
 
@@ -298,10 +298,7 @@ def build_run_payload(*, run_id: str, executor: CapturingExecutor, code: str,
     if before_arr is not None:
         arrays["before"] = before_arr
     cps = []
-    try:
-        cp_items = list(executor.context.get("checkpoints", {}).items())
-    except Exception:
-        cp_items = []
+    cp_items = list(executor.context.get("checkpoints", {}).items())
     for i, (name, val) in enumerate(cp_items[:24]):
         arr = _as_array(val)
         if arr is None:
