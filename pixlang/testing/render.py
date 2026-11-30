@@ -1,0 +1,184 @@
+"""The console view and the report files (JSON, CSV, text) of a dataset run."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from pixlang._style import Style
+from pixlang.executor.reports import (
+    FAILED_CHECK_SEPARATOR,
+    REPORT_SCHEMA,
+    ReportError,
+    plain_style,
+    validate_report_spec,
+    write_atomic,
+)
+from pixlang.executor.results import Verdict
+from pixlang.testing.results import DatasetResult, ImageResult, Instability, Outcome
+
+CSV_FIXED_COLUMNS = ("input", "expected", "verdict", "outcome", "matched", "mismatches")
+PERCENT = 100
+RATE_DIGITS = 1
+
+_OUTCOME_LABEL = {
+    Outcome.TRUE_ACCEPT: "true accept",
+    Outcome.TRUE_REJECT: "true reject",
+    Outcome.FALSE_ACCEPT: "FALSE ACCEPT",
+    Outcome.FALSE_REJECT: "false reject",
+    Outcome.ERROR: "error",
+}
+
+
+def _json_value(value: Any) -> Any:
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
+def format_console(result: DatasetResult, style: Optional[Style] = None) -> str:
+    """False accepts first, then every other image in dataset order, then the totals."""
+    style = style if style is not None else plain_style()
+    dangerous = [i for i in result.images if i.outcome is Outcome.FALSE_ACCEPT]
+    ordered = dangerous + [i for i in result.images if i.outcome is not Outcome.FALSE_ACCEPT]
+    lines: List[str] = []
+    for image in ordered:
+        lines.extend(_image_lines(image, style))
+    for path in result.golden_written:
+        lines.append(f"  {style.paint('wrote', 'cyan')}  golden {path}")
+    lines.append("")
+    lines.extend(_confusion_table(result, style))
+    lines.append("")
+    lines.append(_summary_line(result, style))
+    return "\n".join(lines) + "\n"
+
+
+def _image_lines(image: ImageResult, style: Style) -> List[str]:
+    colour = ("green" if image.matched else
+              "red" if image.outcome is Outcome.FALSE_ACCEPT else
+              "yellow" if image.errored else "red")
+    mark = style.paint("✓" if image.matched else "✗", colour)
+    head = (f"  {mark}  {image.verdict.value:<5}  {image.sample.label}"
+            f"  (expected {image.sample.expected.value})")
+    if image.outcome is Outcome.FALSE_ACCEPT:
+        head = style.paint(head + "  FALSE ACCEPT", "red", "bold")
+    lines = [head]
+    for mismatch in image.mismatches:
+        lines.append(f"        {mismatch.message}")
+    return lines
+
+
+def _confusion_table(result: DatasetResult, style: Style) -> List[str]:
+    count = result.count
+    errors_pass = sum(i.outcome is Outcome.ERROR and i.sample.expected is Verdict.PASS
+                      for i in result.images)
+    errors_fail = count(Outcome.ERROR) - errors_pass
+    rows = [
+        ("", "expected PASS", "expected FAIL"),
+        ("got PASS", f"{count(Outcome.TRUE_ACCEPT)} true accept",
+         f"{count(Outcome.FALSE_ACCEPT)} FALSE ACCEPT"),
+        ("got FAIL", f"{count(Outcome.FALSE_REJECT)} false reject",
+         f"{count(Outcome.TRUE_REJECT)} true reject"),
+        ("error", str(errors_pass), str(errors_fail)),
+    ]
+    width = [max(len(row[c]) for row in rows) for c in range(3)]
+    lines = ["  " + "  ".join(cell.ljust(width[c]) for c, cell in enumerate(row)).rstrip()
+             for row in rows]
+    if count(Outcome.FALSE_ACCEPT):
+        lines[1] = lines[1].replace("FALSE ACCEPT", style.paint("FALSE ACCEPT", "red", "bold"))
+    return lines
+
+
+def _summary_line(result: DatasetResult, style: Style) -> str:
+    s = result.summary
+    rate = round(s["pass_rate"] * PERCENT, RATE_DIGITS)
+    verdict = style.paint("OK", "green", "bold") if result.ok else style.paint("FAILED", "red", "bold")
+    return (f"  {s['images']} images: {s['passed']} as expected ({rate:g}%), "
+            f"{s['false_accepts']} false accept, {s['false_rejects']} false reject, "
+            f"{s['errors']} error  —  {verdict}")
+
+
+def result_dict(result: DatasetResult) -> Dict[str, Any]:
+    return {
+        "schema": REPORT_SCHEMA,
+        "pipeline": result.pipeline,
+        "dataset": result.dataset,
+        "summary": result.summary,
+        "images": [_image_dict(i) for i in result.images],
+    }
+
+
+def _image_dict(image: ImageResult) -> Dict[str, Any]:
+    return {
+        "input": image.sample.label,
+        "expected": image.sample.expected.value,
+        "verdict": image.verdict.value,
+        "outcome": image.outcome.value,
+        "matched": image.matched,
+        "measures": {k: _json_value(v) for k, v in image.measures.items()},
+        "mismatches": [{"kind": m.kind, "message": m.message} for m in image.mismatches],
+        "repeat": None if image.repeat is None else {
+            "runs": image.repeat.runs,
+            "deterministic": image.repeat.deterministic,
+            "verdicts": [v.value for v in image.repeat.verdicts],
+            "image_stable": image.repeat.image_stable,
+            "unstable": [_instability_dict(u) for u in image.repeat.unstable],
+        },
+        "golden": image.golden,
+    }
+
+
+def _instability_dict(item: Instability) -> Dict[str, Any]:
+    return {
+        "name": item.name,
+        "values": [_json_value(v) for v in item.values],
+        "min": item.minimum,
+        "max": item.maximum,
+        "range": None if item.minimum is None else item.maximum - item.minimum,
+        "stdev": item.stdev,
+    }
+
+
+def _render_json(result: DatasetResult) -> str:
+    return json.dumps(result_dict(result), indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+
+
+def _render_csv(result: DatasetResult) -> str:
+    names: List[str] = []
+    for image in result.images:
+        names.extend(n for n in image.measures if n not in names)
+    header = [f"measure_{n}" if n in CSV_FIXED_COLUMNS else n for n in names]
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow([*CSV_FIXED_COLUMNS[:-1], *header, CSV_FIXED_COLUMNS[-1]])
+    for image in result.images:
+        measures = image.measures
+        writer.writerow([
+            image.sample.label, image.sample.expected.value, image.verdict.value,
+            image.outcome.value, "true" if image.matched else "false",
+            *(_csv_value(measures[n]) if n in measures else "" for n in names),
+            FAILED_CHECK_SEPARATOR.join(m.message for m in image.mismatches),
+        ])
+    return out.getvalue()
+
+
+def _csv_value(value: Any) -> str:
+    return ("true" if value else "false") if isinstance(value, bool) else str(value)
+
+
+def _render_text(result: DatasetResult) -> str:
+    return format_console(result)
+
+
+_RENDERERS = {"json": _render_json, "csv": _render_csv, "txt": _render_text}
+
+
+def write_dataset_reports(specs: List[str], result: DatasetResult) -> List[Path]:
+    """Write *result* to every spec; the format follows the extension."""
+    formats = [validate_report_spec(spec) for spec in specs]
+    return [write_atomic(spec, _RENDERERS[fmt](result)) for spec, fmt in zip(specs, formats)]
+
+
+__all__ = ["ReportError", "format_console", "result_dict", "validate_report_spec",
+           "write_dataset_reports"]

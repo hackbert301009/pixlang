@@ -46,16 +46,19 @@ SAVE "output/result.png"
 | **Language** | Expressions (`+ - * / & \| ^ << >>`), `IF/ELIF/ELSE`, `WHILE`, `FOR`, `REPEAT`, `FUNC`/`RETURN`, typed **buffers & pointers** (`ALLOC`, `&buf[..]`, `*p`), **modules + linker** (`IMPORT`/`EXPORT`) — see [docs/LANGUAGE.md](docs/LANGUAGE.md) |
 | **Editor** | Browser IDE: autocomplete, hover docs, live lint, compare slider, flow diagram, step debugger, a Results tab with the verdict, dark/light theme, phone layout |
 | **Composition** | `INCLUDE` sub-pipelines with shared context |
-| **Validation** | `ASSERT` runtime checks (width, height, channels, min, max, contour_count); `MEASURE` / `CHECK` results, a PASS / FAIL / ERROR verdict, JSON / CSV reports and exit codes ([docs/RESULTS.md](docs/RESULTS.md)) |
+| **Validation** | `ASSERT` runtime checks (width, height, channels, min, max, contour_count, detection_count); `MEASURE` / `CHECK` results, a PASS / FAIL / ERROR verdict, JSON / CSV reports and exit codes ([docs/RESULTS.md](docs/RESULTS.md)) |
+| **Testing** | `pixlang test` runs a pipeline over a labelled `pass/` and `fail/` image folder and reports false accepts and rejects, pinned measurements, golden images and repeatability, with exit codes and reports for CI ([docs/TESTING.md](docs/TESTING.md)) |
 | **Blobs** | `BLOBS` measures the connected objects of a mask into a table (area, centroid, box, angle, circularity, ...), `SORT_BLOBS`, `DRAW_BLOBS` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#15-blob-analysis) |
 | **Metrology** | `CALIBRATE`, sub-pixel `CALIPER`, `LINE_PROFILE`, `FIT_RECT`, `FIT_CIRCLE`, `FIND_TEMPLATE` with results in mm — see [docs/LANGUAGE.md](docs/LANGUAGE.md#16-metrology) |
+| **ML inference** | `INFER` runs an ONNX detector or classifier (YOLOv8/v11, YOLOv5, NMS-exported), `FILTER_DETECTIONS`, `DRAW_DETECTIONS`, `CROP_DETECTION`, `DETECTIONS_TO_VARS`, `ASSERT detection_count` — optional `pip install "pixlang[ml]"`, see [docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
+| **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 16 rules, `pixlang lint`, integrated into watch mode |
+| **Linter** | 17 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
-| **81 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · Depth · Bitwise · LUT · Channels · Raw/embedded |
+| **86 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
 
 ---
 
@@ -65,6 +68,7 @@ SAVE "output/result.png"
 git clone https://github.com/hackbert301009/pixlang.git
 cd pixlang
 pip install -e .
+pip install -e ".[ml]"      # optional: ONNX model inference (INFER), needs onnxruntime
 
 # Generate a sample image and run:
 python scripts/make_sample.py
@@ -78,6 +82,7 @@ pixlang run examples/pipeline.pxl --verbose
 ```bash
 pixlang run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v] [--no-preflight]
 pixlang batch    pipeline.pxl [--var k=v]
+pixlang test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--report FILE]
 pixlang link     pipeline.pxl [--map]
 pixlang lint     pipeline.pxl [--var k=v]
 pixlang watch    pipeline.pxl [--verbose] [--interval 0.5]
@@ -203,7 +208,7 @@ ASSERT channels == 3
 ASSERT contour_count >= 1  "No objects detected"
 ```
 
-Subjects: `width` `height` `channels` `min` `max` `contour_count` `ndim`
+Subjects: `width` `height` `channels` `min` `max` `contour_count` `detection_count` `ndim`
 
 ### ROI (Region of Interest)
 ```
@@ -225,6 +230,33 @@ SAVE_EACH "output/{stem}_processed.png"
 ```
 
 Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}`
+
+---
+
+## ML Inference
+
+`INFER` runs an ONNX model on the current image and keeps what it found in the
+image's metadata; the image itself is unchanged. It needs onnxruntime, which
+is not installed by default: `pip install "pixlang[ml]"`.
+
+```
+LOAD "frame.jpg"
+INFER "yolov8n.onnx" 0.30 0.45 "coco.names"   # model [conf] [iou] [labels file]
+FILTER_DETECTIONS person 0.5
+DRAW_DETECTIONS 2
+DETECTIONS_TO_VARS                            # det_count, det_best_label, det_best_x ...
+CHECK detection_count >= 1 "nothing found"
+SAVE "detected.jpg"
+```
+
+YOLOv8/v11, YOLOv5 and detectors that export already-suppressed `[N, 6]` rows
+are recognised from the shape of their output, and a single score vector is
+treated as a classification. Detections are pixel coordinates: `RESIZE`, `CROP`
+and the other commands that move pixels drop them, and a `ROI` shifts what it
+finds back into the full image. No model ships with PixLang;
+`python scripts/make_demo_onnx.py models/demo.onnx` writes a synthetic one for
+trying the commands (`examples/v05/detect.pxl`). Details and limits are in
+[docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference).
 
 ---
 
@@ -258,6 +290,8 @@ Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}`
 **Raw / embedded:** `SAVE_RAW` `LOAD_RAW` `EXPORT_C_ARRAY` `BYTESWAP` — e.g. `DITHER` + `EXPORT_C_ARRAY "logo.h" logo gray8` turns an image into a C header for microcontrollers
 
 **Blobs / Metrology:** `BLOBS` `SORT_BLOBS` `DRAW_BLOBS` `CALIBRATE` `CALIBRATE_FROM` `CALIPER` `LINE_PROFILE` `FIT_RECT` `FIT_CIRCLE` `FIND_TEMPLATE`
+
+**ML:** `INFER` `FILTER_DETECTIONS` `DRAW_DETECTIONS` `CROP_DETECTION` `DETECTIONS_TO_VARS`
 
 **More CV:** `STATS` `CLAHE` `FILTER2D` `SOBEL` `LAPLACIAN` `MORPH` `PAD` `ROTATE90` `WARP_PERSPECTIVE` `CONNECTED_COMPONENTS` `ABSDIFF`
 
@@ -339,7 +373,8 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
 | PX014 | WARNING | Same `MEASURE` name twice in one block |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
-| PX016 | WARNING | `CALIPER` with `min_edges 0` or `FIND_TEMPLATE` results used without testing `cal_n` / `tpl_found` |
+| PX016 | WARNING | `CALIPER` with `min_edges 0`, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
+| PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, or leaves a required one out |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 

@@ -308,7 +308,7 @@ class TestCommandsEndpoint:
     def test_all_categories_valid(self, client):
         valid = {"IO", "I/O", "Geometry", "Color", "Threshold", "Filter",
                  "Morphology", "Analysis", "Composition", "Annotation", "Depth",
-                 "Bitwise", "LUT", "Channels", "Raw", "Metrology", "Plugin", "Other"}
+                 "Bitwise", "LUT", "Channels", "Raw", "Metrology", "ML", "Plugin", "Other"}
         for cmd in client.get("/api/commands").get_json()["commands"]:
             assert cmd["category"] in valid, f"{cmd['name']} has invalid category"
 

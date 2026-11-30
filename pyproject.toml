@@ -39,9 +39,14 @@ dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
     "ruff==0.16.8",
+    "onnxruntime>=1.17",    # so CI runs the ML tests; they skip without it
+    "onnx>=1.14",
 ]
 editor = [
     "flask>=3.0",
+]
+ml = [
+    "onnxruntime>=1.17",
 ]
 
 [project.scripts]

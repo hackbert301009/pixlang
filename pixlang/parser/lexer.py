@@ -32,7 +32,7 @@ from .errors import PixSyntaxError
 KEYWORDS = {
     # v0.3 / v0.4
     "SET", "IF", "ENDIF", "REPEAT", "END", "INCLUDE", "ASSERT",
-    "ROI", "ROI_RESET", "LOAD_GLOB", "SAVE_EACH",
+    "ROI", "ROI_RESET", "LOAD_GLOB", "SAVE_EACH", "FRAME",
     # v0.5 control flow
     "ELIF", "ELSE", "WHILE", "FOR", "TO", "STEP", "AS", "BREAK", "CONTINUE",
     # v0.5 functions / modules

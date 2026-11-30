@@ -58,12 +58,13 @@ CATEGORIES = {
 # not listed keeps geometry; tests/test_command_geometry.py pins every command.
 GEOMETRY_CHANGING = {
     "LOAD", "RESIZE", "RESIZE_PERCENT", "CROP", "ROTATE", "FLIP", "AUTO_CROP",
-    "LOAD_RAW", "PAD", "ROTATE90", "WARP_PERSPECTIVE",
+    "LOAD_RAW", "PAD", "ROTATE90", "WARP_PERSPECTIVE", "CROP_DETECTION",
 }
 
 
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
-             paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = ()):
+             paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = (),
+             points: Optional[tuple] = None):
     """Register a built-in, preserving input metadata on bare-array results.
 
     ``fresh=True`` marks loaders whose result must not inherit metadata.
@@ -78,7 +79,8 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
                 return _carry_meta(fn, image, fn(image, *args, **kwargs))
         geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
         r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
-                   geometry=geometry, defines=defines, buffers=buffers)(target)
+                   geometry=geometry, defines=defines, buffers=buffers,
+                   points=points)(target)
         return target
     return deco
 
@@ -125,7 +127,7 @@ def register_all(r: CommandRegistry):
         return _cv("RESIZE", img, cv2.resize, img, (width, height),
                    interpolation=cv2.INTER_AREA)
 
-    @_command(r, "CROP")
+    @_command(r, "CROP", points=(("x", "y"),))
     def cmd_crop(image, x: int, y: int, w: int, h: int):
         """CROP x y width height  — crops a rectangular region (clamped to the image).
 
@@ -469,7 +471,7 @@ def register_all(r: CommandRegistry):
         "script":     cv2.FONT_HERSHEY_SCRIPT_SIMPLEX,
     }
 
-    @_command(r, "DRAW_TEXT")
+    @_command(r, "DRAW_TEXT", points=(("x", "y"),))
     def cmd_draw_text(
         image,
         text:       str,

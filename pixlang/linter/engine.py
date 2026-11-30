@@ -25,11 +25,14 @@ Built-in rules:
   PX014  WARNING — the same MEASURE name twice in one block
   PX015  WARNING — CHECK condition has no variable or image value, so it
                    gives the same result on every run
-  PX016  WARNING — a result that reads -1 when nothing was found is used
-                   without testing the variable that says whether it was
+  PX016  WARNING — a result that reads -1 (or 0, or empty) when nothing was
+                   found is used without testing the variable that says
+                   whether it was
+  PX017  ERROR   — a name=value argument names no parameter, repeats a positional
+                   one, or a required parameter is missing
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
-Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, WITH) and INCLUDEd files are
+Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
 analysed; FUNC bodies are checked for variables and unknown commands.
 """
 from __future__ import annotations
@@ -41,6 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, List, Optional, Set
 
+from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
@@ -181,6 +185,29 @@ def _flatten(stmts: List[Any]) -> List[Command]:
             for body in iter_child_bodies(stmt):
                 cmds.extend(_flatten(body))
     return cmds
+
+
+_ABSENT = object()
+
+
+def _passed(cmd: Command, registry, param: str) -> Any:
+    """What the call gives for parameter *param*, by position or by name; ``_ABSENT`` if nothing."""
+    if param in cmd.named:
+        return cmd.named[param]
+    if registry is not None and cmd.name in registry:
+        names = [name for name, _, _ in registry.get_info(cmd.name).params]
+        if param in names and names.index(param) < len(cmd.args):
+            return cmd.args[names.index(param)]
+    return _ABSENT
+
+
+def _first_argument(cmd: Command, registry) -> Any:
+    if cmd.args:
+        return cmd.args[0]
+    if cmd.named and registry is not None and cmd.name in registry:
+        params = registry.get_info(cmd.name).params
+        return _passed(cmd, registry, params[0][0]) if params else _ABSENT
+    return _ABSENT
 
 
 def _arg_text(arg: Any) -> str:
@@ -342,12 +369,13 @@ def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
             continue
         if not isinstance(stmt, Command):
             continue
+        first = _first_argument(stmt, registry)
         if stmt.name == "CHECKPOINT":
-            created.add(_arg_text(stmt.args[0]) if stmt.args else "default")
+            created.add("default" if first is _ABSENT else _arg_text(first))
         elif stmt.name in ("OVERLAY", "BLEND", "COMPARE"):
-            if stmt.args and not isinstance(stmt.args[0], (str, BareIdent)):
+            if first is not _ABSENT and not isinstance(first, (str, BareIdent)):
                 continue                      # computed name: cannot check
-            name = _arg_text(stmt.args[0]) if stmt.args else "default"
+            name = "default" if first is _ABSENT else _arg_text(first)
             if name not in created:
                 diags.append(_diag(
                     "PX004", Severity.ERROR,
@@ -377,7 +405,9 @@ def _declared_variables(cmd: Command, registry) -> tuple:
     """
     if registry is None or cmd.name not in registry:
         return [], []
-    names, _ = registry.get_info(cmd.name).written_names([_literal_name(a) for a in cmd.args])
+    names, _ = registry.get_info(cmd.name).written_names(
+        [_literal_name(a) for a in cmd.args],
+        {key: _literal_name(value) for key, value in cmd.named.items()})
     exact = [n for n in names if "{" not in n]
     return exact, [_template_pattern(n) for n in names if "{" in n]
 
@@ -491,7 +521,7 @@ def rule_px006_duplicate_commands(ctx, flat, registry):
     diags = []
     for i in range(1, len(flat)):
         a, b = flat[i-1], flat[i]
-        if a.name == b.name and a.args == b.args and a.name not in (
+        if a.name == b.name and a.args == b.args and a.named == b.named and a.name not in (
             "SAVE", "CHECKPOINT", "PRINT_INFO", "ERODE", "DILATE"
         ):
             diags.append(_diag(
@@ -616,7 +646,7 @@ def rule_px012_bare_word_typo(ctx, flat, registry):
 
 
 IMAGE_SUBJECT_WORDS = ("width", "height", "channels", "depth", "min", "max",
-                       "contour_count", "ndim")
+                       "contour_count", "detection_count", "ndim")
 
 
 @_rule
@@ -701,11 +731,13 @@ class MissingValueGuard:
     """
     variable: str
     parameter: Optional[str] = None
+    reads_as: str = "-1 or a poor score"    # what the other results hold when nothing was found
 
 
 MISSING_VALUE_GUARDS = {
     "CALIPER": MissingValueGuard("cal_n", parameter="min_edges"),
     "FIND_TEMPLATE": MissingValueGuard("tpl_found"),
+    "DETECTIONS_TO_VARS": MissingValueGuard("{prefix}_count", reads_as="0 or empty"),
 }
 
 
@@ -743,9 +775,9 @@ def _variables_read(stmts: Iterable[Any]) -> Set[str]:
     return names
 
 
-def _opts_out_of_errors(info, cmd: Command, guard: MissingValueGuard) -> bool:
-    index = [name for name, _, _ in info.params].index(guard.parameter)
-    return index < len(cmd.args) and _constant_number(cmd.args[index]) == 0
+def _opts_out_of_errors(registry, cmd: Command, guard: MissingValueGuard) -> bool:
+    value = _passed(cmd, registry, guard.parameter)
+    return value is not _ABSENT and _constant_number(value) == 0
 
 
 @_rule
@@ -762,33 +794,66 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
             if guard is None or stmt.name not in registry:
                 continue
             info = registry.get_info(stmt.name)
+            written, _ = info.written_names([_literal_name(a) for a in stmt.args])
+            variable = written[info.defines.index(guard.variable)]
             later = ordered[i + 1:]
             until_next_call = next(
                 (j for j, s in enumerate(later) if isinstance(s, Command) and s.name == stmt.name),
                 len(later))
             read = _variables_read(later[:until_next_call]) | elsewhere
-            if guard.variable in read:
+            if variable in read:
                 continue
             if guard.parameter:
-                if _opts_out_of_errors(info, stmt, guard):
+                if _opts_out_of_errors(registry, stmt, guard):
                     diags.append(_diag(
                         "PX016", Severity.WARNING,
                         f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
-                        f"found, but ${guard.variable} is never read afterwards. Missing "
+                        f"found, but ${variable} is never read afterwards. Missing "
                         "positions are -1, which passes a test like `< 6.1`; test "
-                        f"${guard.variable} first.", stmt))
+                        f"${variable} first.", stmt))
                 continue
-            unreliable = sorted((set(info.defines) - {guard.variable}) & read)
+            unreliable = sorted((set(written) - {variable}) & read)
             if unreliable:
                 names = ", ".join(f"${n}" for n in unreliable)
                 diags.append(_diag(
                     "PX016", Severity.WARNING,
-                    f"{stmt.name} does not stop when nothing is found, so {names} can be -1 "
-                    f"or a poor score, but ${guard.variable} is never read afterwards. "
-                    f"Test ${guard.variable} before using them.", stmt))
+                    f"{stmt.name} does not stop when nothing is found, so {names} can be "
+                    f"{guard.reads_as}, but ${variable} is never read afterwards. "
+                    f"Test ${variable} before using them.", stmt))
 
     func_reads = _variables_read(walk_statements([s for fn in ctx.funcs.values() for s in fn.body]))
     scan(ctx.main_body, func_reads)
     for fn in ctx.funcs.values():
         scan(fn.body, set())
+    return diags
+
+
+@_rule
+def rule_px017_named_arguments(ctx, flat, registry):
+    """PX017 — a name=value argument that cannot be bound to a parameter."""
+    if registry is None:
+        return []
+    diags: List[Diagnostic] = []
+    cmds = list(flat)
+    for fn in ctx.funcs.values():
+        cmds.extend(_flatten(fn.body))
+    for cmd in cmds:
+        if not cmd.named:
+            continue
+        if cmd.name in ctx.funcs:
+            fn = ctx.funcs[cmd.name]
+            slots = [ParamSlot(name) for name in fn.params]
+            usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+            owner = fn.name
+        elif cmd.name in registry:
+            info = registry.get_info(cmd.name)
+            slots, usage, owner = info.slots, info.usage, info.name
+        else:
+            continue                          # PX011 reports the command
+        try:
+            bind_arguments(owner, slots, cmd.args, cmd.named, usage)
+        except ArgumentError as exc:
+            line, col = cmd.name_locs.get(exc.argument, (cmd.line, cmd.col))
+            diags.append(Diagnostic("PX017", Severity.ERROR, " ".join(str(exc).split()),
+                                    line=line, col=col, file=cmd.file))
     return diags

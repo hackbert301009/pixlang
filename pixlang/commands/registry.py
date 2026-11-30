@@ -26,11 +26,13 @@ import difflib
 import inspect
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .binding import ArgumentError, ParamSlot, bind_arguments
 from .confine import PATH_MODES, PATH_PARAM_NAMES
+from .frames import POSITION_PARAM_NAMES, Point, as_number, whole_pixels
 
 PRESERVES_GEOMETRY = "preserves"
 CHANGES_GEOMETRY = "changes"
@@ -38,7 +40,7 @@ GEOMETRY_MODES = (PRESERVES_GEOMETRY, CHANGES_GEOMETRY)
 
 # Metadata keys whose values are pixel coordinates (or counts of such things) of
 # one particular image; they are meaningless once the pixel grid changes.
-GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels")
+GEOMETRIC_META_KEYS = ("contours", "components", "component_count", "labels", "detections")
 
 # The label image is as large as the region it was computed on, so it cannot be moved.
 UNTRANSLATABLE_META_KEYS = ("labels",)
@@ -66,6 +68,7 @@ class CommandInfo:
     geometry: str = CHANGES_GEOMETRY   # see CommandRegistry.register
     defines: Tuple[str, ...] = ()   # variables the command writes, see CommandRegistry.register
     buffers: Tuple[str, ...] = ()   # buffer slots the command writes
+    points: Optional[Tuple[Point, ...]] = None   # image positions, see CommandRegistry.register
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -110,18 +113,25 @@ class CommandInfo:
                 slots.append((i, mode, default))
         return slots
 
-    def written_names(self, values: Sequence[Optional[str]]) -> Tuple[List[str], List[str]]:
+    def written_names(self, values: Sequence[Optional[str]],
+                      named: Optional[Mapping[str, Optional[str]]] = None
+                      ) -> Tuple[List[str], List[str]]:
         """``(variables, buffers)`` this call writes, given its argument values in order.
 
         A ``{param}`` placeholder takes the value of that parameter (its default
         when the call leaves it out). A value that is ``None`` or not a valid name
         leaves the placeholder in the result, so callers can tell the name is
-        only known as a pattern.
+        only known as a pattern. ``named`` holds the values given by name.
         """
+        named = named or {}
         bound = {}
         for i, p in enumerate(self._arg_params):
-            value = values[i] if i < len(values) else (
-                None if p.default is inspect.Parameter.empty else p.default)
+            if i < len(values):
+                value = values[i]
+            elif p.name in named:
+                value = named[p.name]
+            else:
+                value = None if p.default is inspect.Parameter.empty else p.default
             bound[p.name] = value if isinstance(value, str) and _NAME.fullmatch(value) else None
 
         def expand(name: str) -> str:
@@ -130,11 +140,62 @@ class CommandInfo:
 
         return [expand(n) for n in self.defines], [expand(n) for n in self.buffers]
 
+    def point_slots(self) -> List[Tuple[int, int, Any]]:
+        """``(argument index, axis, default)`` of each declared position parameter, in argument order."""
+        slots = []
+        for pair in self.points or ():
+            for axis, name in enumerate(pair):
+                if name is None:
+                    continue
+                index, p = next((i, p) for i, p in enumerate(self._arg_params) if p.name == name)
+                default = None if p.default is inspect.Parameter.empty else p.default
+                slots.append((index, axis, default))
+        return sorted(slots)
+
+    def shifted(self, args: Sequence[Any], dx: float, dy: float) -> List[Any]:
+        """*args* with each declared position moved by the origin (dx, dy).
+
+        A whole-number parameter moves by the origin rounded to a pixel, a float
+        one by the exact origin. A position the call leaves out moves from its
+        default, one that is ``None`` stays unset, and text that is not a number
+        is left for the command to reject.
+        """
+        out = list(args)
+        if dx == 0 and dy == 0:
+            return out
+        types = {name: tname for name, tname, _ in self.params}
+        names = [p.name for p in self._arg_params]
+        for index, axis, default in self.point_slots():
+            if index == len(out) and default is not None:
+                out.append(default)
+            if index >= len(out):
+                continue
+            number = as_number(out[index])
+            if number is None:
+                continue
+            offset = (dx, dy)[axis]
+            out[index] = number + (whole_pixels(offset) if types[names[index]] == "int" else offset)
+        return out
+
+    @property
+    def undeclared_points(self) -> List[str]:
+        """Parameters named like a position that ``points=`` does not cover."""
+        if self.points is not None:
+            return []
+        return [p.name for p in self._arg_params if p.name in POSITION_PARAM_NAMES]
+
     @property
     def undeclared_paths(self) -> List[str]:
         """Parameters named like a path that ``paths=`` does not cover."""
         return [p.name for p in self._arg_params
                 if p.name in PATH_PARAM_NAMES and p.name not in self.paths]
+
+    @property
+    def slots(self) -> List[ParamSlot]:
+        """The parameters a call can name: every one but a variadic tail."""
+        return [ParamSlot(p.name, p.default is inspect.Parameter.empty,
+                          None if p.default is inspect.Parameter.empty else p.default)
+                for p in self._arg_params if p.kind is not p.VAR_POSITIONAL]
 
     @property
     def usage(self) -> str:
@@ -188,7 +249,8 @@ class CommandRegistry:
     def register(self, name: str, *, source: str = "builtin", allow_override: bool = False,
                  category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
                  geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
-                 buffers: Sequence[str] = ()):
+                 buffers: Sequence[str] = (),
+                 points: Optional[Sequence[Sequence[Optional[str]]]] = None):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
@@ -207,6 +269,12 @@ class CommandRegistry:
         command writes into the context, so the linter and the editor know them
         before the pipeline runs. A name may contain ``{param}``, replaced by the
         argument of that parameter (``STATS`` writes ``{prefix}_mean``).
+
+        ``points`` lists the parameters that are image positions as (x, y) name
+        pairs, ``(("x", "y"),)``; ``("x", None)`` is a position with one axis.
+        Inside a FRAME block the executor moves them by the frame origin. A
+        command with parameters named like positions (``x``, ``y1``, ...) must
+        declare them, or ``points=()`` when they are something else.
         """
         if geometry not in GEOMETRY_MODES:
             raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
@@ -229,6 +297,7 @@ class CommandRegistry:
             declared = _check_paths(key, sig, paths or {})
             written = _check_names(key, sig, "defines", defines)
             slots = _check_names(key, sig, "buffers", buffers)
+            positions = _check_points(key, sig, points)
             origin = self._origin_stack[-1] if self._origin_stack else source
             cat = category or ("Plugin" if source != self.BUILTIN_SOURCE else "")
             self._commands[key] = CommandInfo(
@@ -236,6 +305,7 @@ class CommandRegistry:
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
                 geometry=geometry, defines=written, buffers=slots,
+                points=positions,
             )
             return fn
         return decorator
@@ -302,21 +372,29 @@ class CommandRegistry:
             raise self._unknown(key)
         return self._commands[key]
 
-    def invoke(self, name: str, image: Any, args: List[Any], ctx: Optional[Dict[str, Any]] = None) -> Any:
-        """Run command *name* on *image* with already-resolved *args*.
+    def bind(self, name: str, args: Sequence[Any],
+             named: Optional[Mapping[str, Any]] = None) -> List[Any]:
+        """The positional argument list of a call that also names some of its arguments."""
+        info = self.get_info(name)
+        return bind_arguments(info.name, info.slots, args, named or {}, info.usage)
+
+    def invoke(self, name: str, image: Any, args: List[Any], ctx: Optional[Dict[str, Any]] = None,
+               named: Optional[Mapping[str, Any]] = None) -> Any:
+        """Run command *name* on *image* with already-resolved arguments.
 
         Single entry point used by the executor:
           1. looks the command up (UnknownCommandError with suggestions),
-          2. checks the argument count against the signature (usage on error),
-          3. coerces args to the annotated types (int/float/str/bool),
-          4. passes ``_ctx`` only to commands that declare it,
-          5. re-attaches the input's metadata if the command returned a bare
+          2. places the ``named`` arguments among the positional ones,
+          3. checks the argument count against the signature (usage on error),
+          4. coerces args to the annotated types (int/float/str/bool),
+          5. passes ``_ctx`` only to commands that declare it,
+          6. re-attaches the input's metadata if the command returned a bare
              array (unless the command is marked ``fresh_image``),
-          6. drops the carried-over geometric metadata when the command changes
+          7. drops the carried-over geometric metadata when the command changes
              geometry or the output has a different size.
         """
         info = self.get_info(name)
-        args = list(args)
+        args = self.bind(name, args, named)
         lo, hi = info.arity
         if len(args) < lo or (hi is not None and len(args) > hi):
             want = f"{lo}" if lo == hi else (f"at least {lo}" if hi is None else f"{lo}-{hi}")
@@ -381,10 +459,6 @@ class UnknownCommandError(NameError):
         self.suggestions = list(suggestions or [])
 
 
-class ArgumentError(TypeError):
-    """Wrong number of arguments or an argument that cannot be coerced."""
-
-
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _type_name(ann: Any) -> str:
@@ -410,6 +484,42 @@ def _check_paths(name: str, sig: Optional[inspect.Signature],
             raise ValueError(f"[PixLang Registry] {name}: variadic parameter '{pname}' "
                              "cannot be a path")
     return dict(paths)
+
+
+def _check_points(cmd: str, sig: Optional[inspect.Signature],
+                  points: Optional[Sequence[Sequence[Optional[str]]]]) -> Optional[Tuple[Point, ...]]:
+    if points is None:
+        return None
+    if isinstance(points, str):
+        raise ValueError(f"[PixLang Registry] {cmd}: points must be a sequence of pairs, "
+                         f"got the string {points!r}")
+    seen = set()
+    pairs = []
+    for pair in points:
+        if isinstance(pair, str) or len(pair) != 2:
+            raise ValueError(f"[PixLang Registry] {cmd}: points must be pairs of parameter "
+                             f"names (x, y), got {pair!r}")
+        if pair[0] is None and pair[1] is None:
+            raise ValueError(f"[PixLang Registry] {cmd}: the position {pair!r} names no parameter")
+        for name in pair:
+            if name is None:
+                continue
+            param = sig.parameters.get(name) if sig is not None else None
+            if param is None:
+                raise ValueError(f"[PixLang Registry] {cmd} has no parameter '{name}' to mark "
+                                 "as a position")
+            if param.kind is param.VAR_POSITIONAL:
+                raise ValueError(f"[PixLang Registry] {cmd}: variadic parameter '{name}' "
+                                 "cannot be a position")
+            kind = _type_name(param.annotation)
+            if kind not in ("", "int", "float"):
+                raise ValueError(f"[PixLang Registry] {cmd}: position parameter '{name}' must be "
+                                 f"a number (int or float), got {kind}")
+            if name in seen:
+                raise ValueError(f"[PixLang Registry] {cmd}: '{name}' is declared twice in points")
+            seen.add(name)
+        pairs.append((pair[0], pair[1]))
+    return tuple(pairs)
 
 
 def _check_names(cmd: str, sig: Optional[inspect.Signature], what: str,
@@ -530,7 +640,7 @@ def _settle_geometry(info: CommandInfo, image: Any, result: Any) -> Any:
 
 
 def translate_geometry(meta: dict, dx: int, dy: int) -> dict:
-    """Copy of *meta* with contours and components moved by (dx, dy) and the label image dropped.
+    """Copy of *meta* with contours, components and detections moved by (dx, dy) and the label image dropped.
 
     For metadata computed on a sub-region of an image, to express it in the
     coordinates of the whole image.
@@ -542,6 +652,10 @@ def translate_geometry(meta: dict, dx: int, dy: int) -> dict:
         out["components"] = [
             {**c, "x": c["x"] + dx, "y": c["y"] + dy, "cx": c["cx"] + dx, "cy": c["cy"] + dy}
             for c in out["components"]]
+    if "detections" in out:
+        out["detections"] = [
+            {**d, "bbox": [d["bbox"][0] + dx, d["bbox"][1] + dy, *d["bbox"][2:]]}
+            for d in out["detections"]]
     return out
 
 

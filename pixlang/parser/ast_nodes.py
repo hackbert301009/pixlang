@@ -15,6 +15,7 @@ Statements
   ForBlock     FOR i = a TO b [STEP s] ... END
   BreakStmt / ContinueStmt
   RoiBlock     ROI x y w h ... ROI_RESET
+  FrameBlock   FRAME x y ... END
   WithBlock    WITH *p ... END
   IncludeStmt  INCLUDE "other.pxl"
   AssertStmt   ASSERT <expr> ["message"]
@@ -37,7 +38,7 @@ Expressions
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterator, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
 
 @dataclass
@@ -217,13 +218,19 @@ class Command(ASTNode):
     Literal args are plain Python values; VarRef / BareIdent / parenthesised
     expressions are resolved at runtime. ``func_ref`` is set by the linker
     when the name resolves to a user FUNC.
+
+    Arguments given as ``name=value`` after the positional ones are in
+    ``named`` (source order); ``name_locs`` holds the (line, col) of each name.
     """
     name: str = ""
     args: List[Any] = field(default_factory=list)
     func_ref: Optional[str] = None
+    named: Dict[str, Any] = field(default_factory=dict)
+    name_locs: Dict[str, Tuple[int, int]] = field(default_factory=dict)
 
     def __repr__(self):
-        return f"Command({self.name!r}, args={self.args}, line={self.line})"
+        named = f", named={self.named}" if self.named else ""
+        return f"Command({self.name!r}, args={self.args}{named}, line={self.line})"
 
 
 @dataclass
@@ -319,7 +326,7 @@ class AssertStmt(ASTNode):
 
     Legacy form ``ASSERT subject op value`` fills subject/op/expected, where
     subject may be a variable or an image property:
-        width height channels depth min max contour_count ndim
+        width height channels depth min max contour_count detection_count ndim
     ``cond`` holds the full expression (None for programmatically built nodes).
     """
     subject:  str = ""
@@ -360,6 +367,14 @@ class RoiBlock(ASTNode):
     y: Any = 0
     w: Any = 0
     h: Any = 0
+    body: List[Statement] = field(default_factory=list)
+
+
+@dataclass
+class FrameBlock(ASTNode):
+    """FRAME x y ... END — positions inside the body are relative to the origin (x, y)."""
+    x: Any = 0
+    y: Any = 0
     body: List[Statement] = field(default_factory=list)
 
 
@@ -442,7 +457,7 @@ class FreeStmt(ASTNode):
 Statement = Union[
     Command, SetVar, IfBlock, RepeatBlock, WhileBlock, ForBlock, BreakStmt,
     ContinueStmt, IncludeStmt, AssertStmt, MeasureStmt, CheckStmt, VerdictStmt,
-    RoiBlock, WithBlock, FuncDef, ReturnStmt, GlobalStmt, ImportStmt, AllocStmt, BufStmt, UseStmt, FreeStmt,
+    RoiBlock, FrameBlock, WithBlock, FuncDef, ReturnStmt, GlobalStmt, ImportStmt, AllocStmt, BufStmt, UseStmt, FreeStmt,
 ]
 
 
@@ -501,7 +516,7 @@ def walk_expr(value: Any) -> Iterator[Any]:
 def statement_exprs(stmt: Any) -> List[Any]:
     """Return the expression-valued fields of a single statement (not bodies)."""
     if isinstance(stmt, Command):
-        return list(stmt.args)
+        return list(stmt.args) + list(stmt.named.values())
     if isinstance(stmt, SetVar):
         return [stmt.value, stmt.target]
     if isinstance(stmt, IfBlock):
@@ -521,6 +536,8 @@ def statement_exprs(stmt: Any) -> List[Any]:
         return [stmt.cond]
     if isinstance(stmt, RoiBlock):
         return [stmt.x, stmt.y, stmt.w, stmt.h]
+    if isinstance(stmt, FrameBlock):
+        return [stmt.x, stmt.y]
     if isinstance(stmt, WithBlock):
         return [stmt.target]
     if isinstance(stmt, ReturnStmt):

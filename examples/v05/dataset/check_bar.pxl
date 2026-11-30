@@ -1,0 +1,15 @@
+# Inspect one bar: it must be one blob, 60 px wide give or take 2.
+#
+# The image comes from the variable `input`, so the same pipeline serves
+# `pixlang run --var input=bar.png` and `pixlang test --dataset parts`.
+#
+# Generate sample data: python scripts/make_test_dataset.py parts
+# Test the pipeline:    pixlang test examples/v05/dataset/check_bar.pxl --dataset parts
+
+LOAD $input
+BLUR 3
+THRESHOLD_OTSU
+BLOBS 200
+ASSERT $blobs_n == 1 "expected one part, found $blobs_n"
+MEASURE width_px (blobs[0, 2]) px
+CHECK 58 <= $width_px <= 62 "width $width_px px is out of tolerance"

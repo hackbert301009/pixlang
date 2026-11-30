@@ -21,7 +21,8 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 [Builtin functions](#9-builtin-functions) · [Errors](#10-errors-and-diagnostics) ·
 [Linter](#11-linter) · [Configuration](#12-configuration-pixlangtoml) ·
 [Grammar](#13-grammar) · [Compatibility](#14-compatibility-with-v04) ·
-[Blob analysis](#15-blob-analysis) · [Metrology](#16-metrology)
+[Blob analysis](#15-blob-analysis) · [Metrology](#16-metrology) ·
+[ML inference](#17-ml-inference)
 
 ---
 
@@ -43,7 +44,7 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 * **Variables**: `$name` reads a variable.
 * **Keywords**:
   `SET IF ELIF ELSE ENDIF REPEAT WHILE FOR TO STEP AS END BREAK CONTINUE
-  INCLUDE ASSERT MEASURE CHECK VERDICT ROI ROI_RESET WITH FUNC ENDFUNC RETURN
+  INCLUDE ASSERT MEASURE CHECK VERDICT ROI ROI_RESET FRAME WITH FUNC ENDFUNC RETURN
   GLOBAL EXPORT IMPORT FROM ALLOC BUF USE FREE LOAD_GLOB SAVE_EACH` and the lowercase expression
   words `and or not true false`.
 
@@ -127,13 +128,13 @@ In command arguments and expressions a bare word `name` resolves, in order:
 variable, buffer slot, `_`, else the string `"name"` (`HEATMAP jet`). The left
 side of an `IF` comparison must be defined (error otherwise); in `ASSERT` it
 falls back to the image properties `width height channels depth min max
-contour_count ndim`. The linter warns (PX012) when such a word looks like a
+contour_count detection_count ndim`. The linter warns (PX012) when such a word looks like a
 typo of a variable.
 
 Outside `ASSERT` a bare `contour_count` or `width` is just the string
 `"contour_count"`, so `SET n contour_count` stores text. Read image
 properties with `_.width`, `_.height`, `_.channels`, `_.depth`, `_.ndim`,
-`_.min`, `_.max` and `_.contour_count` (`SET n _.contour_count`); the linter
+`_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
 warns (PX013) when a `SET` value is a bare property or command name.
 
 ## 4. Statements
@@ -147,12 +148,44 @@ warns (PX013) when a `SET` value is a bare property or command name.
 | `INCLUDE "file.pxl"` | splice another file (link-time) |
 | `ASSERT <expr> ["message"]` | fail the run if false |
 | `ROI x y w h` ... `ROI_RESET` | run the body on a crop and paste it back |
+| `FRAME x y` ... `END` | positions inside the body are relative to the origin (x, y) |
 | `WITH *p` ... `END` | run the body in place on a pointed region |
 | `ALLOC` `BUF` `USE` `FREE` | buffers (section 8) |
 | `FUNC` `RETURN` `GLOBAL` `IMPORT` `FROM` | functions and modules |
 
 `ASSERT` keeps the v0.4 forms: `ASSERT width == 640 "msg"` where `width` may
 be a variable or an image property.
+
+### Named arguments
+
+A parameter can be given by name after the positional ones, as `name=value`.
+That sets a late optional parameter without repeating the ones before it, and
+spells out which number is which:
+
+```
+CALIPER 20 50 160 1 polarity=dark_to_bright min_edges=0
+THRESHOLD 120 mode=inv
+IN_RANGE l1=40 l2=80 l3=80 h1=85 h2=255 h3=255
+STATS prefix=hole
+```
+
+* The names are the parameter names `pixlang commands` shows (`CALIPER <x:int>
+  <y:int> ... [min_edges:int=1]`). A FUNC called like a command takes its own
+  parameter names.
+* Positional arguments come first. A name may appear once and may not repeat a
+  parameter that was already given by position; a positional argument after a
+  named one is a syntax error. Required parameters are still required, named
+  or positional.
+* Parameters skipped on the way to a named one take their default, so
+  `CALIPER 20 50 160 1 min_edges=0` equals `CALIPER 20 50 160 1 h any 20 1.0 0`.
+* The value is anything a positional argument can be: a literal, `$var`, a
+  bare word, a string or a parenthesised expression (`width=($w / 2)`).
+  Write `name=value` without spaces around `=`; `==` and the other
+  comparison operators are unaffected, and so are `SET` and `MEASURE`.
+* A mistake in a name is reported at the name, with the closest parameter and
+  the usage line: `unknown argument 'polaritty'. Did you mean: polarity?`
+  The linter finds it before the run (PX017).
+* `ROI` and the other statements with a fixed shape do not take names.
 
 ### ASSERT messages
 
@@ -217,6 +250,93 @@ image value (PX015). Details and the report schema: [RESULTS.md](RESULTS.md).
 
 `ROI` clamps to the image, converts gray/colour mismatches, resizes a body
 result back to the region, and merges metadata exactly as in v0.4.
+
+### FRAME
+
+`FRAME x y` ... `END` makes the positions in its body relative to an origin,
+so a measurement is written once and follows the part. After a mark has been
+located, every region no longer has to be offset by hand:
+
+```
+FIND_TEMPLATE "fiducial.png" 0.8
+ASSERT $tpl_found == 1 "fiducial not found"
+FRAME $tpl_x $tpl_y            # origin, in image coordinates
+    ROI 195 105 30 30          # the hole, as drawn on the master picture
+        STATS hole
+    ROI_RESET
+    CALIPER 40 10 80 20 h any 20 1.0 2
+END
+```
+
+**The rule.** Inside the block, each *position* parameter of a command is
+moved by the origin: the corner of `ROI`, the `x y` of `CALIPER`, `CROP`,
+`DRAW_TEXT` and `FIND_TEMPLATE`'s search window, the end points of
+`LINE_PROFILE` and `CALIBRATE_FROM`, the four corners of `WARP_PERSPECTIVE`.
+Sizes (`w`, `h`, `width`), thresholds and every other value are never moved.
+Each command declares which of its parameters are positions (plugins do it
+with `points=` when they register, see CONTRIBUTING):
+
+| Command | Positions moved |
+|---------|-----------------|
+| `ROI` | `x y` |
+| `CROP`, `CALIPER`, `DRAW_TEXT` | `x y` |
+| `LINE_PROFILE`, `CALIBRATE_FROM` | `x1 y1`, `x2 y2` |
+| `WARP_PERSPECTIVE` | `x1 y1` to `x4 y4` |
+| `FIND_TEMPLATE` | `search_x search_y` (when a search window is given) |
+
+Frames nest: inside `FRAME 10 0` inside
+`FRAME 5 5` the origin is (15, 5). The origin is evaluated when the block
+starts and may be any expression (`FRAME $tpl_x ($tpl_y + 5)`).
+
+**Results are in image coordinates.** A FRAME moves what goes *into* a
+command, never what comes out: `$cal_pos1`, `$tpl_x`, `blobs[...]`, the
+`cal_edges` buffer, `MEASURE` values and everything else a command writes are
+positions in the picture, exactly as without the block. A `CALIPER` inside
+`FRAME 100 50` that finds an edge 20 px into its region reports `cal_pos1`
+as about 120.0, not 20.0. Nothing is converted back and forth behind your
+back, so a result can be used as the origin of the next frame.
+
+* **Whole-pixel parameters** (`CALIPER x y`, `CROP x y`, `ROI`, `DRAW_TEXT`)
+  move by the origin rounded to the nearest pixel, halves up, because a
+  sub-pixel template position such as 100.43 cannot address a pixel;
+  floating-point parameters (`LINE_PROFILE`, `WARP_PERSPECTIVE`,
+  `CALIBRATE_FROM`) move by the exact origin. A position left at its default
+  (`DRAW_TEXT "A"`) moves from the default; one that is unset
+  (`FIND_TEMPLATE` without a search window) stays unset.
+* **ROI and WITH inside a FRAME.** Their corner moves with the frame, but
+  inside them `_` is a crop with coordinates of its own, so the origin does
+  not apply there (the example above measures the hole inside the crop at
+  position 0, 0 relative to the crop). A `FRAME` inside a `ROI` is relative
+  to the crop.
+* **FUNCs called inside a FRAME inherit it**, like `ROI`: the origin is part
+  of the dynamic context, so a FUNC that measures can be called from any
+  frame. Its arguments are not positions and are not moved.
+* **Buffer indexing is not moved.** `SET b[y, x] ...`, `b[y, x]` and pointers
+  address buffer cells, not picture positions; `FRAME` does not touch them.
+* **A region that falls outside the image behaves as the command does
+  without a FRAME**: `CALIPER` and `LINE_PROFILE` stop with their usual error
+  (it names the shifted coordinates), `ROI` is clamped or reports a region
+  outside the image.
+* **`BREAK`, `CONTINUE`, `RETURN` and errors** leave the block like any other
+  and restore the origin.
+* The origin must be two finite numbers; `NaN`, infinity, text and booleans
+  are errors. A failed locate gives -1 -1 (`$tpl_found` is 0) and that is a
+  perfectly valid origin, so test `$tpl_found` before the block; the linter
+  warns (PX016) when the origin uses a result that can be -1 without that test.
+* The block does not follow geometry changes made inside it: after a `CROP`
+  the picture has new coordinates, but the origin stays where it was.
+* **Rotation is not supported.** The origin only translates. `FRAME x y angle`
+  is reserved for later and is a syntax error now (`FRAME rotation is not
+  supported yet`); a part that is rotated has to be levelled first
+  (`ROTATE $rect_angle`, see `FIT_RECT`).
+* A command whose parameters are named like positions (`x`, `y`, `x1`, ...)
+  but that does not declare them is refused inside a `FRAME` rather than run
+  with unshifted coordinates.
+
+The editor draws a `FRAME` as a block like `ROI`, and its debugger lists the
+active origins under Variables, "Coordinate frame". A complete example that
+finds a mark in four pictures and measures a bar with one caliper is
+`examples/v05/fixture.pxl`.
 
 ## 5. Control flow
 
@@ -492,6 +612,7 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX014 | warning | the same `MEASURE` name twice in one block |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`-1`) is used without the test that says whether it is real |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -502,13 +623,16 @@ Commands declare the variables they write (`CALIPER` writes `cal_n`,
 `STATS img` writes `img_mean`, ...), so `$cal_n` is fine after `CALIPER` and an
 error before it. The same declarations feed the editor's autocomplete.
 
-PX016 covers two ways of reading a missing value as a real one. `CALIPER` with
+PX016 covers three ways of reading a missing value as a real one. `CALIPER` with
 `min_edges 0` no longer stops when there is no edge and reports `cal_dist -1`,
 which passes `ASSERT $cal_dist < 6.1`; the rule asks for a read of `$cal_n`
 after the call. `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
 `$tpl_cy` are `-1` and `$tpl_score` is whatever scored best when nothing was
-found, so using any of them needs a read of `$tpl_found` after the call. A
-later call of the same command ends the range that is searched.
+found, so using any of them needs a read of `$tpl_found` after the call.
+`DETECTIONS_TO_VARS` writes zeros and an empty label when nothing was found,
+so using `$det_best_x` and its siblings needs a read of `$det_count` (or of the
+prefix you gave it) after the call. A later call of the same command ends the
+range that is searched.
 
 `pixlang run` and `pixlang batch` apply the PX011 and linker error checks
 before executing (after loading plugins); `--no-preflight` skips them.
@@ -541,6 +665,7 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | FOR word ['='] expr TO expr [STEP expr] NL block END
             | BREAK | CONTINUE
             | ROI arg arg arg arg NL block ROI_RESET
+            | FRAME arg arg NL block END
             | WITH expr NL block END
             | INCLUDE STRING | ASSERT expr [STRING]
             | MEASURE word expr [word | STRING]
@@ -551,7 +676,8 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | IMPORT STRING [AS word] | FROM STRING IMPORT word (',' word)*
             | ALLOC word arg arg [arg] [dtype] [arg]
             | BUF word [expr] | USE expr | FREE word (',' word)*
-command    := (COMMAND | word '.' COMMAND) arg*
+command    := (COMMAND | word '.' COMMAND) arg* named*
+named      := word '=' arg                     # no spaces around '='; after all positional args
 arg        := INT | FLOAT | STRING | VAR | word | true | false | '(' expr ')'
 target     := word ['[' index (',' index)* ']'] | '*' unary
 index      := expr | [expr] ':' [expr] [':' [expr]]
@@ -682,7 +808,8 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   `ROTATE $rect_angle expand` levels a part measured by `FIT_RECT`.
 * **Regions** must lie inside the image: a fixture that drifts out of frame is
   an error, never silently clamped. Coordinates are relative to the current
-  image (inside `ROI` that is the cropped region).
+  image (inside `ROI` that is the cropped region) and, inside a `FRAME`, to the
+  frame origin; results are always in image coordinates.
 * **Missing results** are never `NaN`: positions are `-1` (real edge
   positions are at least 0.5) and scores `0`. `CALIPER` raises when it finds
   fewer than `min_edges` edges (default 1), so a lost part stops the run;
@@ -730,9 +857,118 @@ reported.
 CALIBRATE_FROM 20 40 120 40 5            # 100 px are 5 mm
 FIND_TEMPLATE "fixture.png" 0.85
 ASSERT tpl_found == 1 "fixture not found"
-SET top round(tpl_y) + 10                # no coordinate frame yet: offset by hand
-CALIPER (round($tpl_x) + 40) $top 200 60 h any 20 1.5 2
+FRAME $tpl_x $tpl_y                      # positions below are relative to the template
+    CALIPER 40 10 200 60 h any 20 1.5 2
+END
 ASSERT cal_dist_mm > 5.95 and cal_dist_mm < 6.05
 ```
 
 A complete example is `examples/v05/measure_width.pxl`.
+
+## 17. ML inference
+
+Commands in the `ML` category run an ONNX model on the current image and work
+with what it found. They need the optional dependency (`pip install
+"pixlang[ml]"`, which installs onnxruntime); without it `INFER` stops with
+`onnxruntime is not installed` and the other commands still work on detections
+that are already there.
+
+```
+LOAD "frame.jpg"
+INFER "yolov8n.onnx" 0.30 0.45 "coco.names"   # model [conf] [iou] [labels file]
+FILTER_DETECTIONS person 0.5
+DRAW_DETECTIONS 2
+DETECTIONS_TO_VARS                            # det_count, det_best_label, ...
+CHECK detection_count >= 1 "nothing found"
+SAVE "detected.jpg"
+```
+
+| Command | Effect |
+|---|---|
+| `INFER model [conf=0.25] [iou=0.45] [labels]` | runs the model; the image is unchanged, `detections` and `inference` are attached |
+| `FILTER_DETECTIONS label [min_conf=0]` | keeps the detections with that label (any case), that class id, or `"*"` for any, at `min_conf` or better |
+| `DRAW_DETECTIONS [thickness=2] [min_conf=0]` | draws each box and a `label 0.87` chip in a colour per class; gray becomes BGR, alpha is kept, other depths are scaled |
+| `CROP_DETECTION [index=0] [padding=0]` | crops to the index-th most confident detection (0 is the best), grown by `padding` pixels and clamped to the image |
+| `DETECTIONS_TO_VARS [prefix=det]` | sets `{prefix}_count`, `{prefix}_best_conf`, `{prefix}_best_label`, `{prefix}_best_x`, `{prefix}_best_y`, `{prefix}_best_w`, `{prefix}_best_h` |
+
+`ASSERT` and `CHECK` read the number of detections as `detection_count`, and
+expressions as `_.detection_count`; it is 0 before any inference.
+`DETECTIONS_TO_VARS` sets the number and the most confident detection; with
+nothing detected the numbers are 0 and the label is `""`, which the linter
+(PX016) wants you to rule out with `$det_count` before using the box.
+
+### What INFER feeds the model
+
+The model's declared input decides: NCHW or NHWC, rank 3 or 4, float32,
+float16, float64 or uint8, one or three channels. The image is converted from
+BGR to RGB (gray, BGRA with the alpha dropped, 16-bit and float images are
+accepted) and scaled to 0..1; a uint8 model gets the raw 0..255 values. With
+fixed height and width the image is scaled to fit and centred on a gray
+(114) canvas. With a dynamic size the image is scaled down only when its
+longest side exceeds 1280 pixels, then padded to multiples of 32. Models with
+more than one input are refused. The tensor is held to the per-image size
+limit.
+
+### What INFER understands
+
+| Output | Read as |
+|---|---|
+| `[1, 4+N, M]` or `[1, M, 4+N]` | YOLOv8 / v11: centre x, y, width, height, then one score per class |
+| `[1, M, 5+N]` | YOLOv5: confidence is objectness times class score |
+| `[1, M, 6]`, `[M, 6]` | already suppressed: x1, y1, x2, y2, score, class |
+| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`, softmax applied unless the scores already sum to 1 |
+
+Boxes given as 0..1 fractions are scaled to the model input. Candidates under
+`conf` are dropped, the best 3000 go to class-wise non-maximum suppression at
+`iou`, and at most 300 detections remain, best first. Boxes are mapped back
+through the letterbox to the original image, clamped, rounded to integers, and
+dropped when nothing is left of them.
+
+For a two-dimensional output the channel axis is the one that matches the
+labels file (`4+N` or `5+N`), else 84 or 85 (the COCO models), else the
+shorter one. A tensor with fewer candidates than channels is therefore
+misread; pass a labels file with one line per class and the right axis is
+found. An output that is not recognised yields no detections and a `note` in
+`inference` instead of an error. Exported detectors that rescale boxes to the
+original image themselves are not supported.
+
+Class names come from the labels file (one per line), else the COCO names for
+an 80-class model, else `class_<id>`.
+
+### Metadata
+
+`INFER` attaches to the image, which `SAVE` and the drawing commands ignore:
+
+* `detections`: a list of `{class_id, label, confidence, bbox}`, `bbox` being
+  `[x, y, w, h]` in pixels of the image INFER saw;
+* `inference`: `model`, `input_shape`, `outputs` (shape and dtype of each),
+  `ms`, and `note` when the output was not understood;
+* `outputs`: the raw output arrays; `classification` for score vectors.
+
+Plugins can read them with the registry (`image["detections"]`).
+
+### Detections and geometry
+
+`detections` are pixel coordinates, so they follow the same rules as contours
+(see the geometry notes in section 15). Commands that move pixels (`RESIZE`,
+`CROP`, `ROTATE`, `FLIP`, `PAD`, `CROP_DETECTION` ...) drop them and
+`_.detection_count` is 0 afterwards; commands that keep geometry (`BLUR`,
+`GRAYSCALE`, drawing ...) keep them. `DRAW_DETECTIONS` and `CROP_DETECTION`
+stop with a message when there are none, as do `FILTER_DETECTIONS` and
+`DETECTIONS_TO_VARS`, so run `INFER` after the last command that changes the
+size of the image.
+
+Inside `ROI`, `INFER` sees only the region, and at `ROI_RESET` the boxes it
+found are moved by the region's offset, which is exact for boxes. Detections
+of the whole image are not visible inside the body and survive a body that
+finds none. That makes tiling easy: run the model on each region and
+`DRAW_DETECTIONS` once at the end.
+
+### Models and files
+
+The model and labels paths are file paths; the editor only reads them from its
+workspace. A model is loaded once per run and reused by `REPEAT`, `FOR` and
+every image of a batch; it is loaded again when the file changes. No model is
+shipped with PixLang. `python scripts/make_demo_onnx.py models/demo.onnx`
+writes a synthetic detector that returns the same person and dog whatever the
+image, for trying the commands; `examples/v05/detect.pxl` uses it.

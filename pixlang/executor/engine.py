@@ -29,6 +29,7 @@ Results
 """
 from __future__ import annotations
 
+import math
 import sys
 import time
 from contextlib import contextmanager
@@ -37,8 +38,10 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Un
 
 import numpy as np
 
+from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.builtin import _unwrap, _wrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
+from pixlang.commands.frames import whole_pixels
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
 from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
 from pixlang.executor.interpolation import interpolate
@@ -58,6 +61,7 @@ from pixlang.parser.ast_nodes import (
     ContinueStmt,
     Expr,
     ForBlock,
+    FrameBlock,
     FreeStmt,
     FuncDef,
     GlobalStmt,
@@ -82,10 +86,17 @@ from pixlang.parser.ast_nodes import (
     WithBlock,
     expr_source,
 )
-from pixlang.parser.errors import PixAssertionError, PixRuntimeError, PixSyntaxError, format_loc
+from pixlang.parser.errors import (
+    PixAssertionError,
+    PixRuntimeError,
+    PixSyntaxError,
+    SourceLoc,
+    format_loc,
+)
 
 from . import memory
 from .builtins import BUILTIN_FUNCTIONS
+from .frames import OriginStack
 from .memory import Ref
 from .results import Check, Measurement, Result, RunReport, Verdict, verdict_of
 
@@ -99,11 +110,11 @@ SUBJECT_STATEMENTS = ("assert", "check", "measure")
 
 # Legacy ASSERT subjects measured on the current image
 IMAGE_SUBJECTS = ("width", "height", "channels", "depth", "min", "max",
-                  "contour_count", "ndim")
+                  "contour_count", "detection_count", "ndim")
 
 # Properties of the current image that are not plain array attributes; reachable
 # as `_.min`, `_.contour_count` ... in any expression
-IMAGE_ONLY_SUBJECTS = ("min", "max", "contour_count")
+IMAGE_ONLY_SUBJECTS = ("min", "max", "contour_count", "detection_count")
 
 # Significant digits shown for floats in diagnostics; hides binary noise
 # such as 338.99999999999994
@@ -194,6 +205,7 @@ class Executor:
         self.program: Optional[LinkedProgram] = None
         self._linker = None
         self._frames: List[_Frame] = []
+        self.origins = OriginStack()
         self._include_stack: List[str] = []
         self._current: Any = None          # statement being executed
         self.error: Optional[BaseException] = None   # why the last run did not finish
@@ -622,6 +634,11 @@ class Executor:
         if qual is not None:
             fn = self.program.functions[qual]
             args = [self._resolve(a) for a in cmd.args]
+            if cmd.named:
+                slots = [ParamSlot(name) for name in fn.params]
+                usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+                args = self._bind_named(
+                    cmd, lambda named: bind_arguments(fn.name, slots, args, named, usage))
             self._call_function(fn, qual, args, cmd)
             return
         if "." in cmd.name:
@@ -631,8 +648,14 @@ class Executor:
         resolved_args = [self._resolve(a) for a in cmd.args]
         t0 = time.perf_counter()
         try:
+            if cmd.named:
+                resolved_args = self._bind_named(
+                    cmd, lambda named: self.registry.bind(cmd.name, resolved_args, named))
             resolved_args = self._confine_args(cmd.name, resolved_args)
+            resolved_args = self._shift_positions(cmd.name, resolved_args)
             self.image = self.registry.invoke(cmd.name, self.image, resolved_args, self.context)
+        except PixRuntimeError:
+            raise
         except NameError as exc:
             if cmd.name.upper() not in self.registry:
                 raise self._error(str(exc).replace("[PixLang] ", ""), cmd) from exc
@@ -654,6 +677,19 @@ class Executor:
             print(f"  {'✓':2} {cmd.name:<24} {args_str:<20} "
                   f"{shape_str:<18} {elapsed_ms:6.1f} ms")
 
+    def _bind_named(self, cmd: Command, bind) -> List[Any]:
+        """Resolve the named values of *cmd* and place them with ``bind(named)``.
+
+        A binding error points at the offending name when there is one.
+        """
+        named = {key: self._resolve(value) for key, value in cmd.named.items()}
+        try:
+            return bind(named)
+        except ArgumentError as exc:
+            at = cmd.name_locs.get(exc.argument)
+            node = SourceLoc(cmd.file, *at) if at else cmd
+            raise self._error(str(exc), node) from None
+
     def _confine_args(self, name: str, args: List[Any]) -> List[Any]:
         """Run the command's declared path arguments through the path guard."""
         guard = self.path_guard
@@ -674,6 +710,17 @@ class Executor:
                 except PathConfinementError as exc:
                     raise PathConfinementError(f"[{info.name}] {exc}") from None
         return args
+
+    def _shift_positions(self, name: str, args: List[Any]) -> List[Any]:
+        """Inside a FRAME, move the command's declared position arguments by the frame origin."""
+        if not self.origins.in_frame:
+            return args
+        info = self.registry.get_info(name)
+        if info.undeclared_points:
+            raise ValueError(
+                f"[{info.name}] parameter '{info.undeclared_points[0]}' looks like a position "
+                "but the command does not declare it with points=...; refused inside FRAME")
+        return info.shifted(args, *self.origins.offset)
 
     def _command_error(self, cmd: Command, args: List[Any], exc: Exception) -> PixRuntimeError:
         where = f"line {cmd.line}"
@@ -794,6 +841,8 @@ class Executor:
             return memory.to_python(img.max())
         if name == "contour_count":
             return len(meta.get("contours", []))
+        if name == "detection_count":
+            return len(meta.get("detections", []))
         if name == "ndim":
             return img.ndim
         raise self._error(
@@ -909,6 +958,9 @@ class Executor:
         except (TypeError, ValueError) as exc:
             raise self._error(f"[ROI] coordinates must be integers ({exc})", stmt)
 
+        dx, dy = self.origins.offset
+        x, y = x + whole_pixels(dx), y + whole_pixels(dy)
+
         ih, iw = img.shape[:2]
         x1, y1 = max(0, x), max(0, y)
         x2, y2 = min(iw, x + w), min(ih, y + h)
@@ -926,7 +978,8 @@ class Executor:
         roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
         self.image = roi_image
-        self._exec_block(stmt.body)
+        with self.origins.region(stmt.line, stmt.file):
+            self._exec_block(stmt.body)
         processed_region, processed_meta = _unwrap(self.image)
 
         canvas = img.copy()
@@ -945,6 +998,15 @@ class Executor:
         if found and not resized:
             result.update(translate_geometry(found, x1, y1))
         self.image = result
+
+    def _do_frame(self, stmt: FrameBlock) -> None:
+        x, y = (memory.to_python(self._resolve(v)) for v in (stmt.x, stmt.y))
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                   for v in (x, y)):
+            raise self._error(f"[FRAME] the origin must be two finite numbers, got "
+                              f"x={_short(x)} y={_short(y)}", stmt)
+        with self.origins.frame(x, y, stmt.line, stmt.file):
+            self._exec_block(stmt.body)
 
     # ── Buffers & pointers ────────────────────────────────────────────────────
 
@@ -1026,7 +1088,8 @@ class Executor:
         saved = self.image
         self.image = _wrap(view.copy())
         try:
-            self._exec_block(stmt.body)
+            with self.origins.region(stmt.line, stmt.file):
+                self._exec_block(stmt.body)
             result, _meta = _unwrap(self.image)
         finally:
             produced = self.image
@@ -1335,6 +1398,7 @@ class Executor:
         WhileBlock: _do_while, ForBlock: _do_for, BreakStmt: _do_break,
         ContinueStmt: _do_continue, Command: _do_command,
         IncludeStmt: _do_include, AssertStmt: _do_assert, RoiBlock: _do_roi,
+        FrameBlock: _do_frame,
         MeasureStmt: _do_measure, CheckStmt: _do_check, VerdictStmt: _do_verdict,
         WithBlock: _do_with, ReturnStmt: _do_return, GlobalStmt: _do_global,
         FuncDef: _do_noop, ImportStmt: _do_noop, AllocStmt: _do_alloc,

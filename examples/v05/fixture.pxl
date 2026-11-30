@@ -1,0 +1,40 @@
+# Measure a part that sits somewhere else in every picture, relative to a mark.
+#
+# A fixture-style inspection: the mark on the part is found first, then FRAME
+# makes every position inside its block relative to the mark's corner. The
+# caliper below is written once, for the nominal picture, and measures the
+# bar in all four. The pictures and the template are generated here, so the
+# example needs no image file.
+#
+# Run from the repository root: pixlang run examples/v05/fixture.pxl
+
+# The mark: a bright "L" with a dot, on a lighter square, saved as the template.
+ALLOC mark 24 24 1 u8 60
+SET mark[4:20, 4:10] 220
+SET mark[16:20, 4:20] 220
+SET mark[4:8, 14:18] 220
+USE mark
+SAVE "examples/v05/out/fixture_template.png"
+
+FOR i = 0 TO 3
+    # The mark's corner moves from picture to picture; the bar is always 40 px
+    # to its right and 50 px wide.
+    SET fx 50 + $i * 13
+    SET fy 40 + ($i * 7) % 11
+    ALLOC scene 200 120 1 u8 30
+    SET scene[$fy:($fy + 24), $fx:($fx + 24)] mark
+    SET scene[($fy - 10):($fy + 30), ($fx + 40):($fx + 90)] 210
+    USE scene
+
+    FIND_TEMPLATE "examples/v05/out/fixture_template.png" 0.9
+    ASSERT $tpl_found == 1 "mark not found in picture $i"
+
+    # Positions inside are measured from the mark; results are image coordinates.
+    FRAME $tpl_x $tpl_y
+        CALIPER 30 0 70 20 h any 20 1.0 2
+    END
+    ASSERT 49.9 < $cal_dist < 50.1 "bar width $cal_dist in picture $i"
+    ASSERT $fx + 39.4 < $cal_pos1 < $fx + 39.6
+END
+
+SAVE "examples/v05/out/fixture.png"

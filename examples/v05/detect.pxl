@@ -1,0 +1,27 @@
+# PixLang — finding objects with an ONNX model
+#
+# Needs the optional extra:  pip install "pixlang[ml]"
+#
+# `model` is the path to any YOLOv8/v11, YOLOv5 or NMS-exported detector in
+# ONNX format, relative to where you run pixlang. No model is committed to
+# this repository. To try the pipeline without one, write the synthetic
+# demo detector (it always reports a person and a dog, whatever the image):
+#
+#     python scripts/make_demo_onnx.py models/demo_detector.onnx
+#
+# Run: pixlang run examples/v05/detect.pxl --verbose
+
+SET model "models/demo_detector.onnx"
+
+LOAD "examples/sample.jpg"
+INFER $model 0.30 0.45             # model, confidence, IoU; a labels file may follow
+FILTER_DETECTIONS person 0.5       # keep people only, at 50 % or better
+DRAW_DETECTIONS 2
+DETECTIONS_TO_VARS                 # det_count, det_best_label, det_best_conf, det_best_x ...
+
+CHECK detection_count >= 1 "nothing found"
+IF $det_count > 0
+  PRINT_INFO
+ENDIF
+
+SAVE "examples/v05/out/detect.png"
