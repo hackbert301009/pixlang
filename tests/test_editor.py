@@ -51,14 +51,14 @@ class TestServeIndex:
         assert b"<!DOCTYPE html>" in r.data.lower() or b"<!doctype html>" in r.data.lower()
 
     def test_static_css_served(self, client):
-        r = client.get("/static/css/editor.css")
-        assert r.status_code == 200
-        assert b"toolbar" in r.data.lower() or b"#toolbar" in r.data
+        with client.get("/static/css/editor.css") as r:
+            assert r.status_code == 200
+            assert b"toolbar" in r.data.lower() or b"#toolbar" in r.data
 
     def test_static_js_app_served(self, client):
-        r = client.get("/static/js/app.js")
-        assert r.status_code == 200
-        assert b"runPipeline" in r.data or b"boot" in r.data
+        with client.get("/static/js/app.js") as r:
+            assert r.status_code == 200
+            assert b"runPipeline" in r.data or b"boot" in r.data
 
 
 class TestRunEndpoint:

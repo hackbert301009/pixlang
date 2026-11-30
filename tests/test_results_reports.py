@@ -111,7 +111,8 @@ def test_csv_has_one_row_per_input_and_the_union_of_measure_names(tmp_path):
     ))
     errored = make_report("c.png", Verdict.ERROR, (), error="boom\nsecond line")
     write_reports([str(tmp_path / "r.csv")], [first, second, errored], batch=True)
-    rows = list(csv.reader((tmp_path / "r.csv").open(encoding="utf-8", newline="")))
+    with (tmp_path / "r.csv").open(encoding="utf-8", newline="") as f:
+        rows = list(csv.reader(f))
     assert rows[0] == ["input", "verdict", "width_mm", "height_mm", "failed_checks", "error"]
     assert rows[1] == ["a.png", "PASS", "15.0123456", "", "", ""]
     assert rows[2] == ["b.png", "FAIL", "16.0", "9.0", "too wide", ""]
@@ -121,7 +122,8 @@ def test_csv_has_one_row_per_input_and_the_union_of_measure_names(tmp_path):
 def test_csv_keeps_the_last_value_of_a_measure_recorded_in_a_loop(tmp_path):
     report = make_report(results=(Measurement("m", 1, "", 1, None), Measurement("m", 2, "", 1, None)))
     write_reports([str(tmp_path / "r.csv")], [report])
-    assert list(csv.reader((tmp_path / "r.csv").open()))[1][2] == "2"
+    with (tmp_path / "r.csv").open() as f:
+        assert list(csv.reader(f))[1][2] == "2"
 
 
 def test_csv_columns_never_collide_with_a_measure_called_verdict(tmp_path):
