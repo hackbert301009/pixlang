@@ -20,18 +20,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from .builtin import (
-    CATEGORIES,
-    _color,
-    _color_canvas,
-    _command,
-    _match_channels,
-    _put_text,
-    _require_image,
-    _to_u8,
-    _unwrap,
-    _wrap,
-)
+from .builtin import CATEGORIES, _color, _color_canvas, _command, _match_channels, _put_text
+from .errors import CommandError
+from .image import require_image, to_u8, unwrap, wrap
 from .limits import check_array
 from .registry import CommandRegistry
 
@@ -130,7 +121,7 @@ def _session(ctx: dict, model: str):
     ort, ort_errors = _import_onnxruntime()
     path = Path(model)
     if not path.is_file():
-        raise ValueError(f"[INFER] model file not found: {model!r}")
+        raise CommandError("INFER", f"model file not found: {model!r}")
     key = str(path.resolve())
     stamp = path.stat().st_mtime_ns
     cache = ctx.setdefault(SESSIONS_KEY, {})
@@ -143,8 +134,8 @@ def _session(ctx: dict, model: str):
         session = ort.InferenceSession(key, sess_options=options,
                                        providers=["CPUExecutionProvider"])
     except ort_errors as exc:
-        raise ValueError(f"[INFER] cannot load {model!r} as an ONNX model: "
-                         f"{_first_line(exc)}") from None
+        raise CommandError("INFER", f"cannot load {model!r} as an ONNX model: "
+                                    f"{_first_line(exc)}") from None
     cache[key] = (stamp, session)
     return session, ort_errors
 
@@ -157,25 +148,25 @@ def _first_line(exc: BaseException) -> str:
 def _input_spec(session) -> InputSpec:
     inputs = session.get_inputs()
     if len(inputs) != 1:
-        raise ValueError(f"[INFER] the model has {len(inputs)} inputs; "
-                         "only models with a single image input are supported")
+        raise CommandError("INFER", f"the model has {len(inputs)} inputs; "
+                                    "only models with a single image input are supported")
     declared = inputs[0]
     shape = list(declared.shape)
     dtype = ONNX_DTYPES.get(declared.type)
     if dtype is None:
-        raise ValueError(f"[INFER] the model input is {declared.type}; supported: "
-                         f"{', '.join(ONNX_DTYPES)}")
+        raise CommandError("INFER", f"the model input is {declared.type}; supported: "
+                                    f"{', '.join(ONNX_DTYPES)}")
     if len(shape) not in (3, 4):
-        raise ValueError(f"[INFER] the model input has shape {shape}; "
-                         "expected an image tensor of rank 3 or 4")
+        raise CommandError("INFER", f"the model input has shape {shape}; "
+                                    "expected an image tensor of rank 3 or 4")
     first, middle, last = shape[-3:]
     if first in IMAGE_CHANNELS:
         channels_first, channels, spatial = True, first, (middle, last)
     elif last in IMAGE_CHANNELS:
         channels_first, channels, spatial = False, last, (first, middle)
     else:
-        raise ValueError(f"[INFER] the model input has shape {shape}; expected 1 or 3 "
-                         "channels, either first (NCHW) or last (NHWC)")
+        raise CommandError("INFER", f"the model input has shape {shape}; expected 1 or 3 "
+                                    "channels, either first (NCHW) or last (NHWC)")
     static = all(isinstance(d, int) and d > 0 for d in spatial)
     return InputSpec(declared.name, dtype, channels, channels_first, len(shape) == 4,
                      (int(spatial[0]), int(spatial[1])) if static else None)
@@ -206,7 +197,7 @@ def _letterbox(img: np.ndarray, spec: InputSpec) -> Tuple[np.ndarray, Letterbox]
 
 
 def _preprocess(img: np.ndarray, spec: InputSpec) -> Tuple[np.ndarray, Letterbox]:
-    prepared = _match_channels(_to_u8(img), spec.channels)
+    prepared = _match_channels(to_u8(img), spec.channels)
     if spec.channels == 3:
         prepared = cv2.cvtColor(prepared, cv2.COLOR_BGR2RGB)
     canvas, placement = _letterbox(prepared, spec)
@@ -225,7 +216,7 @@ def read_labels(path: str) -> List[str]:
     try:
         text = Path(path).read_text(encoding="utf-8")
     except OSError:
-        raise ValueError(f"[INFER] cannot read the labels file {path!r}") from None
+        raise CommandError("INFER", f"cannot read the labels file {path!r}") from None
     names = [line.strip() for line in text.splitlines()]
     while names and not names[-1]:
         names.pop()
@@ -361,15 +352,15 @@ def _read_output(output: np.ndarray, conf: float, iou: float, input_size: Tuple[
 
 def _check_probability(cmd: str, name: str, value: float) -> float:
     if not 0.0 <= value <= 1.0:
-        raise ValueError(f"[{cmd}] {name} must be between 0 and 1, got {value}")
+        raise CommandError(cmd, f"{name} must be between 0 and 1, got {value}")
     return value
 
 
 def _detections_of(cmd: str, meta: dict) -> List[dict]:
     if "detections" not in meta:
-        raise ValueError(
-            f"[{cmd}] the image has no detections: run INFER first, and after any command "
-            "that moves pixels (RESIZE, CROP, ROTATE, ...), because those drop them")
+        raise CommandError(
+            cmd, "the image has no detections: run INFER first, and after any command "
+                 "that moves pixels (RESIZE, CROP, ROTATE, ...), because those drop them")
     return meta["detections"]
 
 
@@ -408,21 +399,21 @@ def register(r: CommandRegistry) -> None:
         The image is not changed. Metadata: detections (class_id, label,
         confidence, bbox [x, y, w, h] in image pixels), inference, outputs.
         """
-        _require_image("INFER", image)
+        require_image("INFER", image)
         _check_probability("INFER", "conf", conf)
         _check_probability("INFER", "iou", iou)
         ctx = _ctx if _ctx is not None else {}
         session, ort_errors = _session(ctx, model)
         names = read_labels(labels) if labels else []
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
         spec = _input_spec(session)
         tensor, placement = _preprocess(img, spec)
         started = time.perf_counter()
         try:
             outputs = session.run(None, {spec.name: tensor})
         except ort_errors as exc:
-            raise ValueError(f"[INFER] the model failed on a {list(tensor.shape)} input: "
-                             f"{_first_line(exc)}") from None
+            raise CommandError("INFER", f"the model failed on a {list(tensor.shape)} input: "
+                                        f"{_first_line(exc)}") from None
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         arrays = [np.asarray(o) for o in outputs]
         input_size = tensor.shape[-2:] if spec.channels_first else tensor.shape[-3:-1]
@@ -437,7 +428,7 @@ def register(r: CommandRegistry) -> None:
         }
         if note:
             info["note"] = note
-        result = _wrap(image, {"detections": detections, "inference": info, "outputs": arrays})
+        result = wrap(image, {"detections": detections, "inference": info, "outputs": arrays})
         result.pop("classification", None)
         if classification is not None:
             result["classification"] = classification
@@ -446,10 +437,10 @@ def register(r: CommandRegistry) -> None:
     @_command(r, "DRAW_DETECTIONS")
     def cmd_draw_detections(image, thickness: int = 2, min_conf: float = 0.0):
         """DRAW_DETECTIONS [thickness] [min_conf]  — draw every detection's box and a "label 0.87" chip, one colour per class."""
-        _require_image("DRAW_DETECTIONS", image)
+        require_image("DRAW_DETECTIONS", image)
         if thickness < 1:
-            raise ValueError(f"[DRAW_DETECTIONS] thickness must be >= 1, got {thickness}")
-        img, meta = _unwrap(image)
+            raise CommandError("DRAW_DETECTIONS", f"thickness must be >= 1, got {thickness}")
+        img, meta = unwrap(image)
         detections = _detections_of("DRAW_DETECTIONS", meta)
         canvas = _color_canvas(img)
         height, width = canvas.shape[:2]
@@ -471,39 +462,39 @@ def register(r: CommandRegistry) -> None:
             canvas = _put_text(canvas, text, (left + CHIP_PADDING_PX, top + CHIP_PADDING_PX + text_h),
                                CHIP_FONT, CHIP_SCALE, _color(canvas, *_text_color(background)),
                                CHIP_TEXT_THICKNESS)
-        return _wrap(canvas, meta)
+        return wrap(canvas, meta)
 
     @_command(r, "FILTER_DETECTIONS")
     def cmd_filter_detections(image, label: str, min_conf: float = 0.0):
         """FILTER_DETECTIONS label [min_conf]  — keep detections of one label or class id ("*" for any) above min_conf."""
-        _require_image("FILTER_DETECTIONS", image)
-        img, meta = _unwrap(image)
+        require_image("FILTER_DETECTIONS", image)
+        img, meta = unwrap(image)
         detections = _detections_of("FILTER_DETECTIONS", meta)
         wanted = str(label).strip().lower()
         kept = [d for d in detections
                 if d["confidence"] >= min_conf
                 and wanted in ("*", d["label"].lower(), str(d["class_id"]))]
-        return _wrap(img, {**meta, "detections": kept})
+        return wrap(img, {**meta, "detections": kept})
 
     @_command(r, "CROP_DETECTION")
     def cmd_crop_detection(image, index: int = 0, padding: int = 0):
         """CROP_DETECTION [index] [padding]  — crop to the index-th most confident detection (0 is the best), grown by padding pixels."""
-        _require_image("CROP_DETECTION", image)
+        require_image("CROP_DETECTION", image)
         if index < 0 or padding < 0:
-            raise ValueError(f"[CROP_DETECTION] index and padding must be >= 0, "
-                             f"got index {index} and padding {padding}")
-        img, meta = _unwrap(image)
+            raise CommandError("CROP_DETECTION", f"index and padding must be >= 0, "
+                                                 f"got index {index} and padding {padding}")
+        img, meta = unwrap(image)
         ranked = _by_confidence(_detections_of("CROP_DETECTION", meta))
         if index >= len(ranked):
             have = (f"only {len(ranked)} detection(s)" if ranked else "no detections")
-            raise ValueError(f"[CROP_DETECTION] index {index} asked for, but the image has {have}")
+            raise CommandError("CROP_DETECTION", f"index {index} asked for, but the image has {have}")
         x, y, w, h = ranked[index]["bbox"]
         height, width = img.shape[:2]
         x1, y1 = max(0, x - padding), max(0, y - padding)
         x2, y2 = min(width, x + w + padding), min(height, y + h + padding)
         if x2 <= x1 or y2 <= y1:
-            raise ValueError(f"[CROP_DETECTION] the box {ranked[index]['bbox']} lies outside "
-                             f"the {width}x{height} image")
+            raise CommandError("CROP_DETECTION", f"the box {ranked[index]['bbox']} lies outside "
+                                                 f"the {width}x{height} image")
         channels = 1 if img.ndim == 2 else img.shape[2]
         check_array("CROP_DETECTION", y2 - y1, x2 - x1, channels, img.itemsize)
         return img[y1:y2, x1:x2].copy()
@@ -521,10 +512,10 @@ def register(r: CommandRegistry) -> None:
         detected the numbers are 0 and the label is empty, so test
         $<prefix>_count before trusting the others.
         """
-        _require_image("DETECTIONS_TO_VARS", image)
+        require_image("DETECTIONS_TO_VARS", image)
         if not VARIABLE_NAME.fullmatch(str(prefix)):
-            raise ValueError(f"[DETECTIONS_TO_VARS] invalid variable prefix {prefix!r}")
-        _, meta = _unwrap(image)
+            raise CommandError("DETECTIONS_TO_VARS", f"invalid variable prefix {prefix!r}")
+        _, meta = unwrap(image)
         ranked = _by_confidence(_detections_of("DETECTIONS_TO_VARS", meta))
         best = ranked[0] if ranked else {"confidence": 0.0, "label": "", "bbox": [0, 0, 0, 0]}
         variables = _ctx.setdefault("vars", {})

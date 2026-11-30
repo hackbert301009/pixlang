@@ -1,7 +1,6 @@
-# pixlang/executor/memory.py
+# pixlang/memory.py
 """
-PixLang memory model  v0.5
-═══════════════════════════
+PixLang memory model
 
 Buffers
   Named buffer slots live in ``executor.context["checkpoints"]`` (aliased as
@@ -9,7 +8,7 @@ Buffers
   COMPARE use, so every buffer is visible to those commands and vice versa.
   Entries are stored like CHECKPOINT stores them: ``(ndarray, meta_dict)``.
   Readers here accept that tuple form, the wrapped-dict form produced by
-  ``builtin._wrap`` and bare ndarrays.
+  ``image.wrap`` and bare ndarrays.
 
   Each slot has a *generation* counter (``context["buffer_gen"]``) bumped on
   every (re)allocation and on FREE, so stale pointers are detected.
@@ -103,7 +102,7 @@ class Ref:
         try:
             addr = self.raw_view().__array_interface__["data"][0]
             return f"<ptr {self.describe()} @0x{addr:x}>"
-        except Exception:
+        except (IndexError, ValueError):     # the slot was reshaped or freed
             return f"<ptr {self.describe()}>"
 
     __repr__ = __str__

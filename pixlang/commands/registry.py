@@ -22,6 +22,7 @@ arguments to the annotated parameter types (int / float / str / bool).
 from __future__ import annotations
 
 import contextlib
+import copy as _copy
 import difflib
 import inspect
 import re
@@ -319,6 +320,17 @@ class CommandRegistry:
         finally:
             self._origin_stack.pop()
 
+    def copy(self) -> CommandRegistry:
+        """Independent registry with the same commands.
+
+        Each entry is copied, with its source, origin and shadow chain, so
+        later registrations, ``unregister_source`` and ``set_category`` on the
+        copy never touch this registry. The copy has no active ``origin`` block.
+        """
+        clone = type(self)()
+        clone._commands = {key: _copy.copy(info) for key, info in self._commands.items()}
+        return clone
+
     def unregister(self, name: str) -> bool:
         """Remove one command; a command it shadowed (allow_override) is restored."""
         key = name.upper()
@@ -355,7 +367,7 @@ class CommandRegistry:
         suggestions = self._suggestions(key)
         hint = f"  Did you mean: {', '.join(suggestions)}?" if suggestions else ""
         return UnknownCommandError(
-            f"[PixLang] Unknown command: '{key}'.{hint}\n"
+            f"Unknown command: '{key}'.{hint}\n"
             f"  Run 'pixlang commands' to list all {len(self._commands)} commands.",
             name=key, suggestions=suggestions,
         )
@@ -453,8 +465,9 @@ class ConflictError(Exception):
 class UnknownCommandError(NameError):
     """Raised for a command name that is not registered."""
 
-    def __init__(self, msg: str = "", name: str = "", suggestions: Optional[List[str]] = None):
-        super().__init__(msg)
+    def __init__(self, message: str = "", name: str = "", suggestions: Optional[List[str]] = None):
+        super().__init__(f"[PixLang] {message}")
+        self.message = message      # without the "[PixLang]" prefix, for callers that add their own
         self.command = name
         self.suggestions = list(suggestions or [])
 

@@ -453,6 +453,9 @@ class FreeStmt(ASTNode):
     names: List[str] = field(default_factory=list)
 
 
+# Blocks whose only nested statements are in ``body``
+_BODY_BLOCKS = (RepeatBlock, WhileBlock, ForBlock, RoiBlock, FrameBlock, WithBlock, FuncDef)
+
 # Type alias: anything that can appear in a pipeline body
 Statement = Union[
     Command, SetVar, IfBlock, RepeatBlock, WhileBlock, ForBlock, BreakStmt,
@@ -465,14 +468,14 @@ Statement = Union[
 
 def iter_child_bodies(stmt: Any) -> Iterator[List[Any]]:
     """Yield every nested statement list of *stmt* (body, elif bodies, else)."""
-    body = getattr(stmt, "body", None)
-    if isinstance(body, list):
-        yield body
-    for clause in getattr(stmt, "elifs", None) or []:
-        yield clause.body
-    else_body = getattr(stmt, "else_body", None)
-    if else_body:
-        yield else_body
+    if isinstance(stmt, IfBlock):
+        yield stmt.body
+        for clause in stmt.elifs:
+            yield clause.body
+        if stmt.else_body:
+            yield stmt.else_body
+    elif isinstance(stmt, _BODY_BLOCKS):
+        yield stmt.body
 
 
 def walk_statements(stmts: List[Any]) -> Iterator[Any]:

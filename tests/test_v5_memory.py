@@ -9,7 +9,7 @@ import pytest
 
 from pixlang.commands import registry as default_registry
 from pixlang.executor import Executor
-from pixlang.executor.memory import Ref
+from pixlang.memory import Ref
 from pixlang.parser import PixRuntimeError, PixSyntaxError, parse
 from pixlang.parser.ast_nodes import (
     AllocStmt,

@@ -10,14 +10,13 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from pixlang import parse
 from pixlang.commands import registry as default_registry
 from pixlang.commands.ml import SESSIONS_KEY
 from pixlang.commands.registry import CommandRegistry
 from pixlang.executor import Executor
 from pixlang.executor.reports import format_operands, format_value, report_for
 from pixlang.executor.results import RunReport, Scalar, Verdict
-from pixlang.parser import PixAssertionError, PixRuntimeError
+from pixlang.parser import PixAssertionError, PixRuntimeError, parse
 from pixlang.plugins import PluginLoader
 from pixlang.testing.dataset import DatasetError, Sample, collect_samples
 from pixlang.testing.expectations import Expectation, load_expectations, require_coverage

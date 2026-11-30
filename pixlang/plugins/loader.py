@@ -104,7 +104,7 @@ class PluginLoader:
             eps = importlib.metadata.entry_points(group=ENTRY_POINT_GROUP)
         except TypeError:   # Python < 3.10 API
             eps = importlib.metadata.entry_points().get(ENTRY_POINT_GROUP, [])
-        except Exception:
+        except (OSError, ValueError):     # unreadable package metadata
             return loaded
 
         for ep in eps:
@@ -267,7 +267,7 @@ def trust_from_config(start: Optional[Path] = None) -> bool:
     start = Path(start) if start is not None else Path.cwd()
     try:
         cfg_file = _find_config(start.resolve())
-    except Exception:
+    except OSError:
         return False
     if cfg_file is None:
         return False
@@ -291,7 +291,7 @@ def _read_toml(path: Path) -> dict:
                 return _simple_toml_parse(path)
         with open(path, "rb") as f:
             return tomllib.load(f)
-    except Exception:
+    except (OSError, ValueError):
         return {}
 
 

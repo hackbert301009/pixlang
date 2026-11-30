@@ -4,14 +4,14 @@ PixLang Visual Editor — step debugger.
 
 A debug session runs the pipeline in a worker thread under the same security
 model as ``/api/run`` (workspace sandbox, include roots, token/Origin guard) and
-pauses *inside the executor's* ``_on_statement`` hook, i.e. before a statement
+pauses *inside the executor's* ``on_statement`` hook, i.e. before a statement
 executes.  While paused the worker is parked on a condition variable; the HTTP
 side only ever reads an immutable snapshot that the worker built just before
 parking, so request threads never race with the interpreter.
 
 Stepping uses two counters maintained by :class:`DebugExecutor`:
 
-* the call-stack depth (``len(executor._frames)``), and
+* the call-stack depth (``executor.call_depth``), and
 * a *step depth* that additionally counts nested loop bodies and FUNC bodies.
 
 ``step_over`` runs until a statement at the same or a lower step depth,
@@ -42,9 +42,11 @@ from typing import Any, Callable
 
 import numpy as np
 
+from pixlang import memory
 from pixlang.commands.confine import PathGuard
-from pixlang.executor import memory
-from pixlang.executor.engine import _short
+from pixlang.commands.image import to_display
+from pixlang.display import clip, short_repr
+from pixlang.executor.capture import CapturingExecutor
 from pixlang.executor.frames import FRAME_KIND, Origin
 from pixlang.parser import parse_expression
 from pixlang.parser.ast_nodes import (
@@ -60,20 +62,18 @@ from pixlang.parser.ast_nodes import (
 )
 from pixlang.parser.errors import PixSyntaxError
 
-from .rungate import MAX_STDOUT_CHARS, RunGate, RunTicket, capture_thread_stdout
-from .server import (
+from .payload import (
     EDITOR_LIMITS,
     THUMB_MAX_SIDE,
     _as_array,
-    _CapturingExecutor,
     _encode_png,
     _image_meta,
     _pipeline_body,
-    _to_display,
     build_run_payload,
     empty_run_payload,
     error_info,
 )
+from .rungate import MAX_STDOUT_CHARS, RunGate, RunTicket, capture_thread_stdout
 
 # ── Limits ────────────────────────────────────────────────────────────────────
 
@@ -133,10 +133,6 @@ def _num_text(v: float) -> str:
     return str(v)
 
 
-def _clip(text: str, n: int = 120) -> str:
-    return text if len(text) <= n else text[: n - 1] + "…"
-
-
 def _describe_origin(origin: Origin) -> dict:
     where = f"line {origin.line}"
     if origin.kind == FRAME_KIND:
@@ -158,18 +154,14 @@ def describe_value(name: str, v: Any, depth: int = 0) -> dict:
         out.update(type=f"buffer({memory.dtype_name(v.dtype)})", kind="buffer",
                    value=_buffer_text(v))
     elif isinstance(v, memory.Ref):
-        try:
-            text = v.describe()
-        except Exception:
-            text = "<ptr>"
-        out.update(type="pointer", kind="pointer", value=text)
+        out.update(type="pointer", kind="pointer", value=v.describe())
     elif isinstance(v, bool):
         out.update(type="bool", kind="bool", value="true" if v else "false")
     elif isinstance(v, (int, float)):
         out.update(type=type(v).__name__, kind="number", value=_num_text(v))
     elif isinstance(v, str):
         shown = v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-        out.update(type="str", kind="string", value=_clip('"' + shown + '"', 100))
+        out.update(type="str", kind="string", value=clip('"' + shown + '"', 100))
     elif v is None:
         out.update(type="none", kind="other", value="none")
     elif isinstance(v, (list, tuple)):
@@ -181,14 +173,14 @@ def describe_value(name: str, v: Any, depth: int = 0) -> dict:
         more = ", …" if len(v) > 6 else ""
         open_, close = ("[", "]") if isinstance(v, list) else ("(", ")")
         out.update(type=type(v).__name__, kind="list",
-                   value=_clip(f"{open_}{inner}{more}{close}", 80),
+                   value=clip(f"{open_}{inner}{more}{close}", 80),
                    length=len(v), children=children, truncated=len(v) > MAX_CHILDREN)
     else:
         try:
-            text = _short(v)
-        except Exception:
+            text = short_repr(v)
+        except (TypeError, ValueError, AttributeError):    # a plugin object with a broken __str__
             text = object.__repr__(v)
-        out.update(type=type(v).__name__, kind="other", value=_clip(text, 100))
+        out.update(type=type(v).__name__, kind="other", value=clip(text, 100))
     return out
 
 
@@ -295,8 +287,8 @@ def parse_safe_expression(text: Any, registry: Any = None) -> Any:
 # Executor
 # ══════════════════════════════════════════════════════════════════════════════
 
-class DebugExecutor(_CapturingExecutor):
-    """:class:`_CapturingExecutor` that parks in the owning session before
+class DebugExecutor(CapturingExecutor):
+    """:class:`CapturingExecutor` that parks in the owning session before
     statements run."""
 
     def __init__(self, *args: Any, session: DebugSession, **kwargs: Any) -> None:
@@ -311,8 +303,8 @@ class DebugExecutor(_CapturingExecutor):
         self.error_origins: tuple = ()
         self.error_node: Any = None
 
-    def _on_statement(self, stmt: Any) -> None:
-        super()._on_statement(stmt)
+    def on_statement(self, stmt: Any) -> None:
+        super().on_statement(stmt)
         if isinstance(stmt, (RepeatBlock, WhileBlock, ForBlock)):
             self._deep.add(id(stmt.body))
         self.session.on_statement(self, stmt)
@@ -333,7 +325,7 @@ class DebugExecutor(_CapturingExecutor):
 
     def _error(self, msg: str, node: Any = None, raw: bool = False) -> Any:
         if self.error_frames is None and not self._evaluating:
-            self.error_frames = list(self._frames)
+            self.error_frames = list(self.frames)
             self.error_origins = self.origins.entries
             self.error_node = node if node is not None else self._current
         return super()._error(msg, node, raw)
@@ -526,7 +518,7 @@ class DebugSession:
             out.update(ok=False, error=str(exc))
         except Exception as exc:  # PixRuntimeError & friends: show, never crash
             msg = str(getattr(exc, "msg", None) or exc)
-            out.update(ok=False, error=_clip(re.sub(r"\.\s*Available:.*$", "", msg), 240))
+            out.update(ok=False, error=clip(re.sub(r"\.\s*Available:.*$", "", msg), 240))
         return out
 
     # ── timing ─────────────────────────────────────────────────────────────
@@ -686,7 +678,7 @@ class DebugSession:
                     reason, message = "condition_error", f"Breakpoint condition: {exc}"
                 except Exception as exc:
                     reason = "condition_error"
-                    message = "Breakpoint condition: " + _clip(
+                    message = "Breakpoint condition: " + clip(
                         str(getattr(exc, "msg", None) or exc), 200)
         if reason is None:
             if self._pause_req:
@@ -698,7 +690,7 @@ class DebugSession:
                 reason = "step"
             elif self._mode == "over" and ex.step_depth <= self._target_depth:
                 reason = "step"
-            elif self._mode == "out_frame" and len(ex._frames) <= self._target_frames:
+            elif self._mode == "out_frame" and ex.call_depth <= self._target_frames:
                 reason = "step"
             elif self._mode == "out_loop" and ex.step_depth <= self._target_depth:
                 reason = "step"
@@ -738,8 +730,8 @@ class DebugSession:
         elif kind == "step_over":
             self._mode, self._target_depth = "over", ex.step_depth
         elif kind == "step_out":
-            if len(ex._frames) > 1:
-                self._mode, self._target_frames = "out_frame", len(ex._frames) - 1
+            if ex.call_depth > 1:
+                self._mode, self._target_frames = "out_frame", ex.call_depth - 1
             elif ex.step_depth > 0:
                 self._mode, self._target_depth = "out_loop", ex.step_depth - 1
 
@@ -753,7 +745,7 @@ class DebugSession:
         sig = sig or _signature(arr)
         key = self.images.lookup(sig)
         if key is None:
-            disp = _to_display(arr, DEBUG_IMAGE_MAX_SIDE)
+            disp = to_display(arr, DEBUG_IMAGE_MAX_SIDE)
             if np.shares_memory(disp, arr):
                 disp = disp.copy()
             key = self.images.put(sig, disp)
@@ -768,7 +760,7 @@ class DebugSession:
                         message: str | None = None, final: bool = False,
                         frames: list | None = None, origins: tuple | None = None) -> dict:
         keep_stack = frames is not None or not final
-        frames = list(ex._frames) if frames is None else list(frames)
+        frames = list(ex.frames) if frames is None else list(frames)
         origins = ex.origins.entries if origins is None else origins
         n = len(frames)
         stack = []
@@ -784,7 +776,7 @@ class DebugSession:
             else:
                 line, col, file = 0, 0, None
             if fr.func is not None:
-                args = ", ".join(f"{p}={_clip(_short(fr.locals.get(p)), 24)}"
+                args = ", ".join(f"{p}={clip(short_repr(fr.locals.get(p)), 24)}"
                                  for p in fr.func.params)
                 label = f"{fr.name}({args})"
                 kind = "func"

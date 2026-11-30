@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pixlang.commands.confine import PathConfinementError
+from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.parser import parse
 from pixlang.parser.ast_nodes import (
     Call,
@@ -44,6 +45,7 @@ from pixlang.parser.ast_nodes import (
     IncludeStmt,
     Pipeline,
     SetVar,
+    iter_child_bodies,
     statement_exprs,
     walk_expr,
     walk_statements,
@@ -142,7 +144,7 @@ class LinkedProgram:
         out: List[str] = []
         for key, unit in self.units.items():
             tag = " (entry)" if key == self.entry else ""
-            out.append(f"{_short(key)}{tag}  sha256={unit.sha256[:12]}")
+            out.append(f"{_relative_key(key)}{tag}  sha256={unit.sha256[:12]}")
             for name, fn in unit.funcs.items():
                 kind = "command" if fn.is_command else "function"
                 exp = "export " if fn.exported else ""
@@ -154,17 +156,17 @@ class LinkedProgram:
                 else:
                     out.append(f"    import {imp.path} as {imp.alias or Path(imp.path).stem}")
             for inc in unit.includes:
-                out.append(f"    include {_short(inc)}")
+                out.append(f"    include {_relative_key(inc)}")
             for g in unit.globals:
                 out.append(f"    global   {g.var_name}  line {g.line}")
             imported = {n: q for n, q in self.symbols.get(key, {}).items()
                         if self.func_units.get(q) != key}
             for n, q in sorted(imported.items()):
-                out.append(f"    {n:<24} -> {_short(q)}")
+                out.append(f"    {n:<24} -> {_relative_key(q)}")
         return "\n".join(out)
 
 
-def _short(key: str) -> str:
+def _relative_key(key: str) -> str:
     try:
         return str(Path(key.split("::")[0]).relative_to(Path.cwd())) + (
             "::" + key.split("::", 1)[1] if "::" in key else "")
@@ -327,12 +329,8 @@ class Linker:
             if isinstance(stmt, FuncDef):
                 stmt.body = self._splice(stmt.body, cur, stack, False, unit)
             else:
-                if isinstance(getattr(stmt, "body", None), list):
-                    stmt.body = self._splice(stmt.body, cur, stack, False, unit)
-                for clause in getattr(stmt, "elifs", None) or []:
-                    clause.body = self._splice(clause.body, cur, stack, False, unit)
-                if getattr(stmt, "else_body", None):
-                    stmt.else_body = self._splice(stmt.else_body, cur, stack, False, unit)
+                for body in iter_child_bodies(stmt):
+                    body[:] = self._splice(body, cur, stack, False, unit)
             out.append(stmt)
         return out
 
@@ -433,8 +431,6 @@ class Linker:
     # ── Reference checks ──────────────────────────────────────────────────────
 
     def _check_refs(self, program: LinkedProgram) -> None:
-        from pixlang.executor.builtins import BUILTIN_FUNCTIONS
-
         for key, unit in program.units.items():
             table = program.symbols.get(key, {})
             used: set = set()
