@@ -20,18 +20,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from .builtin import (
-    CATEGORIES,
-    _color,
-    _color_canvas,
-    _command,
-    _match_channels,
-    _put_text,
-    _require_image,
-    _to_u8,
-    _unwrap,
-    _wrap,
-)
+from .builtin import CATEGORIES, _color, _color_canvas, _command, _match_channels, _put_text
+from .image import require_image, to_u8, unwrap, wrap
 from .limits import check_array
 from .registry import CommandRegistry
 
@@ -206,7 +196,7 @@ def _letterbox(img: np.ndarray, spec: InputSpec) -> Tuple[np.ndarray, Letterbox]
 
 
 def _preprocess(img: np.ndarray, spec: InputSpec) -> Tuple[np.ndarray, Letterbox]:
-    prepared = _match_channels(_to_u8(img), spec.channels)
+    prepared = _match_channels(to_u8(img), spec.channels)
     if spec.channels == 3:
         prepared = cv2.cvtColor(prepared, cv2.COLOR_BGR2RGB)
     canvas, placement = _letterbox(prepared, spec)
@@ -408,13 +398,13 @@ def register(r: CommandRegistry) -> None:
         The image is not changed. Metadata: detections (class_id, label,
         confidence, bbox [x, y, w, h] in image pixels), inference, outputs.
         """
-        _require_image("INFER", image)
+        require_image("INFER", image)
         _check_probability("INFER", "conf", conf)
         _check_probability("INFER", "iou", iou)
         ctx = _ctx if _ctx is not None else {}
         session, ort_errors = _session(ctx, model)
         names = read_labels(labels) if labels else []
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
         spec = _input_spec(session)
         tensor, placement = _preprocess(img, spec)
         started = time.perf_counter()
@@ -437,7 +427,7 @@ def register(r: CommandRegistry) -> None:
         }
         if note:
             info["note"] = note
-        result = _wrap(image, {"detections": detections, "inference": info, "outputs": arrays})
+        result = wrap(image, {"detections": detections, "inference": info, "outputs": arrays})
         result.pop("classification", None)
         if classification is not None:
             result["classification"] = classification
@@ -446,10 +436,10 @@ def register(r: CommandRegistry) -> None:
     @_command(r, "DRAW_DETECTIONS")
     def cmd_draw_detections(image, thickness: int = 2, min_conf: float = 0.0):
         """DRAW_DETECTIONS [thickness] [min_conf]  — draw every detection's box and a "label 0.87" chip, one colour per class."""
-        _require_image("DRAW_DETECTIONS", image)
+        require_image("DRAW_DETECTIONS", image)
         if thickness < 1:
             raise ValueError(f"[DRAW_DETECTIONS] thickness must be >= 1, got {thickness}")
-        img, meta = _unwrap(image)
+        img, meta = unwrap(image)
         detections = _detections_of("DRAW_DETECTIONS", meta)
         canvas = _color_canvas(img)
         height, width = canvas.shape[:2]
@@ -471,28 +461,28 @@ def register(r: CommandRegistry) -> None:
             canvas = _put_text(canvas, text, (left + CHIP_PADDING_PX, top + CHIP_PADDING_PX + text_h),
                                CHIP_FONT, CHIP_SCALE, _color(canvas, *_text_color(background)),
                                CHIP_TEXT_THICKNESS)
-        return _wrap(canvas, meta)
+        return wrap(canvas, meta)
 
     @_command(r, "FILTER_DETECTIONS")
     def cmd_filter_detections(image, label: str, min_conf: float = 0.0):
         """FILTER_DETECTIONS label [min_conf]  — keep detections of one label or class id ("*" for any) above min_conf."""
-        _require_image("FILTER_DETECTIONS", image)
-        img, meta = _unwrap(image)
+        require_image("FILTER_DETECTIONS", image)
+        img, meta = unwrap(image)
         detections = _detections_of("FILTER_DETECTIONS", meta)
         wanted = str(label).strip().lower()
         kept = [d for d in detections
                 if d["confidence"] >= min_conf
                 and wanted in ("*", d["label"].lower(), str(d["class_id"]))]
-        return _wrap(img, {**meta, "detections": kept})
+        return wrap(img, {**meta, "detections": kept})
 
     @_command(r, "CROP_DETECTION")
     def cmd_crop_detection(image, index: int = 0, padding: int = 0):
         """CROP_DETECTION [index] [padding]  — crop to the index-th most confident detection (0 is the best), grown by padding pixels."""
-        _require_image("CROP_DETECTION", image)
+        require_image("CROP_DETECTION", image)
         if index < 0 or padding < 0:
             raise ValueError(f"[CROP_DETECTION] index and padding must be >= 0, "
                              f"got index {index} and padding {padding}")
-        img, meta = _unwrap(image)
+        img, meta = unwrap(image)
         ranked = _by_confidence(_detections_of("CROP_DETECTION", meta))
         if index >= len(ranked):
             have = (f"only {len(ranked)} detection(s)" if ranked else "no detections")
@@ -521,10 +511,10 @@ def register(r: CommandRegistry) -> None:
         detected the numbers are 0 and the label is empty, so test
         $<prefix>_count before trusting the others.
         """
-        _require_image("DETECTIONS_TO_VARS", image)
+        require_image("DETECTIONS_TO_VARS", image)
         if not VARIABLE_NAME.fullmatch(str(prefix)):
             raise ValueError(f"[DETECTIONS_TO_VARS] invalid variable prefix {prefix!r}")
-        _, meta = _unwrap(image)
+        _, meta = unwrap(image)
         ranked = _by_confidence(_detections_of("DETECTIONS_TO_VARS", meta))
         best = ranked[0] if ranked else {"confidence": 0.0, "label": "", "bbox": [0, 0, 0, 0]}
         variables = _ctx.setdefault("vars", {})

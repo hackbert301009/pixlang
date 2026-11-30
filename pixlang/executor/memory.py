@@ -9,7 +9,7 @@ Buffers
   COMPARE use, so every buffer is visible to those commands and vice versa.
   Entries are stored like CHECKPOINT stores them: ``(ndarray, meta_dict)``.
   Readers here accept that tuple form, the wrapped-dict form produced by
-  ``builtin._wrap`` and bare ndarrays.
+  ``image.wrap`` and bare ndarrays.
 
   Each slot has a *generation* counter (``context["buffer_gen"]``) bumped on
   every (re)allocation and on FREE, so stale pointers are detected.

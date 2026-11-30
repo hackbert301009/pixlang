@@ -21,7 +21,8 @@ import numpy as np
 
 from pixlang.executor.memory import make_slot_entry
 
-from .builtin import CATEGORIES, _command, _ensure_gray_raw, _require_image, _unwrap, _value_max
+from .builtin import CATEGORIES, _command, _ensure_gray_raw
+from .image import require_image, unwrap, value_max
 from .limits import check_array, check_image_file
 
 CATEGORIES.update({
@@ -59,7 +60,7 @@ def _store_buffer(ctx: dict, name: str, arr: Optional[np.ndarray]) -> None:
 
 def _gray255(img: np.ndarray) -> np.ndarray:
     gray = _ensure_gray_raw(img)
-    return gray.astype(np.float64) * (GRAY_FULL_SCALE / _value_max(gray))
+    return gray.astype(np.float64) * (GRAY_FULL_SCALE / value_max(gray))
 
 
 def _choice(cmd: str, name: str, value: Any, choices: tuple) -> str:
@@ -110,8 +111,8 @@ def find_edges(profile: np.ndarray, sigma: float, threshold: float, polarity: st
 
 def _largest_blob(cmd: str, image: Any):
     """Contour and pixel-edge corner hull of the largest connected foreground (nonzero) blob."""
-    _require_image(cmd, image)
-    img, _ = _unwrap(image)
+    require_image(cmd, image)
+    img, _ = unwrap(image)
     mask = (_ensure_gray_raw(img) != 0).astype(np.uint8)
     count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count < 2:
@@ -186,9 +187,9 @@ def register(r):
         Fewer than `min_edges` edges is an error; use min_edges 0 to branch
         on $cal_n instead. A rectangle not inside the image is an error.
         """
-        _require_image("CALIPER", image)
+        require_image("CALIPER", image)
         v = _vars("CALIPER", _ctx)
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
         direction = _choice("CALIPER", "direction", direction, SCAN_DIRECTIONS)
         polarity = _choice("CALIPER", "polarity", polarity, EDGE_POLARITIES)
         if threshold <= 0 or sigma < 0:
@@ -238,9 +239,9 @@ def register(r):
         $profile_min, $profile_max, $profile_mean. The line, including its
         width, must lie inside the image.
         """
-        _require_image("LINE_PROFILE", image)
+        require_image("LINE_PROFILE", image)
         v = _vars("LINE_PROFILE", _ctx)
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
         length = math.hypot(x2 - x1, y2 - y1)
         if length == 0:
             raise ValueError("[LINE_PROFILE] the line has zero length")
@@ -338,9 +339,9 @@ def register(r):
         $tpl_x, $tpl_y, $tpl_cx and $tpl_cy are then -1 and $tpl_score is
         still the best score, so test $tpl_found before placing a ROI.
         """
-        _require_image("FIND_TEMPLATE", image)
+        require_image("FIND_TEMPLATE", image)
         v = _vars("FIND_TEMPLATE", _ctx)
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
         rect = (search_x, search_y, search_w, search_h)
         if any(p is not None for p in rect) and any(p is None for p in rect):
             raise ValueError("[FIND_TEMPLATE] give all four of search_x search_y search_w search_h or none")

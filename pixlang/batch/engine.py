@@ -131,13 +131,13 @@ def register_batch_commands(registry: CommandRegistry) -> None:
             SAVE_EACH "results/{name}_processed{ext}"
             SAVE_EACH "batch_{index1:03d}_{stem}.png"
         """
-        from pixlang.commands.builtin import _require_image, _unwrap, _write_image
+        from pixlang.commands.image import require_image, unwrap, write_image
 
-        _require_image("SAVE_EACH", image)
+        require_image("SAVE_EACH", image)
         if _ctx is None:
             raise RuntimeError("[SAVE_EACH] Requires executor context.")
 
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
         current = Path(_ctx.get("batch_current") or "unknown.jpg")
         idx = int(_ctx.get("batch_index", 0))
         fields: Dict[str, Any] = dict(_ctx.get("vars", {}))
@@ -153,7 +153,7 @@ def register_batch_commands(registry: CommandRegistry) -> None:
         guard = _ctx.get("path_guard")
         if guard is not None:       # variables can turn a harmless template into any path
             out_path = guard.resolve(out_path, "write")
-        written = _write_image("SAVE_EACH", out_path, img)
+        written = write_image("SAVE_EACH", out_path, img)
         if _ctx.get("verbose"):
             print(f"       → {written}")
         return image

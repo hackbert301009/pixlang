@@ -7,17 +7,8 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from .builtin import (
-    CATEGORIES,
-    _color,
-    _color_canvas,
-    _command,
-    _ensure_gray_raw,
-    _put_text,
-    _require_image,
-    _unwrap,
-    _wrap,
-)
+from .builtin import CATEGORIES, _color, _color_canvas, _command, _ensure_gray_raw, _put_text
+from .image import require_image, unwrap, wrap
 from .limits import check_array
 from .registry import CommandRegistry
 
@@ -143,7 +134,7 @@ def register_blobs(r: CommandRegistry) -> None:
             BLOBS 50
             ASSERT blobs_n == 6 "expected six parts"
         """
-        _require_image("BLOBS", image)
+        require_image("BLOBS", image)
         if _ctx is None:
             raise RuntimeError("[BLOBS] Requires executor context.")
         _check_window(min_area, max_area)
@@ -152,7 +143,7 @@ def register_blobs(r: CommandRegistry) -> None:
         if connectivity not in CONNECTIVITIES:
             raise ValueError(f"[BLOBS] connectivity must be 4 or 8, got {connectivity}")
         scale = _scale(_ctx)
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
         check_array("BLOBS", img.shape[0], img.shape[1], 1, LABEL_ITEMSIZE)
         mask = _foreground(img, polarity).astype(np.uint8)
         _, labels, stats, centroids = cv2.connectedComponentsWithStats(
@@ -185,7 +176,7 @@ def register_blobs(r: CommandRegistry) -> None:
         found["blobs_total_area"] = int(areas[order - 1].sum())
         if scale:
             found["blobs_total_area_mm2"] = float(table[:, len(BLOB_COLUMNS)].sum())
-        result = _wrap(image)
+        result = wrap(image)
         result["contours"] = contours
         return result
 
@@ -197,7 +188,7 @@ def register_blobs(r: CommandRegistry) -> None:
         Equal values keep their current order. Use "x" for left-to-right
         slot logic; there is no way to permute a buffer's rows otherwise.
         """
-        _require_image("SORT_BLOBS", image)
+        require_image("SORT_BLOBS", image)
         if column not in BLOB_COLUMNS:
             raise ValueError(f"[SORT_BLOBS] unknown column {column!r}. "
                              f"Valid: {', '.join(BLOB_COLUMNS)}")
@@ -207,7 +198,7 @@ def register_blobs(r: CommandRegistry) -> None:
         if entry is None:
             raise ValueError(f"[SORT_BLOBS] there is no '{BLOBS_BUFFER}' table; run BLOBS first")
         table = entry[0]
-        img, meta = _unwrap(image)
+        img, meta = unwrap(image)
         contours = meta.get("contours", [])
         if len(contours) != len(table):
             raise ValueError(
@@ -217,7 +208,7 @@ def register_blobs(r: CommandRegistry) -> None:
         # negating keeps a descending sort stable for ties
         permutation = np.argsort(-keys if order == "desc" else keys, kind="stable")
         _store_buffer(_ctx, BLOBS_BUFFER, table[permutation])
-        result = _wrap(image)
+        result = wrap(image)
         result["contours"] = [contours[i] for i in permutation]
         return result
 
@@ -230,10 +221,10 @@ def register_blobs(r: CommandRegistry) -> None:
 
         The parameter is not called labels: the editor sandbox treats that name as a file path.
         """
-        _require_image("DRAW_BLOBS", image)
+        require_image("DRAW_BLOBS", image)
         if thickness < 1:
             raise ValueError(f"[DRAW_BLOBS] thickness must be >= 1, got {thickness}")
-        img, meta = _unwrap(image)
+        img, meta = unwrap(image)
         canvas = _color_canvas(img)
         for index, contour in enumerate(meta.get("contours", [])):
             colour = _color(canvas, *PALETTE[index % len(PALETTE)])
@@ -244,4 +235,4 @@ def register_blobs(r: CommandRegistry) -> None:
                 origin = (x, above if above >= LABEL_BASELINE_PX else y + LABEL_BASELINE_PX)
                 canvas = _put_text(canvas, str(index), origin, LABEL_FONT, LABEL_SCALE,
                                    colour, LABEL_THICKNESS)
-        return _wrap(canvas, meta)
+        return wrap(canvas, meta)

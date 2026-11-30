@@ -39,9 +39,9 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Un
 import numpy as np
 
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
-from pixlang.commands.builtin import _unwrap, _wrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
 from pixlang.commands.frames import whole_pixels
+from pixlang.commands.image import unwrap, wrap
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
 from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
 from pixlang.executor.interpolation import interpolate
@@ -671,7 +671,7 @@ class Executor:
         self._after_command(cmd, elapsed_ms)
 
         if self.verbose:
-            img_raw, _ = _unwrap(self.image) if self.image is not None else (None, {})
+            img_raw, _ = unwrap(self.image) if self.image is not None else (None, {})
             shape_str  = str(getattr(img_raw, "shape", "—"))
             args_str   = " ".join(_short(a) for a in resolved_args)
             print(f"  {'✓':2} {cmd.name:<24} {args_str:<20} "
@@ -828,7 +828,7 @@ class Executor:
     def _image_subject(self, name: str, node: Any, label: str = "ASSERT") -> Any:
         if self.image is None:
             raise self._error(f"[{label}] No image loaded", node)
-        img, meta = _unwrap(self.image)
+        img, meta = unwrap(self.image)
         if name == "width":
             return img.shape[1]
         if name == "height":
@@ -952,7 +952,7 @@ class Executor:
         if self.image is None:
             raise self._error(f"[ROI] No image loaded (line {stmt.line})", stmt)
 
-        img, meta = _unwrap(self.image)
+        img, meta = unwrap(self.image)
         try:
             x, y, w, h = (int(self._resolve(v)) for v in (stmt.x, stmt.y, stmt.w, stmt.h))
         except (TypeError, ValueError) as exc:
@@ -973,14 +973,14 @@ class Executor:
             print(f"  ⌗  ROI {x1},{y1} → {x2},{y2} ({x2-x1}×{y2-y1})")
 
         region = img[y1:y2, x1:x2].copy()
-        roi_image = _wrap(region)
+        roi_image = wrap(region)
         # coordinates of the whole image mean nothing inside the crop
         roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
         self.image = roi_image
         with self.origins.region(stmt.line, stmt.file):
             self._exec_block(stmt.body)
-        processed_region, processed_meta = _unwrap(self.image)
+        processed_region, processed_meta = unwrap(self.image)
 
         canvas = img.copy()
         canvas, processed_region = _fit_channels(canvas, processed_region)
@@ -991,7 +991,7 @@ class Executor:
                 processed_region, (x2 - x1, y2 - y1), interpolation=cv2.INTER_LINEAR)
         canvas[y1:y2, x1:x2] = processed_region
 
-        result = _wrap(canvas)
+        result = wrap(canvas)
         result.update(meta)
         found = {k: v for k, v in processed_meta.items() if k in GEOMETRIC_META_KEYS}
         result.update({k: v for k, v in processed_meta.items() if k not in found})
@@ -1043,7 +1043,7 @@ class Executor:
         if stmt.value is None:
             if self.image is None:
                 raise self._error("[BUF] No image loaded to store", stmt)
-            arr = _unwrap(self.image)[0]
+            arr = unwrap(self.image)[0]
         else:
             arr = self._plain(self._eval(stmt.value))
         if not isinstance(arr, np.ndarray):
@@ -1086,11 +1086,11 @@ class Executor:
             raise self._error("WITH needs a 2-D region (pointer to a buffer slice)", stmt)
 
         saved = self.image
-        self.image = _wrap(view.copy())
+        self.image = wrap(view.copy())
         try:
             with self.origins.region(stmt.line, stmt.file):
                 self._exec_block(stmt.body)
-            result, _meta = _unwrap(self.image)
+            result, _meta = unwrap(self.image)
         finally:
             produced = self.image
             self.image = saved
@@ -1211,7 +1211,7 @@ class Executor:
         if name == "_":
             if self.image is None:
                 raise self._error("_ (current image) is empty — LOAD or USE first", node)
-            return _unwrap(self.image)[0]
+            return unwrap(self.image)[0]
         arr = self._slot_array(name)
         if arr is not None:
             return arr

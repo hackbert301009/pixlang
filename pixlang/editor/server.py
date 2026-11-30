@@ -38,8 +38,8 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, make_response, request
 
 from pixlang.commands import registry as pxl_registry
-from pixlang.commands.builtin import _unwrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
+from pixlang.commands.image import unwrap
 from pixlang.commands.limits import ArrayLimits
 from pixlang.commands.registry import CommandInfo, CommandRegistry
 from pixlang.executor.engine import Executor
@@ -557,7 +557,7 @@ def _as_array(image: Any) -> Any:
     if isinstance(image, tuple) and image and isinstance(image[0], np.ndarray):
         return image[0]
     try:
-        img, _ = _unwrap(image)
+        img, _ = unwrap(image)
     except Exception:
         return None
     return img if isinstance(img, np.ndarray) else None

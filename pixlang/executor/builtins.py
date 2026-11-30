@@ -140,6 +140,8 @@ def _copy(v):
 
 
 def _cast(v, dt):
+    # Wrapping C-style conversion (what the CAST builtin promises to DSL users),
+    # unlike commands.image.cast which rounds and saturates pixel values.
     target = dtype_of(dt)
     if isinstance(v, np.ndarray):
         with np.errstate(all="ignore"):

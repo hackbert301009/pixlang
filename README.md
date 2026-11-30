@@ -318,10 +318,10 @@ def register(registry):
     @registry.register("MY_COMMAND", source="my-plugin")
     def cmd_my(image, param: int = 10):
         """MY_COMMAND [param] — does something."""
-        from pixlang.commands.builtin import _unwrap, _wrap
-        img, meta = _unwrap(image)
+        from pixlang.commands.image import unwrap, wrap
+        img, meta = unwrap(image)
         # ... process img ...
-        result = _wrap(img)
+        result = wrap(img)
         result.update(meta)
         return result
 ```
