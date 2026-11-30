@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 from pixlang.executor.results import EXIT_ERROR, EXIT_FAIL, EXIT_PASS, RunReport, Scalar, Verdict
 from pixlang.testing.dataset import Sample
@@ -111,10 +111,6 @@ class DatasetResult:
         if any(i.errored for i in self.images):
             return EXIT_ERROR
         return EXIT_PASS if all(i.matched for i in self.images) else EXIT_FAIL
-
-    @property
-    def mismatched(self) -> List[ImageResult]:
-        return [i for i in self.images if not i.matched]
 
     @property
     def summary(self) -> Dict[str, object]:

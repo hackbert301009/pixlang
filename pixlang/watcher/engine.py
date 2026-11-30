@@ -294,14 +294,6 @@ class Watcher:
         # New dependencies (e.g. an INCLUDE added in an unchanged-size edit)
         return any(p not in self._mtimes for p in self._watch_list())
 
-    @staticmethod
-    def _extract_load_paths(source: str) -> list:
-        """Regex extract of LOAD argument paths (comments ignored)."""
-        out = []
-        for line in source.splitlines():
-            out.extend(_LOAD_RE.findall(strip_comment(line)))
-        return out
-
 
 def format_syntax_error(e: BaseException, path: Optional[Path] = None) -> str:
     """``file:line:col: message`` using SyntaxError attributes when present."""

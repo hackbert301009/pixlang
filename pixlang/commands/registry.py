@@ -344,11 +344,6 @@ class CommandRegistry:
                 info = self._commands.get(key)
         return sorted(set(removed))
 
-    def set_category(self, name: str, category: str) -> None:
-        key = name.upper()
-        if key in self._commands:
-            self._commands[key].category = category
-
     # ── Lookup ───────────────────────────────────────────────────────────────
 
     def _unknown(self, key: str) -> UnknownCommandError:
@@ -421,12 +416,6 @@ class CommandRegistry:
         groups: Dict[str, List[CommandInfo]] = {}
         for info in self._commands.values():
             groups.setdefault(info.source, []).append(info)
-        return dict(sorted(groups.items()))
-
-    def commands_by_category(self) -> Dict[str, List[CommandInfo]]:
-        groups: Dict[str, List[CommandInfo]] = {}
-        for info in self.list_info():
-            groups.setdefault(info.category or "Other", []).append(info)
         return dict(sorted(groups.items()))
 
     def __len__(self) -> int:

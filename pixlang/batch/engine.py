@@ -371,8 +371,3 @@ class BatchRunner:
         values = (f"  [{format_operands(failed[0])}]"
                   if failed[0].operands and not failed[0].message else "")
         return f"  {st.red}✗{st.reset}  FAIL   {label}  → {why}{values}{more}"
-
-
-def _flatten_commands(stmts) -> list:
-    """Backward-compatible helper: every Command in *stmts*, at any depth."""
-    return list(iter_commands(stmts))
