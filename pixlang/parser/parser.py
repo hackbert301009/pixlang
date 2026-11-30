@@ -1,5 +1,5 @@
 """
-PixLang recursive-descent + Pratt parser  v0.5
+PixLang recursive-descent + Pratt parser
 
 Grammar (simplified EBNF; NL = end of line):
 
@@ -40,7 +40,7 @@ Expression precedence (low → high):
 
 Command arguments are atoms; wrap an expression in parentheses to use it as
 an argument:  RESIZE ($w / 2) 480   — so  BLUR -1  and  RESIZE 640 480  keep
-their v0.4 meaning.
+their existing meaning.
 """
 from __future__ import annotations
 
@@ -118,8 +118,6 @@ _TERMINATOR_OWNER = {
 _ALL_TERMINATORS = set(_TERMINATOR_OWNER)
 
 
-# ── Public API ────────────────────────────────────────────────────────────────
-
 def parse(source: str, filename: Optional[str] = None) -> Pipeline:
     """Parse PixLang source text into a Pipeline AST.
 
@@ -145,8 +143,6 @@ def literal_value(node: Any) -> Any:
     return node.value if isinstance(node, Literal) else node
 
 
-# ── Parser ────────────────────────────────────────────────────────────────────
-
 class _Parser:
     def __init__(self, tokens: List[Token], source: str, filename: Optional[str]):
         self._tokens = tokens
@@ -156,8 +152,6 @@ class _Parser:
         self._func_depth = 0
         self._block_depth = 0
         self._loop_depth = 0
-
-    # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _peek(self, offset: int = 0) -> Optional[Token]:
         i = self._pos + offset
@@ -226,8 +220,6 @@ class _Parser:
                 tok,
             )
         self._advance()
-
-    # ── Pipeline / blocks ─────────────────────────────────────────────────────
 
     def parse_pipeline(self) -> Pipeline:
         pipeline = Pipeline(line=1, col=1, file=self._file)
@@ -312,8 +304,6 @@ class _Parser:
 
         raise self._error(f"unexpected {self._describe(tok)}", tok)
 
-    # ── COMMAND ───────────────────────────────────────────────────────────────
-
     def _parse_command(self) -> Command:
         cmd_tok = self._advance()
         name = cmd_tok.value
@@ -382,8 +372,6 @@ class _Parser:
             f"unexpected {self._describe(tok)} in command arguments "
             f"(wrap expressions in parentheses, e.g. RESIZE ($w / 2) 480)", tok)
 
-    # ── SET / assignment ──────────────────────────────────────────────────────
-
     def _parse_set(self) -> SetVar:
         kw = self._advance()
         target = None
@@ -417,8 +405,6 @@ class _Parser:
         star = self._advance()
         operand = self._expr(_UNARY_BP)
         return Unary(op="*", operand=operand, **self._loc(star))
-
-    # ── IF / ELIF / ELSE ──────────────────────────────────────────────────────
 
     def _parse_if(self) -> IfBlock:
         kw = self._advance()
@@ -455,8 +441,6 @@ class _Parser:
         elif isinstance(cond, BareIdent):
             cond.strict = strict
         return cond
-
-    # ── Loops ─────────────────────────────────────────────────────────────────
 
     def _loop_body(self, kw: Token, name: str) -> List[Statement]:
         self._loop_depth += 1
@@ -518,8 +502,6 @@ class _Parser:
             raise self._error("CONTINUE outside of a loop", kw)
         self._end_of_statement("CONTINUE")
         return ContinueStmt(**self._loc(kw))
-
-    # ── INCLUDE / ASSERT / ROI / WITH ─────────────────────────────────────────
 
     def _parse_include(self) -> IncludeStmt:
         kw   = self._advance()
@@ -638,8 +620,6 @@ class _Parser:
         self._end_of_statement("END")
         return WithBlock(target=target, body=body, **self._loc(kw))
 
-    # ── Functions & modules ───────────────────────────────────────────────────
-
     def _parse_func(self) -> FuncDef:
         first = self._advance()
         exported = first.value == "EXPORT"
@@ -715,8 +695,6 @@ class _Parser:
         self._end_of_statement(kw.value)
         return node
 
-    # ── Buffers ───────────────────────────────────────────────────────────────
-
     def _parse_alloc(self) -> AllocStmt:
         kw = self._advance()
         name = self._expect_word("a buffer name after ALLOC").value
@@ -760,8 +738,6 @@ class _Parser:
         names = self._name_list("a buffer name after FREE")
         self._end_of_statement("FREE")
         return FreeStmt(names=[t.value for t in names], **self._loc(kw))
-
-    # ── Expressions (Pratt) ───────────────────────────────────────────────────
 
     def _expr(self, min_bp: int = 0, allow_as: bool = True) -> Any:
         left = self._parse_unary()
@@ -916,8 +892,6 @@ class _Parser:
         raise self._error(f"expected a value, got {self._describe(tok)}", tok)
 
 
-# ── Module helpers ────────────────────────────────────────────────────────────
-
 def _text(expr: Any) -> str:
     from .ast_nodes import expr_source
     text = expr_source(expr)
@@ -940,7 +914,7 @@ def _is_dtype_atom(arg: Any) -> bool:
 
 
 def _fill_legacy_compare(node: IfBlock, cond: Any) -> None:
-    """Populate IfBlock.var_name/op/cmp_value for the simple v0.3 form."""
+    """Populate IfBlock.var_name/op/cmp_value for the simple ``IF name op value`` form."""
     if isinstance(cond, Binary) and cond.op in COMPARISON_OPS:
         left = cond.left
         if isinstance(left, BareIdent):

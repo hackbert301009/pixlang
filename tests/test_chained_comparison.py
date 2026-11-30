@@ -3,7 +3,7 @@ import pytest
 
 from pixlang.commands import registry
 from pixlang.commands.registry import CommandRegistry
-from pixlang.executor import Executor
+from pixlang.executor import Executor, Verdict
 from pixlang.parser import PixAssertionError, PixRuntimeError, parse
 from pixlang.parser.ast_nodes import Binary
 
@@ -51,7 +51,9 @@ def test_failing_chain_assert_raises():
 
 
 def test_passing_chain_assert():
-    run('SET n 5\nASSERT 0 < $n < 10')
+    ex = Executor(registry=registry)
+    ex.run(parse('SET n 5\nASSERT 0 < $n < 10'))
+    assert ex.verdict is Verdict.PASS and ex.results == ()
 
 
 def test_chain_in_if_elif_while():
@@ -131,7 +133,8 @@ def test_single_comparison_keeps_binary_shape():
 
 
 def test_legacy_assert_and_if_forms():
-    run('SET n 3\nASSERT n == 3\nASSERT $n >= 3\nIF n == 3\n  SET ok 1\nENDIF')
+    vars_ = run('SET n 3\nASSERT n == 3\nASSERT $n >= 3\nIF n == 3\n  SET ok 1\nENDIF')
+    assert vars_["ok"] == 1
 
 
 def test_string_numeric_coercion_in_chain():

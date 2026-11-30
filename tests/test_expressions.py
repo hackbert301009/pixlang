@@ -1,6 +1,5 @@
-# tests/test_v5_expr.py
 """
-v0.5 language-core tests, part 2: foundation.
+Expression parser and expressions in statements:
 
   - source locations on nodes, caret diagnostics
   - Pratt expression parser: precedence, associativity, literals
@@ -25,16 +24,11 @@ from pixlang.parser import (
 from pixlang.parser.ast_nodes import (
     AssertStmt,
     Attr,
-    BareIdent,
     Binary,
     Call,
-    Command,
     IfBlock,
     Index,
-    Literal,
-    SetVar,
     Unary,
-    VarRef,
     walk_statements,
 )
 
@@ -50,10 +44,6 @@ def ev(expr, setup=""):
     ex = run(f"{setup}\nSET __r {expr}")
     return ex.context["vars"]["__r"]
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Locations & diagnostics
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestLocations:
 
@@ -96,10 +86,6 @@ class TestLocations:
         assert e.line == 2 and "division by zero" in str(e)
         assert e.col == 10          # the operator
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Expression parser
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestExpressionParser:
 
@@ -159,10 +145,6 @@ class TestExpressionParser:
         e = parse_expression("(1 + $x) * f(2)")
         assert parse_expression(e.to_source()).to_source() == e.to_source()
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Expressions in statements
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestExpressionStatements:
 
@@ -246,16 +228,20 @@ class TestExpressionStatements:
     def test_assert_variable_before_image_subject(self):
         # variable named width wins over the image subject
         run("SET width 640\nASSERT width == 640")
+        with pytest.raises(PixAssertionError, match="640"):
+            run("SET width 640\nASSERT width == 641")
 
-    def test_assert_image_subject(self):
+    def test_assert_image_subject(self, tmp_path):
         import cv2
-        ex = Executor(registry=default_registry)
-        img = np.zeros((20, 30, 3), np.uint8)
+        cv2.imwrite(str(tmp_path / "i.png"), np.zeros((20, 30, 3), np.uint8))
+        load = f'LOAD "{tmp_path / "i.png"}"\n'
         node = parse("ASSERT width == 30").commands[0]
         assert isinstance(node, AssertStmt) and node.subject == "width"
-        ex._exec_assert(node, img)
-        with pytest.raises(AssertionError, match="but got 30"):
-            ex._exec_assert(parse("ASSERT width == 31").commands[0], img)
+        ex = Executor(registry=default_registry)
+        ex.run(parse(load + "ASSERT width == 30"))
+        assert ex.results == ()
+        with pytest.raises(PixAssertionError, match="but got 30"):
+            Executor(registry=default_registry).run(parse(load + "ASSERT width == 31"))
 
     def test_assert_unknown_subject(self):
         with pytest.raises(RuntimeError, match="Unknown subject"):

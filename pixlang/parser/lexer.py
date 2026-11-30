@@ -1,5 +1,5 @@
 """
-Lexer for PixLang v0.5.
+Lexer for PixLang.
 
 Token types:
   COMMAND   - ALL-CAPS word: GRAYSCALE, RESIZE, SHARPEN_TWICE, X
@@ -30,18 +30,18 @@ from .errors import PixSyntaxError
 
 # Every reserved word. The editor reads this set for highlighting/completion.
 KEYWORDS = {
-    # v0.3 / v0.4
+    # statements and blocks
     "SET", "IF", "ENDIF", "REPEAT", "END", "INCLUDE", "ASSERT",
     "ROI", "ROI_RESET", "LOAD_GLOB", "SAVE_EACH", "FRAME",
-    # v0.5 control flow
+    # control flow
     "ELIF", "ELSE", "WHILE", "FOR", "TO", "STEP", "AS", "BREAK", "CONTINUE",
-    # v0.5 functions / modules
+    # functions and modules
     "FUNC", "ENDFUNC", "RETURN", "GLOBAL", "EXPORT", "IMPORT", "FROM",
-    # v0.5 buffers / memory
+    # buffers and memory
     "ALLOC", "BUF", "USE", "FREE", "WITH",
     # inspection results
     "MEASURE", "CHECK", "VERDICT",
-    # v0.5 expression words
+    # expression words
     "and", "or", "not", "true", "false",
 }
 
@@ -125,7 +125,7 @@ def tokenize(source: str, newlines: bool = False, file: Optional[str] = None) ->
 
     Comments, whitespace and line continuations are discarded. With
     ``newlines=True`` a NEWLINE token terminates every non-empty logical line
-    (the parser uses this; the default keeps the v0.4 token stream).
+    (the parser uses this; the default leaves them out).
     """
     source = normalize_newlines(source)
     tokens: List[Token] = []

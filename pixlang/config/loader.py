@@ -1,6 +1,6 @@
 # pixlang/config/loader.py
 """
-PixLang Project Configuration  v0.5
+PixLang Project Configuration
 ═════════════════════════════════════
 
 Reads a `pixlang.toml` file from the pipeline directory (or any parent)
@@ -115,7 +115,7 @@ def _parse_toml(path: Path) -> PixLangConfig:
                 data = toml_mod.load(f)
         else:
             data = _simple_toml_parse(path)
-    except Exception as e:
+    except (OSError, ValueError) as e:     # TOMLDecodeError and bad encodings are ValueErrors
         # Never crash because of a config file
         import warnings
         warnings.warn(f"[PixLang] Could not parse pixlang.toml: {e}", stacklevel=2)

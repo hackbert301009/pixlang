@@ -1,4 +1,3 @@
-# tests/test_cmd_watcher.py
 """Watcher: no busy re-runs after failure, dependency tracking, plugin reuse."""
 import os
 

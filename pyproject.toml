@@ -69,6 +69,10 @@ addopts = "-v --tb=short"
 source = ["pixlang"]
 omit = ["tests/*"]
 
+[tool.coverage.report]
+# Measured 91.8% (92% with the browser tests); the floor sits two points below so it ratchets without flaking.
+fail_under = 90
+
 [tool.ruff]
 target-version = "py39"
 line-length = 100

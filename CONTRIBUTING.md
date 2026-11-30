@@ -45,7 +45,8 @@ What a package exports (its `__init__.py` / `__all__`) is the public API. Names 
 
 - Say what went wrong and what to do, in one line: `Unknown command 'TRESHOLD'. Did you mean: THRESHOLD?`
 - Point at the source: `file:line:col`, or `line N` inside a running pipeline.
-- Prefix command errors with the command in brackets (`[LOAD] Could not read image: 'a.png'`).
+- Command handlers reject bad arguments or input with `raise CommandError("LOAD", "Could not read image: 'a.png'")` (`pixlang.commands.errors`). It renders as `[LOAD] Could not read image: 'a.png'`, carries `command` and `message`, and is a `ValueError`, so `except ValueError` keeps working. Do not write the bracket prefix by hand.
+- The executor wraps command failures as `[PixLang] Error at line N ... (CMD args): reason`; read `exc.message` / `exc.command` rather than stripping prefixes from the text.
 - Expected failures (a failed ASSERT, a user typo, a bad file) print the message only. A traceback is for bugs in PixLang itself.
 - Quote the user's value and show valid choices when there is a fixed set.
 
@@ -54,11 +55,11 @@ What a package exports (its `__init__.py` / `__all__`) is the public API. Names 
 1. Write the function in `pixlang/commands/builtin.py` (or `lowlevel.py` for hardware-near ones) inside `register_all`, decorated with `@_command(r, "NAME")`. The first parameter is the image. Later ones are the DSL arguments; type annotations drive argument coercion and the usage line. Add `_ctx` to receive the executor context.
 2. Add the name to `CATEGORIES` in `builtin.py`; it is what `pixlang commands` and the editor group by.
 3. Make the docstring's first line `NAME args — description`. It becomes the command summary shown by `pixlang commands` and the editor hover.
-4. Parameters that hold file paths are called `path`, as in `LOAD`, `SAVE` and `HISTOGRAM_SAVE`. Write images with `_write_image`, which checks the extension and creates directories.
+4. Parameters that hold file paths are called `path`, as in `LOAD`, `SAVE` and `HISTOGRAM_SAVE`. Write images with `write_image` from `pixlang.commands.image`, which checks the extension and creates directories.
 5. Return a new array and keep metadata (contours, ...); `_command` carries it over for bare arrays. Commands that move pixels (resize, crop, rotate, ...) go into `GEOMETRY_CHANGING`; the registry then drops contours and components. `tests/test_command_geometry.py` lists every command, so add yours there. Plugins pass `geometry="preserves"` to `register` when output pixels stay where they were (the default is `"changes"`).
 6. A command that writes variables or buffers into the context declares them: `defines=("cal_n", ...)` and `buffers=("cal_edges",)`, with `{param}` for names built from an argument (`"{prefix}_mean"`). The linter and the editor's autocomplete rely on it, `tests/test_command_declarations.py` runs each declaring command and compares, and the docstring must mention every declared name.
 7. Parameters that are image positions are declared as `points=(("x", "y"),)` (one pair per position; `("x", None)` for a single axis), so that `FRAME` can move them. A parameter pair named like a position (`x`, `y`, `x1`, `cx`, `search_x`, ...) must be declared, or the command says `points=()` when it means something else; `tests/test_frame_points.py` fails otherwise.
-8. Add tests next to the related ones (`tests/test_cmd_builtin_robust.py`, `tests/test_commands_v5.py`) using `registry.invoke(name, image, args, ctx)`.
+8. Add tests next to the related ones (`tests/test_cmd_builtin_robust.py`, `tests/test_commands_lowlevel.py`) using `registry.invoke(name, image, args, ctx)`.
 9. List the command in `README.md` / `docs/LANGUAGE.md` if users need to know about it, and add a CHANGELOG entry.
 
 Plugins register commands the same way through `registry.register("NAME", source="my_plugin")`; see `plugins_example/`.

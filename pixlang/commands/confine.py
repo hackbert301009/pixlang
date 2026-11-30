@@ -56,6 +56,11 @@ def confine(path: Union[str, os.PathLike[str]], roots: Iterable[Path], mode: str
     return resolved
 
 
+def is_within(path: Union[str, os.PathLike[str]], root: Path) -> bool:
+    """Whether *path*, with symlinks resolved, lies under *root*."""
+    return Path(path).resolve().is_relative_to(Path(root).resolve())
+
+
 class PathGuard:
     """The directories an embedded run may use, and where relative paths start.
 

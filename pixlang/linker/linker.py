@@ -1,6 +1,6 @@
 # pixlang/linker/linker.py
 """
-PixLang Linker  v0.5
+PixLang Linker
 ═════════════════════
 
 Turns one or more .pxl files into a single LinkedProgram the Executor can run
@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pixlang.commands.confine import PathConfinementError
+from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.parser import parse
 from pixlang.parser.ast_nodes import (
     Call,
@@ -44,6 +45,7 @@ from pixlang.parser.ast_nodes import (
     IncludeStmt,
     Pipeline,
     SetVar,
+    iter_child_bodies,
     statement_exprs,
     walk_expr,
     walk_statements,
@@ -52,8 +54,6 @@ from pixlang.parser.errors import PixLinkError, format_diagnostic
 
 ENTRY_KEY = "<input>"
 
-
-# ── Data types ────────────────────────────────────────────────────────────────
 
 @dataclass
 class LinkDiagnostic:
@@ -142,7 +142,7 @@ class LinkedProgram:
         out: List[str] = []
         for key, unit in self.units.items():
             tag = " (entry)" if key == self.entry else ""
-            out.append(f"{_short(key)}{tag}  sha256={unit.sha256[:12]}")
+            out.append(f"{_relative_key(key)}{tag}  sha256={unit.sha256[:12]}")
             for name, fn in unit.funcs.items():
                 kind = "command" if fn.is_command else "function"
                 exp = "export " if fn.exported else ""
@@ -154,25 +154,23 @@ class LinkedProgram:
                 else:
                     out.append(f"    import {imp.path} as {imp.alias or Path(imp.path).stem}")
             for inc in unit.includes:
-                out.append(f"    include {_short(inc)}")
+                out.append(f"    include {_relative_key(inc)}")
             for g in unit.globals:
                 out.append(f"    global   {g.var_name}  line {g.line}")
             imported = {n: q for n, q in self.symbols.get(key, {}).items()
                         if self.func_units.get(q) != key}
             for n, q in sorted(imported.items()):
-                out.append(f"    {n:<24} -> {_short(q)}")
+                out.append(f"    {n:<24} -> {_relative_key(q)}")
         return "\n".join(out)
 
 
-def _short(key: str) -> str:
+def _relative_key(key: str) -> str:
     try:
         return str(Path(key.split("::")[0]).relative_to(Path.cwd())) + (
             "::" + key.split("::", 1)[1] if "::" in key else "")
     except ValueError:
         return key
 
-
-# ── Linker ────────────────────────────────────────────────────────────────────
 
 class Linker:
     """Compile and link PixLang units.
@@ -187,8 +185,6 @@ class Linker:
         self.registry = registry
         self.search_paths = [Path(p) for p in (search_paths or [])]
         self.guard = guard      # optional pixlang.commands.confine.PathGuard
-
-    # ── Public API ────────────────────────────────────────────────────────────
 
     def link(self, path, raise_on_error: bool = True) -> LinkedProgram:
         """Compile *path* and everything it imports/includes into a program."""
@@ -238,8 +234,6 @@ class Linker:
                                diagnostics=errors, line=errors[0].line,
                                col=errors[0].col, file=errors[0].file)
         return sub.body
-
-    # ── Compile ───────────────────────────────────────────────────────────────
 
     def _error(self, code: str, msg: str, node: Any = None, file=None, line=0, col=0):
         if node is not None:
@@ -327,16 +321,10 @@ class Linker:
             if isinstance(stmt, FuncDef):
                 stmt.body = self._splice(stmt.body, cur, stack, False, unit)
             else:
-                if isinstance(getattr(stmt, "body", None), list):
-                    stmt.body = self._splice(stmt.body, cur, stack, False, unit)
-                for clause in getattr(stmt, "elifs", None) or []:
-                    clause.body = self._splice(clause.body, cur, stack, False, unit)
-                if getattr(stmt, "else_body", None):
-                    stmt.else_body = self._splice(stmt.else_body, cur, stack, False, unit)
+                for body in iter_child_bodies(stmt):
+                    body[:] = self._splice(body, cur, stack, False, unit)
             out.append(stmt)
         return out
-
-    # ── Link ──────────────────────────────────────────────────────────────────
 
     def _resolve_module(self, imp: ImportStmt, unit: ObjectUnit) -> Optional[Path]:
         bases = []
@@ -430,11 +418,7 @@ class Linker:
                 for name in mod.exports:
                     table[f"{alias}.{name}"] = mod.qualname(name)
 
-    # ── Reference checks ──────────────────────────────────────────────────────
-
     def _check_refs(self, program: LinkedProgram) -> None:
-        from pixlang.executor.builtins import BUILTIN_FUNCTIONS
-
         for key, unit in program.units.items():
             table = program.symbols.get(key, {})
             used: set = set()
@@ -511,8 +495,6 @@ def _suggest(name: str, pool: Sequence[str]) -> str:
     close = difflib.get_close_matches(name, list(pool), n=3, cutoff=0.6)
     return f" (did you mean {', '.join(close)}?)" if close else ""
 
-
-# ── Convenience ───────────────────────────────────────────────────────────────
 
 def link(path, registry=None, search_paths=None, raise_on_error: bool = True) -> LinkedProgram:
     """Link the .pxl file at *path*; search paths default to pixlang.toml's

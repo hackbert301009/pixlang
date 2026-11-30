@@ -1,4 +1,3 @@
-# tests/test_cmd_batch.py
 """Batch engine: static discovery, per-file overrides, variables, no dry run."""
 import cv2
 import numpy as np

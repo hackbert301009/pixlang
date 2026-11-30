@@ -1,6 +1,5 @@
-# tests/test_v5_memory.py
 """
-v0.5 language-core tests, part 4: buffers, pointers, low-level memory, loops.
+Buffers, pointers, low-level memory and loops.
 """
 import textwrap
 
@@ -9,7 +8,7 @@ import pytest
 
 from pixlang.commands import registry as default_registry
 from pixlang.executor import Executor
-from pixlang.executor.memory import Ref
+from pixlang.memory import Ref
 from pixlang.parser import PixRuntimeError, PixSyntaxError, parse
 from pixlang.parser.ast_nodes import (
     AllocStmt,
@@ -33,10 +32,6 @@ def buf(ex, name):
     entry = ex.context["checkpoints"][name]
     return entry[0] if isinstance(entry, tuple) else entry
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# ALLOC / BUF / USE / FREE
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestBuffers:
 
@@ -148,10 +143,6 @@ class TestBuffers:
         assert "ALLOC a" in out and "BUF b" in out
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# PEEK / POKE / attributes
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestPeekPoke:
 
     def test_peek_poke(self):
@@ -247,10 +238,6 @@ class TestPeekPoke:
             run("SET a SIZEOF(u7)")
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# Whole-buffer arithmetic
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestBufferArithmetic:
 
     def test_bitwise_mask(self):
@@ -328,10 +315,6 @@ class TestBufferArithmetic:
     def test_scalar_int_ops_are_python_ints(self):
         assert run("SET x 255 + 1").context["vars"]["x"] == 256
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Pointers
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestPointers:
 
@@ -471,10 +454,6 @@ class TestPointers:
         assert (v["s"] == 6).all() and v["s"].shape == (1, 2)
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-# AS reinterpretation
-# ═════════════════════════════════════════════════════════════════════════════
-
 class TestReinterpret:
 
     def test_parse(self):
@@ -512,10 +491,6 @@ class TestReinterpret:
         with pytest.raises(PixRuntimeError, match="Unknown dtype"):
             run("ALLOC b 4 4\nSET r b AS u7")
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# WITH, ROI
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestWithAndRoi:
 
@@ -565,12 +540,13 @@ class TestWithAndRoi:
         ex = run("ALLOC b 4 4\nSET k 2\nSET p &b[0:4, 0:4]\nWITH *p\nSET inner $k\nEND")
         assert ex.context["vars"]["inner"] == 2
 
-    def test_roi_unchanged_semantics(self):
-        img = np.full((100, 100, 3), 255, dtype=np.uint8)
+    def test_roi_unchanged_semantics(self, tmp_path):
+        import cv2
+        cv2.imwrite(str(tmp_path / "w.png"), np.full((100, 100, 3), 255, dtype=np.uint8))
         ex = Executor(registry=default_registry)
-        roi = parse("ROI 0 0 50 50\nINVERT\nROI_RESET").commands[0]
-        from pixlang.commands.builtin import _unwrap
-        out, _ = _unwrap(ex._exec_roi(roi, img))
+        ex.run(parse(f'LOAD "{tmp_path / "w.png"}"\nROI 0 0 50 50\nINVERT\nROI_RESET'))
+        from pixlang.commands.image import unwrap
+        out, _ = unwrap(ex.image)
         assert out[:50, :50].max() == 0 and out[50:, 50:].min() == 255
 
     def test_roi_with_buffer_vars(self):
@@ -589,14 +565,10 @@ class TestWithAndRoi:
 
     def test_roi_gray_to_color_inside(self):
         ex = run("ALLOC c 20 20 1 u8 100\nUSE c\nROI 0 0 10 10\nHEATMAP jet\nROI_RESET")
-        from pixlang.commands.builtin import _unwrap
-        img, _ = _unwrap(ex.image)
+        from pixlang.commands.image import unwrap
+        img, _ = unwrap(ex.image)
         assert img.ndim == 3 and img.shape[:2] == (20, 20)
 
-
-# ═════════════════════════════════════════════════════════════════════════════
-# Loops
-# ═════════════════════════════════════════════════════════════════════════════
 
 class TestLoops:
 

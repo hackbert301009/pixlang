@@ -1,0 +1,190 @@
+"""Image and depth helpers shared by commands, the executor and plugins.
+
+An image travels through a pipeline either as a bare ndarray or as a
+"wrapped" dict ``{"_image": array, ...metadata}``; ``wrap`` / ``unwrap``
+convert between the two and are what plugin authors should use.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Optional
+
+import cv2
+import numpy as np
+
+from .errors import CommandError
+
+FLOAT_FORMATS = {".tif", ".tiff", ".exr", ".hdr", ".pfm"}
+U16_FORMATS = {".png", ".tif", ".tiff", ".pgm", ".ppm", ".pnm", ".jp2"}
+NO_ALPHA_FORMATS = {".jpg", ".jpeg", ".jpe", ".ppm", ".pgm", ".pnm"}
+
+
+def require_image(cmd: str, image):
+    if image is None:
+        raise RuntimeError(
+            f"[{cmd}] No image loaded. Did you forget LOAD?"
+        )
+
+
+def wrap(image, meta: Optional[dict] = None) -> dict:
+    """Wrap an ndarray in a thin dict so metadata can travel alongside it.
+
+    Never mutates its input: a wrapped dict is shallow-copied.
+    """
+    if isinstance(image, dict):
+        out = dict(image)
+    else:
+        out = {"_image": image}
+    if meta:
+        for k, v in meta.items():
+            if k != "_image":
+                out[k] = v
+    return out
+
+
+def unwrap(image):
+    """Extract (ndarray, metadata_dict) from either a raw array or a wrapped dict."""
+    if isinstance(image, dict):
+        img = image["_image"]
+        meta = {k: v for k, v in image.items() if k != "_image"}
+        return img, meta
+    return image, {}
+
+
+def dtype_max(dtype) -> float:
+    dtype = np.dtype(dtype)
+    if dtype == np.bool_:
+        return 1
+    if np.issubdtype(dtype, np.integer):
+        return np.iinfo(dtype).max
+    return 1.0
+
+
+def float_max(img: np.ndarray) -> float:
+    """Assumed full-scale value of a float image: 1.0 if max <= 1 else 255.0."""
+    if img.size == 0:
+        return 1.0
+    return 1.0 if float(np.nanmax(img)) <= 1.0 else 255.0
+
+
+def value_max(img: np.ndarray) -> float:
+    """Full-scale value of *img* (255, 65535, 1.0 or 255.0 for floats)."""
+    if np.issubdtype(img.dtype, np.floating):
+        return float_max(img)
+    return dtype_max(img.dtype)
+
+
+def cast(values: np.ndarray, dtype) -> np.ndarray:
+    """Round/clip float values into *dtype* (saturating like OpenCV)."""
+    dtype = np.dtype(dtype)
+    if np.issubdtype(dtype, np.integer):
+        info = np.iinfo(dtype)
+        return np.clip(np.rint(values), info.min, info.max).astype(dtype)
+    if dtype == np.bool_:
+        return values > 0
+    return np.asarray(values).astype(dtype)
+
+
+def to_u8(img: np.ndarray) -> np.ndarray:
+    """Scale any depth to uint8 by its convention (uint16 /257, float [0,1] *255)."""
+    if img.dtype == np.uint8:
+        return img
+    if img.dtype == np.bool_:
+        return img.astype(np.uint8) * 255
+    if img.dtype == np.uint16:
+        return ((img.astype(np.uint32) + 128) // 257).astype(np.uint8)
+    if np.issubdtype(img.dtype, np.floating):
+        scale = 255.0 if float_max(img) <= 1.0 else 1.0
+        return cast(np.nan_to_num(img.astype(np.float64)) * scale, np.uint8)
+    if np.issubdtype(img.dtype, np.integer):
+        return cast(img.astype(np.float64), np.uint8)
+    raise ValueError(f"Unsupported dtype {img.dtype}")
+
+
+def to_float01(img: np.ndarray) -> np.ndarray:
+    """Return float32 values in [0, 1] according to the depth convention."""
+    return (img.astype(np.float32) / np.float32(value_max(img)))
+
+
+def from_float01(values: np.ndarray, like: np.ndarray) -> np.ndarray:
+    """Inverse of to_float01 using *like*'s dtype/scale."""
+    values = np.clip(values, 0.0, 1.0)
+    return cast(values * value_max(like), like.dtype)
+
+
+def split_alpha(img: np.ndarray):
+    """(colour part, alpha or None) for BGRA images; others pass through."""
+    if img.ndim == 3 and img.shape[2] == 4:
+        return img[:, :, :3], img[:, :, 3]
+    return img, None
+
+
+def merge_alpha(color: np.ndarray, alpha: Optional[np.ndarray]) -> np.ndarray:
+    if alpha is None:
+        return color
+    if color.ndim == 2:
+        color = np.stack([color] * 3, axis=-1)
+    if alpha.dtype != color.dtype:
+        alpha = from_float01(to_float01(alpha), color)
+    return np.dstack([color, alpha])
+
+
+def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
+    """imwrite with parent-dir creation, depth adaptation and clear errors."""
+    p = Path(path)
+    ext = p.suffix.lower()
+    if not ext:
+        raise CommandError(cmd, f"Output path {path!r} has no file extension "
+                                f"(e.g. .png, .jpg, .tif).")
+    out = img
+    if out.dtype == np.bool_:
+        out = out.astype(np.uint8) * 255
+    elif np.issubdtype(out.dtype, np.floating):
+        out = out.astype(np.float32) if ext in FLOAT_FORMATS else to_u8(out)
+    elif out.dtype == np.uint16:
+        if ext not in U16_FORMATS:
+            out = to_u8(out)
+    elif out.dtype != np.uint8:
+        out = to_u8(out)
+    if ext in NO_ALPHA_FORMATS and out.ndim == 3 and out.shape[2] == 4:
+        out = out[:, :, :3]
+    if p.parent and not p.parent.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        ok = cv2.imwrite(str(p), out)
+    except cv2.error as exc:
+        raise OSError(f"[{cmd}] Cannot write {path!r}: unsupported format "
+                      f"or data ({str(exc).strip().splitlines()[-1]})") from None
+    if not ok:
+        raise OSError(f"[{cmd}] Failed to write: {path!r}")
+    return p
+
+
+def to_display(img: np.ndarray, max_side: int) -> np.ndarray:
+    """8-bit BGR(A) copy of *img* for PNG preview, downscaled to *max_side*.
+
+    Unlike ``to_u8`` (fixed depth conventions, used when saving files), this
+    stretches wide integers and floats outside [0, 255] by their min-max so
+    that any buffer is visible on screen; the result is never written back.
+    """
+    if img.dtype != np.uint8:
+        if img.dtype == np.bool_:
+            img = img.astype(np.uint8) * 255
+        else:
+            f = img.astype(np.float32)
+            lo, hi = float(np.nanmin(f)), float(np.nanmax(f))
+            if 0.0 <= lo and hi <= 1.0 and img.dtype.kind == "f":
+                f = f * 255.0
+            elif hi > 255 or lo < 0:
+                f = (f - lo) / (hi - lo or 1.0) * 255.0
+            img = np.clip(f, 0, 255).astype(np.uint8)
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    elif img.ndim == 3 and img.shape[2] == 1:
+        img = cv2.cvtColor(img[:, :, 0], cv2.COLOR_GRAY2BGR)
+    h, w = img.shape[:2]
+    if max(h, w) > max_side:
+        s = max_side / max(h, w)
+        img = cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))),
+                         interpolation=cv2.INTER_AREA)
+    return img

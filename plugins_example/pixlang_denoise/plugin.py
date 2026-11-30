@@ -48,9 +48,9 @@ def register(registry):
             NLM_DENOISE 15
             NLM_DENOISE 10 7 21
         """
-        from pixlang.commands.builtin import _require_image, _unwrap, _wrap
-        _require_image("NLM_DENOISE", image)
-        img, meta = _unwrap(image)
+        from pixlang.commands.image import require_image, unwrap, wrap
+        require_image("NLM_DENOISE", image)
+        img, meta = unwrap(image)
 
         # NLM works on grayscale or colour; handle both
         if len(img.shape) == 2:
@@ -71,7 +71,7 @@ def register(registry):
                 searchWindowSize=int(search_size),
             )
 
-        result = _wrap(denoised)
+        result = wrap(denoised)
         result.update(meta)
         return result
 
@@ -92,9 +92,9 @@ def register(registry):
             BILATERAL 9 75 75
             BILATERAL 15 100 100
         """
-        from pixlang.commands.builtin import _require_image, _unwrap, _wrap
-        _require_image("BILATERAL", image)
-        img, meta = _unwrap(image)
+        from pixlang.commands.image import require_image, unwrap, wrap
+        require_image("BILATERAL", image)
+        img, meta = unwrap(image)
 
         filtered = cv2.bilateralFilter(
             img,
@@ -103,6 +103,6 @@ def register(registry):
             float(sigma_space),
         )
 
-        result = _wrap(filtered)
+        result = wrap(filtered)
         result.update(meta)
         return result

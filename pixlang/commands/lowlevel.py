@@ -1,6 +1,6 @@
 # pixlang/commands/lowlevel.py
 """
-v0.5 commands — hardware-near image manipulation.
+Hardware-near image manipulation commands.
 
 Groups:
   Depth     CONVERT_DEPTH, CONVERT_SCALE
@@ -27,21 +27,24 @@ import numpy as np
 
 from .builtin import (
     CATEGORIES,
-    _cast,
     _channels,
     _command,
     _cv,
-    _dtype_max,
     _ensure_gray_raw,
     _get_buffer,
     _match_channels,
-    _merge_alpha,
-    _require_image,
-    _split_alpha,
-    _to_u8,
-    _unwrap,
-    _value_max,
-    _wrap,
+)
+from .errors import CommandError
+from .image import (
+    cast,
+    dtype_max,
+    merge_alpha,
+    require_image,
+    split_alpha,
+    to_u8,
+    unwrap,
+    value_max,
+    wrap,
 )
 from .limits import check_array
 
@@ -72,13 +75,11 @@ RAW_FORMATS = ("gray8", "rgb565", "rgb888", "bgr888", "rgba8888")
 _BPP = {"gray8": 1, "rgb565": 2, "rgb888": 3, "bgr888": 3, "rgba8888": 4}
 
 
-# ── Shared helpers ────────────────────────────────────────────────────────────
-
 def _require_int_image(cmd: str, img: np.ndarray) -> None:
     if not (np.issubdtype(img.dtype, np.integer) or img.dtype == np.bool_):
-        raise ValueError(
-            f"[{cmd}] needs an integer image, got dtype {img.dtype}. "
-            f"Use CONVERT_DEPTH u8 (or u16) first."
+        raise CommandError(
+            cmd, f"needs an integer image, got dtype {img.dtype}. "
+                 f"Use CONVERT_DEPTH u8 (or u16) first."
         )
 
 
@@ -105,19 +106,19 @@ def _operand(cmd: str, img: np.ndarray, value: Any, ctx: Optional[dict]) -> Any:
         if np.issubdtype(img.dtype, np.integer):
             info = np.iinfo(img.dtype)
             if not info.min <= const <= info.max:
-                raise ValueError(f"[{cmd}] constant {const} does not fit dtype {img.dtype}")
+                raise CommandError(cmd, f"constant {const} does not fit dtype {img.dtype}")
         return img.dtype.type(const)
     other, _ = _get_buffer(ctx, value, cmd)
     if other.shape[:2] != img.shape[:2]:
-        raise ValueError(
-            f"[{cmd}] buffer '{value}' is {other.shape[1]}x{other.shape[0]}, "
-            f"image is {img.shape[1]}x{img.shape[0]} — sizes must match."
+        raise CommandError(
+            cmd, f"buffer '{value}' is {other.shape[1]}x{other.shape[0]}, "
+                 f"image is {img.shape[1]}x{img.shape[0]} — sizes must match."
         )
     other = _match_channels(other, _channels(img))
     if other.dtype != img.dtype:
-        raise ValueError(
-            f"[{cmd}] buffer '{value}' has dtype {other.dtype}, image has {img.dtype}. "
-            f"Use CONVERT_DEPTH to match."
+        raise CommandError(
+            cmd, f"buffer '{value}' has dtype {other.dtype}, image has {img.dtype}. "
+                 f"Use CONVERT_DEPTH to match."
         )
     return other
 
@@ -126,17 +127,17 @@ def _gray_buffer(cmd: str, ctx, name, shape) -> np.ndarray:
     buf, _ = _get_buffer(ctx, name, cmd)
     buf = _ensure_gray_raw(buf)
     if buf.shape[:2] != tuple(shape[:2]):
-        raise ValueError(
-            f"[{cmd}] buffer '{name}' is {buf.shape[1]}x{buf.shape[0]}, "
-            f"expected {shape[1]}x{shape[0]}."
+        raise CommandError(
+            cmd, f"buffer '{name}' is {buf.shape[1]}x{buf.shape[0]}, "
+                 f"expected {shape[1]}x{shape[0]}."
         )
     return buf
 
 
 def _apply_lut_color(img: np.ndarray, fn) -> np.ndarray:
     """Apply an elementwise transform to the colour channels only."""
-    color, alpha = _split_alpha(img)
-    return _merge_alpha(fn(color), alpha)
+    color, alpha = split_alpha(img)
+    return merge_alpha(fn(color), alpha)
 
 
 def _bits(dtype) -> int:
@@ -152,8 +153,8 @@ def _ensure_parent(path: str, cmd: str) -> Path:
 
 def _to_rgb_u8(img: np.ndarray) -> np.ndarray:
     """uint8 RGB(A?) helper: returns (rgb uint8 HxWx3, alpha uint8 or None)."""
-    u8 = _to_u8(img)
-    color, alpha = _split_alpha(u8)
+    u8 = to_u8(img)
+    color, alpha = split_alpha(u8)
     color = _match_channels(color, 3)
     return color[:, :, ::-1], alpha
 
@@ -161,21 +162,21 @@ def _to_rgb_u8(img: np.ndarray) -> np.ndarray:
 def _endian(cmd: str, endian: str) -> str:
     e = str(endian).lower()
     if e not in ("le", "be"):
-        raise ValueError(f"[{cmd}] endianness must be 'le' or 'be', got {endian!r}")
+        raise CommandError(cmd, f"endianness must be 'le' or 'be', got {endian!r}")
     return "<" if e == "le" else ">"
 
 
 def _raw_fmt(cmd: str, fmt: str) -> str:
     f = str(fmt).lower()
     if f not in RAW_FORMATS:
-        raise ValueError(f"[{cmd}] unknown raw format {fmt!r}. Valid: {', '.join(RAW_FORMATS)}")
+        raise CommandError(cmd, f"unknown raw format {fmt!r}. Valid: {', '.join(RAW_FORMATS)}")
     return f
 
 
 def _encode_raw(img: np.ndarray, fmt: str, order: str = "<") -> np.ndarray:
     """Encode to a flat array of uint8 (or uint16 for rgb565, with byte order)."""
     if fmt == "gray8":
-        return _to_u8(_ensure_gray_raw(img)).ravel()
+        return to_u8(_ensure_gray_raw(img)).ravel()
     rgb, alpha = _to_rgb_u8(img)
     if fmt == "rgb888":
         return rgb.ravel()
@@ -223,7 +224,7 @@ def floyd_steinberg(img: np.ndarray, levels: int = 2) -> np.ndarray:
     squeeze = img.ndim == 2
     src = img[:, :, None] if squeeze else img
     h, w, c = src.shape
-    top = float(_value_max(src))
+    top = float(value_max(src))
     step = top / (levels - 1)
     buf = np.zeros((h + 1, w + 2, c), np.float64)
     buf[:h, 1:w + 1] = src
@@ -244,14 +245,12 @@ def floyd_steinberg(img: np.ndarray, levels: int = 2) -> np.ndarray:
         buf[ys + 1, xs] += err * (3 / 16)
         buf[ys + 1, xs + 1] += err * (5 / 16)
         buf[ys + 1, xs + 2] += err * (1 / 16)
-    out = _cast(out, src.dtype)
+    out = cast(out, src.dtype)
     return out[:, :, 0] if squeeze else out
 
 
 def register_v05(r):
-    """Register the v0.5 hardware-near command set."""
-
-    # ── Depth ─────────────────────────────────────────────────────────────────
+    """Register the hardware-near command set."""
 
     @_command(r, "CONVERT_DEPTH")
     def cmd_convert_depth(image, depth: str, scale: float = None):
@@ -267,21 +266,21 @@ def register_v05(r):
             CONVERT_DEPTH u16
             CONVERT_DEPTH u8 0.25
         """
-        _require_image("CONVERT_DEPTH", image)
-        img, _ = _unwrap(image)
+        require_image("CONVERT_DEPTH", image)
+        img, _ = unwrap(image)
         key = str(depth).lower()
         if key not in _DEPTHS:
-            raise ValueError(f"[CONVERT_DEPTH] unknown depth {depth!r}. Valid: u8, u16, f32, f64")
+            raise CommandError("CONVERT_DEPTH", f"unknown depth {depth!r}. Valid: u8, u16, f32, f64")
         target = np.dtype(_DEPTHS[key])
         check_array("CONVERT_DEPTH", *img.shape[:2], _channels(img), target.itemsize)
         f = img.astype(np.float64)
         if scale is not None:
-            return _cast(f * float(scale), target)
+            return cast(f * float(scale), target)
         if target == img.dtype:
             return img.copy()
-        src_top = float(_value_max(img))
-        dst_top = 1.0 if np.issubdtype(target, np.floating) else float(_dtype_max(target))
-        return _cast(f * (dst_top / src_top), target)
+        src_top = float(value_max(img))
+        dst_top = 1.0 if np.issubdtype(target, np.floating) else float(dtype_max(target))
+        return cast(f * (dst_top / src_top), target)
 
     @_command(r, "CONVERT_SCALE")
     def cmd_convert_scale(image, alpha: float, beta: float = 0.0):
@@ -291,10 +290,10 @@ def register_v05(r):
             CONVERT_SCALE 1.5 0      # +50% contrast
             CONVERT_SCALE 1 -40      # darken by 40
         """
-        _require_image("CONVERT_SCALE", image)
-        img, _ = _unwrap(image)
+        require_image("CONVERT_SCALE", image)
+        img, _ = unwrap(image)
         return _apply_lut_color(
-            img, lambda c: _cast(c.astype(np.float64) * alpha + beta, c.dtype))
+            img, lambda c: cast(c.astype(np.float64) * alpha + beta, c.dtype))
 
     @_command(r, "BYTESWAP")
     def cmd_byteswap(image):
@@ -302,18 +301,16 @@ def register_v05(r):
 
         Useful when raw 16-bit sensor data was read with the wrong endianness.
         """
-        _require_image("BYTESWAP", image)
-        img, _ = _unwrap(image)
+        require_image("BYTESWAP", image)
+        img, _ = unwrap(image)
         if img.dtype.itemsize == 1:
             return img.copy()
         return img.byteswap()
 
-    # ── Bitwise ───────────────────────────────────────────────────────────────
-
     def _bitwise(cmd, op):
         def fn(image, operand, _ctx: dict = None):
-            _require_image(cmd, image)
-            img, _ = _unwrap(image)
+            require_image(cmd, image)
+            img, _ = unwrap(image)
             _require_int_image(cmd, img)
             return op(img, _operand(cmd, img, operand, _ctx)).astype(img.dtype)
         return fn
@@ -336,53 +333,51 @@ def register_v05(r):
     @_command(r, "BITWISE_NOT")
     def cmd_bitwise_not(image):
         """BITWISE_NOT  — flip every bit of every channel (including alpha); integer images only."""
-        _require_image("BITWISE_NOT", image)
-        img, _ = _unwrap(image)
+        require_image("BITWISE_NOT", image)
+        img, _ = unwrap(image)
         _require_int_image("BITWISE_NOT", img)
         return np.invert(img)
 
     @_command(r, "SHIFT_LEFT")
     def cmd_shift_left(image, n: int):
         """SHIFT_LEFT n  — shift pixel bits left by n (bits shifted out are lost)."""
-        _require_image("SHIFT_LEFT", image)
-        img, _ = _unwrap(image)
+        require_image("SHIFT_LEFT", image)
+        img, _ = unwrap(image)
         _require_int_image("SHIFT_LEFT", img)
         if not 0 <= n < _bits(img.dtype):
-            raise ValueError(f"[SHIFT_LEFT] n must be in 0..{_bits(img.dtype) - 1}, got {n}")
+            raise CommandError("SHIFT_LEFT", f"n must be in 0..{_bits(img.dtype) - 1}, got {n}")
         return np.left_shift(img, img.dtype.type(n)).astype(img.dtype)
 
     @_command(r, "SHIFT_RIGHT")
     def cmd_shift_right(image, n: int):
         """SHIFT_RIGHT n  — shift pixel bits right by n (logical for unsigned)."""
-        _require_image("SHIFT_RIGHT", image)
-        img, _ = _unwrap(image)
+        require_image("SHIFT_RIGHT", image)
+        img, _ = unwrap(image)
         _require_int_image("SHIFT_RIGHT", img)
         if not 0 <= n < _bits(img.dtype):
-            raise ValueError(f"[SHIFT_RIGHT] n must be in 0..{_bits(img.dtype) - 1}, got {n}")
+            raise CommandError("SHIFT_RIGHT", f"n must be in 0..{_bits(img.dtype) - 1}, got {n}")
         return np.right_shift(img, img.dtype.type(n)).astype(img.dtype)
 
     @_command(r, "BIT_PLANE")
     def cmd_bit_plane(image, n: int):
         """BIT_PLANE n  — extract bit n (0 = LSB) as a uint8 0/255 image (gray first)."""
-        _require_image("BIT_PLANE", image)
-        img, _ = _unwrap(image)
+        require_image("BIT_PLANE", image)
+        img, _ = unwrap(image)
         _require_int_image("BIT_PLANE", img)
         gray = _ensure_gray_raw(img)
         if not 0 <= n < _bits(gray.dtype):
-            raise ValueError(f"[BIT_PLANE] n must be in 0..{_bits(gray.dtype) - 1}, got {n}")
+            raise CommandError("BIT_PLANE", f"n must be in 0..{_bits(gray.dtype) - 1}, got {n}")
         return (((gray >> n) & 1) * 255).astype(np.uint8)
 
     @_command(r, "MASK")
     def cmd_mask(image, buffer: str, _ctx: dict = None):
         """MASK <buffer>  — keep pixels where the buffer is non-zero, zero elsewhere."""
-        _require_image("MASK", image)
-        img, _ = _unwrap(image)
+        require_image("MASK", image)
+        img, _ = unwrap(image)
         m = _gray_buffer("MASK", _ctx, buffer, img.shape) != 0
         out = img.copy()
         out[~m] = 0
         return out
-
-    # ── LUT ───────────────────────────────────────────────────────────────────
 
     @_command(r, "GAMMA")
     def cmd_gamma(image, g: float):
@@ -390,18 +385,18 @@ def register_v05(r):
 
         Uses a lookup table for 8/16-bit images; alpha is untouched.
         """
-        _require_image("GAMMA", image)
+        require_image("GAMMA", image)
         if g <= 0:
-            raise ValueError(f"[GAMMA] g must be > 0, got {g}")
-        img, _ = _unwrap(image)
+            raise CommandError("GAMMA", f"g must be > 0, got {g}")
+        img, _ = unwrap(image)
 
         def apply(c):
             if c.dtype in (np.uint8, np.uint16):
-                top = _dtype_max(c.dtype)
-                lut = _cast(top * (np.arange(top + 1) / top) ** (1.0 / g), c.dtype)
+                top = dtype_max(c.dtype)
+                lut = cast(top * (np.arange(top + 1) / top) ** (1.0 / g), c.dtype)
                 return lut[c]
-            top = _value_max(c)
-            return _cast(top * (np.clip(c, 0, None) / top) ** (1.0 / g), c.dtype)
+            top = value_max(c)
+            return cast(top * (np.clip(c, 0, None) / top) ** (1.0 / g), c.dtype)
         return _apply_lut_color(img, apply)
 
     @_command(r, "POSTERIZE")
@@ -411,21 +406,21 @@ def register_v05(r):
         Integer images are masked (value & ~(2^(depth-bits)-1)), floats are
         quantised to 2^bits levels. Alpha is untouched.
         """
-        _require_image("POSTERIZE", image)
-        img, _ = _unwrap(image)
+        require_image("POSTERIZE", image)
+        img, _ = unwrap(image)
 
         def apply(c):
             if np.issubdtype(c.dtype, np.integer):
                 depth = _bits(c.dtype)
                 if not 1 <= bits <= depth:
-                    raise ValueError(f"[POSTERIZE] bits must be in 1..{depth}, got {bits}")
+                    raise CommandError("POSTERIZE", f"bits must be in 1..{depth}, got {bits}")
                 keep = (~((1 << (depth - bits)) - 1)) & int(np.iinfo(c.dtype).max)
                 return np.bitwise_and(c, c.dtype.type(keep))
             if not 1 <= bits <= 16:
-                raise ValueError(f"[POSTERIZE] bits must be in 1..16, got {bits}")
-            top = _value_max(c)
+                raise CommandError("POSTERIZE", f"bits must be in 1..16, got {bits}")
+            top = value_max(c)
             n = 2 ** bits
-            return _cast(np.floor(np.clip(c / top, 0, 1) * (n - 1e-9)) * top / n, c.dtype)
+            return cast(np.floor(np.clip(c / top, 0, 1) * (n - 1e-9)) * top / n, c.dtype)
         return _apply_lut_color(img, apply)
 
     @_command(r, "LUT", paths={"path": "read"})
@@ -436,32 +431,32 @@ def register_v05(r):
         optionally with a trailing channel axis (256×C) for per-channel tables.
         The output dtype is the table's dtype. Alpha is untouched.
         """
-        _require_image("LUT", image)
-        img, _ = _unwrap(image)
+        require_image("LUT", image)
+        img, _ = unwrap(image)
         try:
             table = np.load(str(path), allow_pickle=False)
         except FileNotFoundError:
             raise FileNotFoundError(f"[LUT] table not found: {path!r}") from None
-        except Exception as exc:
-            raise ValueError(f"[LUT] cannot read {path!r}: {exc}") from None
+        except (OSError, ValueError, EOFError) as exc:
+            raise CommandError("LUT", f"cannot read {path!r}: {exc}") from None
         if img.dtype not in (np.uint8, np.uint16):
-            raise ValueError(f"[LUT] needs a uint8 or uint16 image, got {img.dtype}")
-        need = _dtype_max(img.dtype) + 1
+            raise CommandError("LUT", f"needs a uint8 or uint16 image, got {img.dtype}")
+        need = dtype_max(img.dtype) + 1
         table = table.reshape(table.shape[0], -1) if table.ndim > 1 else table
         if table.shape[0] != need:
-            raise ValueError(f"[LUT] table has {table.shape[0]} entries, {img.dtype} needs {need}")
+            raise CommandError("LUT", f"table has {table.shape[0]} entries, {img.dtype} needs {need}")
 
         def apply(c):
             if table.ndim == 1:
                 return table[c]
             if table.shape[1] != _channels(c):
-                raise ValueError(f"[LUT] table has {table.shape[1]} channels, image has {_channels(c)}")
+                raise CommandError("LUT", f"table has {table.shape[1]} channels, image has {_channels(c)}")
             if c.ndim == 2:
                 return table[c, 0]
             return np.stack([table[c[:, :, i], i] for i in range(c.shape[2])], axis=-1)
-        color, alpha = _split_alpha(img)
+        color, alpha = split_alpha(img)
         out = apply(color)
-        return _merge_alpha(out, alpha) if alpha is not None else out
+        return merge_alpha(out, alpha) if alpha is not None else out
 
     @_command(r, "DITHER")
     def cmd_dither(image, levels: int = 2):
@@ -475,22 +470,20 @@ def register_v05(r):
             DITHER          # 1-bit black/white
             DITHER 4        # 2-bit per channel
         """
-        _require_image("DITHER", image)
+        require_image("DITHER", image)
         if not 2 <= levels <= 65536:
-            raise ValueError(f"[DITHER] levels must be in 2..65536, got {levels}")
-        img, _ = _unwrap(image)
+            raise CommandError("DITHER", f"levels must be in 2..65536, got {levels}")
+        img, _ = unwrap(image)
         return _apply_lut_color(img, lambda c: floyd_steinberg(c, levels))
-
-    # ── Channels ──────────────────────────────────────────────────────────────
 
     @_command(r, "EXTRACT_CHANNEL")
     def cmd_extract_channel(image, n: int):
         """EXTRACT_CHANNEL n  — keep channel n (0=B, 1=G, 2=R, 3=A) as a gray image."""
-        _require_image("EXTRACT_CHANNEL", image)
-        img, _ = _unwrap(image)
+        require_image("EXTRACT_CHANNEL", image)
+        img, _ = unwrap(image)
         c = _channels(img)
         if not 0 <= n < c:
-            raise ValueError(f"[EXTRACT_CHANNEL] channel {n} out of range (image has {c})")
+            raise CommandError("EXTRACT_CHANNEL", f"channel {n} out of range (image has {c})")
         return img.copy() if img.ndim == 2 else img[:, :, n].copy()
 
     @_command(r, "MERGE_CHANNELS")
@@ -504,17 +497,17 @@ def register_v05(r):
         shape, dtype = planes[0].shape, planes[0].dtype
         for name, p in zip(names, planes):
             if p.shape != shape or p.dtype != dtype:
-                raise ValueError(
-                    f"[MERGE_CHANNELS] buffer '{name}' is {p.shape[1]}x{p.shape[0]} {p.dtype}; "
-                    f"expected {shape[1]}x{shape[0]} {dtype}"
+                raise CommandError(
+                    "MERGE_CHANNELS", f"buffer '{name}' is {p.shape[1]}x{p.shape[0]} {p.dtype}; "
+                                      f"expected {shape[1]}x{shape[0]} {dtype}"
                 )
         return np.dstack(planes)
 
     @_command(r, "SWAP_RB")
     def cmd_swap_rb(image):
         """SWAP_RB  — swap the red and blue channels (BGR ↔ RGB); alpha kept."""
-        _require_image("SWAP_RB", image)
-        img, _ = _unwrap(image)
+        require_image("SWAP_RB", image)
+        img, _ = unwrap(image)
         if _channels(img) < 3:
             return img.copy()
         out = img.copy()
@@ -524,24 +517,22 @@ def register_v05(r):
     @_command(r, "DROP_ALPHA")
     def cmd_drop_alpha(image):
         """DROP_ALPHA  — remove the alpha channel (BGRA → BGR); no-op otherwise."""
-        _require_image("DROP_ALPHA", image)
-        img, _ = _unwrap(image)
+        require_image("DROP_ALPHA", image)
+        img, _ = unwrap(image)
         return img[:, :, :3].copy() if _channels(img) == 4 else img
 
     @_command(r, "ADD_ALPHA")
     def cmd_add_alpha(image, value: float = None):
         """ADD_ALPHA [value]  — add an alpha channel (default fully opaque); gray → BGRA."""
-        _require_image("ADD_ALPHA", image)
-        img, _ = _unwrap(image)
-        color, _a = _split_alpha(img)
+        require_image("ADD_ALPHA", image)
+        img, _ = unwrap(image)
+        color, _a = split_alpha(img)
         color = _match_channels(color, 3)
-        top = _value_max(img)
+        top = value_max(img)
         v = top if value is None else value
         if not 0 <= v <= top:
-            raise ValueError(f"[ADD_ALPHA] value must be in 0..{top}, got {value}")
+            raise CommandError("ADD_ALPHA", f"value must be in 0..{top}, got {value}")
         return np.dstack([color, np.full(color.shape[:2], v, dtype=color.dtype)])
-
-    # ── Raw / embedded ────────────────────────────────────────────────────────
 
     @_command(r, "SAVE_RAW", paths={"path": "write"})
     def cmd_save_raw(image, path: str, fmt: str = "rgb888", endian: str = "le"):
@@ -554,8 +545,8 @@ def register_v05(r):
             SAVE_RAW "frame.bin" rgb565 le
             SAVE_RAW "mask.bin" gray8
         """
-        _require_image("SAVE_RAW", image)
-        img, _ = _unwrap(image)
+        require_image("SAVE_RAW", image)
+        img, _ = unwrap(image)
         f = _raw_fmt("SAVE_RAW", fmt)
         data = _encode_raw(img, f, _endian("SAVE_RAW", endian))
         _ensure_parent(path, "SAVE_RAW").write_bytes(data.tobytes())
@@ -569,15 +560,15 @@ def register_v05(r):
         """
         f = _raw_fmt("LOAD_RAW", fmt)
         if w <= 0 or h <= 0:
-            raise ValueError(f"[LOAD_RAW] width and height must be > 0, got {w}x{h}")
+            raise CommandError("LOAD_RAW", f"width and height must be > 0, got {w}x{h}")
         p = Path(path)
         if not p.exists():
             raise FileNotFoundError(f"[LOAD_RAW] file not found: {path!r}")
         data = p.read_bytes()
         need = w * h * _BPP[f]
         if len(data) != need:
-            raise ValueError(
-                f"[LOAD_RAW] {path!r} has {len(data)} bytes, but {w}x{h} {f} needs {need}"
+            raise CommandError(
+                "LOAD_RAW", f"{path!r} has {len(data)} bytes, but {w}x{h} {f} needs {need}"
             )
         return _decode_raw(data, w, h, f, _endian("LOAD_RAW", endian))
     _command(r, "LOAD_RAW", fresh=True, paths={"path": "read"})(_load_raw)
@@ -594,10 +585,10 @@ def register_v05(r):
             EXPORT_C_ARRAY "logo.h" logo rgb565
             EXPORT_C_ARRAY "icon.h" icon gray8
         """
-        _require_image("EXPORT_C_ARRAY", image)
-        img, _ = _unwrap(image)
+        require_image("EXPORT_C_ARRAY", image)
+        img, _ = unwrap(image)
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(name)):
-            raise ValueError(f"[EXPORT_C_ARRAY] {name!r} is not a valid C identifier")
+            raise CommandError("EXPORT_C_ARRAY", f"{name!r} is not a valid C identifier")
         f = _raw_fmt("EXPORT_C_ARRAY", fmt or ("gray8" if _channels(img) == 1 else "rgb565"))
         data = _encode_raw(img, f, "=")
         h, w = img.shape[:2]
@@ -632,8 +623,6 @@ def register_v05(r):
         _ensure_parent(path, "EXPORT_C_ARRAY").write_text(text)
         return image
 
-    # ── Analysis ──────────────────────────────────────────────────────────────
-
     @_command(r, "STATS", defines=("{prefix}_mean", "{prefix}_std", "{prefix}_min", "{prefix}_max",
                                    "{prefix}_width", "{prefix}_height", "{prefix}_channels"))
     def cmd_stats(image, prefix: str = "stats", _ctx: dict = None):
@@ -648,13 +637,13 @@ def register_v05(r):
                 GAMMA 1.8
             ENDIF
         """
-        _require_image("STATS", image)
+        require_image("STATS", image)
         if _ctx is None:
             raise RuntimeError("[STATS] Requires executor context.")
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(prefix)):
-            raise ValueError(f"[STATS] invalid variable prefix {prefix!r}")
-        img, _ = _unwrap(image)
-        color, _a = _split_alpha(img)
+            raise CommandError("STATS", f"invalid variable prefix {prefix!r}")
+        img, _ = unwrap(image)
+        color, _a = split_alpha(img)
         vals = color.astype(np.float64)
         v = _ctx.setdefault("vars", {})
         v[f"{prefix}_mean"] = float(vals.mean())
@@ -677,10 +666,10 @@ def register_v05(r):
             component_count  number of components (background excluded)
             labels           int32 label image
         """
-        _require_image("CONNECTED_COMPONENTS", image)
+        require_image("CONNECTED_COMPONENTS", image)
         if connectivity not in (4, 8):
-            raise ValueError(f"[CONNECTED_COMPONENTS] connectivity must be 4 or 8, got {connectivity}")
-        img, meta = _unwrap(image)
+            raise CommandError("CONNECTED_COMPONENTS", f"connectivity must be 4 or 8, got {connectivity}")
+        img, meta = unwrap(image)
         binary = (_ensure_gray_raw(img) != 0).astype(np.uint8)
         n, labels, stats, cents = cv2.connectedComponentsWithStats(binary, connectivity=connectivity)
         comps = []
@@ -688,28 +677,26 @@ def register_v05(r):
             x, y, w, h, area = (int(v) for v in stats[i][:5])
             comps.append({"label": i, "x": x, "y": y, "w": w, "h": h, "area": area,
                           "cx": float(cents[i][0]), "cy": float(cents[i][1])})
-        out = _wrap(image)
+        out = wrap(image)
         out.update({"components": comps, "component_count": len(comps), "labels": labels})
         return out
 
     @_command(r, "ABSDIFF")
     def cmd_absdiff(image, buffer: str, _ctx: dict = None):
         """ABSDIFF <buffer>  — per-pixel |image − buffer| (same size; channels/dtype matched)."""
-        _require_image("ABSDIFF", image)
-        img, _ = _unwrap(image)
+        require_image("ABSDIFF", image)
+        img, _ = unwrap(image)
         other, _m = _get_buffer(_ctx, buffer, "ABSDIFF")
         if other.shape[:2] != img.shape[:2]:
-            raise ValueError(
-                f"[ABSDIFF] buffer '{buffer}' is {other.shape[1]}x{other.shape[0]}, "
-                f"image is {img.shape[1]}x{img.shape[0]}"
+            raise CommandError(
+                "ABSDIFF", f"buffer '{buffer}' is {other.shape[1]}x{other.shape[0]}, "
+                           f"image is {img.shape[1]}x{img.shape[0]}"
             )
         other = _match_channels(other, _channels(img))
         if other.dtype != img.dtype:
-            other = _cast(other.astype(np.float64) * (_value_max(img) / _value_max(other)),
+            other = cast(other.astype(np.float64) * (value_max(img) / value_max(other)),
                           img.dtype)
         return _cv("ABSDIFF", img, cv2.absdiff, img, other)
-
-    # ── Classic CV ────────────────────────────────────────────────────────────
 
     _TO_BGR = {"hsv": cv2.COLOR_HSV2BGR, "lab": cv2.COLOR_LAB2BGR,
                "ycrcb": cv2.COLOR_YCrCb2BGR, "rgb": cv2.COLOR_RGB2BGR}
@@ -724,16 +711,16 @@ def register_v05(r):
         default bgr), so ``CVT_COLOR bgr`` converts back from hsv/lab/...
         Alpha is dropped.
         """
-        _require_image("CVT_COLOR", image)
-        img, meta = _unwrap(image)
+        require_image("CVT_COLOR", image)
+        img, meta = unwrap(image)
         dst = str(space).lower()
         if dst not in ("hsv", "lab", "ycrcb", "rgb", "bgr", "gray"):
-            raise ValueError(f"[CVT_COLOR] unknown space {space!r}. "
-                             f"Valid: hsv, lab, ycrcb, rgb, bgr, gray")
+            raise CommandError("CVT_COLOR", f"unknown space {space!r}. "
+                                            f"Valid: hsv, lab, ycrcb, rgb, bgr, gray")
         src = str(meta.get("colorspace", "bgr")).lower()
         if img.dtype not in (np.uint8, np.uint16, np.float32):
             img = img.astype(np.float32)
-        color, _a = _split_alpha(img)
+        color, _a = split_alpha(img)
         if _channels(color) == 1:
             bgr = _match_channels(color, 3)
         elif src in _TO_BGR:
@@ -747,7 +734,7 @@ def register_v05(r):
         else:
             out = _cv("CVT_COLOR", bgr, cv2.cvtColor, bgr, _FROM_BGR[dst])
         meta["colorspace"] = dst
-        return _wrap(out, meta)
+        return wrap(out, meta)
 
     @_command(r, "IN_RANGE")
     def cmd_in_range(image, l1: float, l2: float, l3: float = None,
@@ -761,15 +748,15 @@ def register_v05(r):
             IN_RANGE 35 50 50 85 255 255    # green
             IN_RANGE 100 200                # gray band
         """
-        _require_image("IN_RANGE", image)
-        img, _ = _unwrap(image)
-        color, _a = _split_alpha(img)
+        require_image("IN_RANGE", image)
+        img, _ = unwrap(image)
+        color, _a = split_alpha(img)
         given = [v for v in (l3, h1, h2, h3) if v is not None]
         if not given:
             gray = _ensure_gray_raw(color)
             return cv2.inRange(gray.astype(np.float32), float(l1), float(l2))
         if len(given) != 4:
-            raise ValueError("[IN_RANGE] give 2 values (gray) or 6 values (3 channels)")
+            raise CommandError("IN_RANGE", "give 2 values (gray) or 6 values (3 channels)")
         c3 = _match_channels(color, 3).astype(np.float32)
         return cv2.inRange(c3, np.array([l1, l2, l3], np.float32), np.array([h1, h2, h3], np.float32))
 
@@ -780,21 +767,21 @@ def register_v05(r):
         Gray images are equalised directly, colour images on the L channel of
         Lab. Supports uint8 and uint16 (gray).
         """
-        _require_image("CLAHE", image)
+        require_image("CLAHE", image)
         if clip <= 0 or tile < 1:
-            raise ValueError(f"[CLAHE] clip must be > 0 and tile ≥ 1, got {clip}, {tile}")
-        img, _ = _unwrap(image)
+            raise CommandError("CLAHE", f"clip must be > 0 and tile ≥ 1, got {clip}, {tile}")
+        img, _ = unwrap(image)
         clahe = cv2.createCLAHE(clipLimit=float(clip), tileGridSize=(tile, tile))
-        color, alpha = _split_alpha(img)
+        color, alpha = split_alpha(img)
         if _channels(color) == 1:
             if color.dtype not in (np.uint8, np.uint16):
-                raise ValueError(f"[CLAHE] needs uint8/uint16, got {color.dtype}")
-            return _merge_alpha(clahe.apply(color), alpha)
+                raise CommandError("CLAHE", f"needs uint8/uint16, got {color.dtype}")
+            return merge_alpha(clahe.apply(color), alpha)
         if color.dtype != np.uint8:
-            raise ValueError(f"[CLAHE] colour images must be uint8, got {color.dtype}")
+            raise CommandError("CLAHE", f"colour images must be uint8, got {color.dtype}")
         lab = cv2.cvtColor(color, cv2.COLOR_BGR2LAB)
         lab[:, :, 0] = clahe.apply(lab[:, :, 0])
-        return _merge_alpha(cv2.cvtColor(lab, cv2.COLOR_LAB2BGR), alpha)
+        return merge_alpha(cv2.cvtColor(lab, cv2.COLOR_LAB2BGR), alpha)
 
     @_command(r, "FILTER2D")
     def cmd_filter2d(image, kernel: str, normalize: bool = False):
@@ -807,37 +794,37 @@ def register_v05(r):
             FILTER2D "0 -1 0 -1 5 -1 0 -1 0"
             FILTER2D "1 2 1 2 4 2 1 2 1" true
         """
-        _require_image("FILTER2D", image)
-        img, _ = _unwrap(image)
+        require_image("FILTER2D", image)
+        img, _ = unwrap(image)
         try:
             vals = [float(v) for v in re.split(r"[\s,;]+", str(kernel).strip()) if v]
         except ValueError:
-            raise ValueError(f"[FILTER2D] kernel must contain only numbers: {kernel!r}") from None
+            raise CommandError("FILTER2D", f"kernel must contain only numbers: {kernel!r}") from None
         n = int(round(len(vals) ** 0.5))
         if not vals or n * n != len(vals):
-            raise ValueError(f"[FILTER2D] kernel needs a square number of values, got {len(vals)}")
+            raise CommandError("FILTER2D", f"kernel needs a square number of values, got {len(vals)}")
         k = np.array(vals, np.float32).reshape(n, n)
         if normalize:
             s = float(k.sum())
             if s == 0:
-                raise ValueError("[FILTER2D] cannot normalise a kernel that sums to 0")
+                raise CommandError("FILTER2D", "cannot normalise a kernel that sums to 0")
             k /= s
         return _apply_lut_color(img, lambda c: _cv("FILTER2D", c, cv2.filter2D, c, -1, k))
 
     def _derivative_out(cmd, gray, res):
         if np.issubdtype(gray.dtype, np.floating):
             return np.abs(res).astype(np.float32)
-        return cv2.convertScaleAbs(res, alpha=255.0 / _dtype_max(gray.dtype))
+        return cv2.convertScaleAbs(res, alpha=255.0 / dtype_max(gray.dtype))
 
     @_command(r, "SOBEL")
     def cmd_sobel(image, dx: int = 1, dy: int = 0, ksize: int = 3):
         """SOBEL [dx dy ksize]  — Sobel derivative of the gray image (|result|, uint8 for int input)."""
-        _require_image("SOBEL", image)
+        require_image("SOBEL", image)
         if dx < 0 or dy < 0 or dx + dy == 0:
-            raise ValueError(f"[SOBEL] need dx, dy ≥ 0 and dx + dy > 0, got {dx}, {dy}")
+            raise CommandError("SOBEL", f"need dx, dy ≥ 0 and dx + dy > 0, got {dx}, {dy}")
         if ksize not in (1, 3, 5, 7):
-            raise ValueError(f"[SOBEL] ksize must be 1, 3, 5 or 7, got {ksize}")
-        img, _ = _unwrap(image)
+            raise CommandError("SOBEL", f"ksize must be 1, 3, 5 or 7, got {ksize}")
+        img, _ = unwrap(image)
         gray = _ensure_gray_raw(img)
         res = _cv("SOBEL", gray, cv2.Sobel, gray.astype(np.float32), cv2.CV_32F, dx, dy, ksize=ksize)
         return _derivative_out("SOBEL", gray, res)
@@ -845,10 +832,10 @@ def register_v05(r):
     @_command(r, "LAPLACIAN")
     def cmd_laplacian(image, ksize: int = 1):
         """LAPLACIAN [ksize]  — Laplacian of the gray image (|result|, uint8 for int input)."""
-        _require_image("LAPLACIAN", image)
+        require_image("LAPLACIAN", image)
         if ksize not in (1, 3, 5, 7):
-            raise ValueError(f"[LAPLACIAN] ksize must be 1, 3, 5 or 7, got {ksize}")
-        img, _ = _unwrap(image)
+            raise CommandError("LAPLACIAN", f"ksize must be 1, 3, 5 or 7, got {ksize}")
+        img, _ = unwrap(image)
         gray = _ensure_gray_raw(img)
         res = cv2.Laplacian(gray.astype(np.float32), cv2.CV_32F, ksize=ksize)
         return _derivative_out("LAPLACIAN", gray, res)
@@ -861,15 +848,15 @@ def register_v05(r):
     @_command(r, "MORPH")
     def cmd_morph(image, op: str, k: int = 3, shape: str = "rect"):
         """MORPH <open|close|gradient|tophat|blackhat> [k] [rect|ellipse|cross]  — morphology."""
-        _require_image("MORPH", image)
+        require_image("MORPH", image)
         o, s = str(op).lower(), str(shape).lower()
         if o not in _MORPH_OPS:
-            raise ValueError(f"[MORPH] unknown op {op!r}. Valid: {', '.join(_MORPH_OPS)}")
+            raise CommandError("MORPH", f"unknown op {op!r}. Valid: {', '.join(_MORPH_OPS)}")
         if s not in _SHAPES:
-            raise ValueError(f"[MORPH] unknown shape {shape!r}. Valid: {', '.join(_SHAPES)}")
+            raise CommandError("MORPH", f"unknown shape {shape!r}. Valid: {', '.join(_SHAPES)}")
         if k < 1:
-            raise ValueError(f"[MORPH] k must be ≥ 1, got {k}")
-        img, _ = _unwrap(image)
+            raise CommandError("MORPH", f"k must be ≥ 1, got {k}")
+        img, _ = unwrap(image)
         kernel = cv2.getStructuringElement(_SHAPES[s], (k, k))
         return _cv("MORPH", img, cv2.morphologyEx, img, _MORPH_OPS[o], kernel)
 
@@ -881,13 +868,13 @@ def register_v05(r):
     def cmd_pad(image, top: int, bottom: int, left: int, right: int,
                 mode: str = "constant", value: float = 0):
         """PAD top bottom left right [constant|reflect|reflect101|replicate|wrap] [value]  — add a border."""
-        _require_image("PAD", image)
+        require_image("PAD", image)
         if min(top, bottom, left, right) < 0:
-            raise ValueError("[PAD] padding values must be ≥ 0")
+            raise CommandError("PAD", "padding values must be ≥ 0")
         m = str(mode).lower()
         if m not in _BORDERS:
-            raise ValueError(f"[PAD] unknown mode {mode!r}. Valid: {', '.join(_BORDERS)}")
-        img, _ = _unwrap(image)
+            raise CommandError("PAD", f"unknown mode {mode!r}. Valid: {', '.join(_BORDERS)}")
+        img, _ = unwrap(image)
         check_array("PAD", img.shape[0] + top + bottom, img.shape[1] + left + right,
                     _channels(img), img.itemsize)
         return _cv("PAD", img, cv2.copyMakeBorder, img, top, bottom, left, right,
@@ -896,8 +883,8 @@ def register_v05(r):
     @_command(r, "ROTATE90")
     def cmd_rotate90(image, k: int = 1):
         """ROTATE90 [k]  — rotate k × 90° counter-clockwise, losslessly (negative k = clockwise)."""
-        _require_image("ROTATE90", image)
-        img, _ = _unwrap(image)
+        require_image("ROTATE90", image)
+        img, _ = unwrap(image)
         k %= 4
         if k == 0:
             return img.copy()
@@ -911,14 +898,14 @@ def register_v05(r):
                              x3: float, y3: float, x4: float, y4: float,
                              w: int, h: int):
         """WARP_PERSPECTIVE x1 y1 x2 y2 x3 y3 x4 y4 w h  — map a quad (TL, TR, BR, BL) to a w×h rectangle."""
-        _require_image("WARP_PERSPECTIVE", image)
+        require_image("WARP_PERSPECTIVE", image)
         if w <= 0 or h <= 0:
-            raise ValueError(f"[WARP_PERSPECTIVE] w and h must be > 0, got {w}x{h}")
-        img, _ = _unwrap(image)
+            raise CommandError("WARP_PERSPECTIVE", f"w and h must be > 0, got {w}x{h}")
+        img, _ = unwrap(image)
         check_array("WARP_PERSPECTIVE", h, w, _channels(img), img.itemsize)
         src = np.array([[x1, y1], [x2, y2], [x3, y3], [x4, y4]], np.float32)
         dst = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
         M = cv2.getPerspectiveTransform(src, dst)
         if not np.all(np.isfinite(M)):
-            raise ValueError("[WARP_PERSPECTIVE] the four points are degenerate")
+            raise CommandError("WARP_PERSPECTIVE", "the four points are degenerate")
         return _cv("WARP_PERSPECTIVE", img, cv2.warpPerspective, img, M, (w, h))

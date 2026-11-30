@@ -1,4 +1,3 @@
-# tests/test_editor_debug.py
 """Editor step debugger: session lifecycle, breakpoints, stepping, state
 exposure, watch evaluation, timeouts, security."""
 from __future__ import annotations
@@ -127,8 +126,6 @@ def wait_threads_gone(timeout=3.0):
     return not debug_threads()
 
 
-# ── security ────────────────────────────────────────────────────────────────
-
 class TestSecurity:
     ENDPOINTS = [
         ("post", "/api/debug/start", {"code": "SET a 1"}),
@@ -200,8 +197,6 @@ class TestSecurity:
         snap = start(client, FLAT_CODE, path="../../etc/passwd")
         assert snap["state"] == "paused"          # an invalid path is ignored, not an error
 
-
-# ── lifecycle ───────────────────────────────────────────────────────────────
 
 class TestLifecycle:
     def test_start_pauses_on_entry_without_breakpoints(self, client):
@@ -303,8 +298,6 @@ class TestLifecycle:
         assert "3" in snap["stats"]["line_times"]
 
 
-# ── breakpoints ─────────────────────────────────────────────────────────────
-
 class TestBreakpoints:
     def test_hit_in_order(self, client):
         snap = start(client, FLAT_CODE, breakpoints=[4, 2])        # unsorted on purpose
@@ -373,8 +366,6 @@ class TestBreakpoints:
         snap = wait_for(client, snap, lambda s: s["state"] == "finished")
         assert names(snap["variables"]["globals"])["a"]["value"] == "1"
 
-
-# ── stepping ────────────────────────────────────────────────────────────────
 
 class TestStepping:
     def test_step_over_skips_function_call(self, client):
@@ -498,8 +489,6 @@ class TestStepping:
             assert line_of(snap) == expected
 
 
-# ── state exposure ──────────────────────────────────────────────────────────
-
 class TestState:
     def test_variable_descriptions(self, client):
         code = ('SET num 7\nSET frac 2.5\nSET flag true\nSET txt "hi"\n'
@@ -573,8 +562,6 @@ class TestState:
         assert names(snap["variables"]["globals"])["v"]["value"] == "4"
         # direct unit coverage for list rendering lives below (describe_value)
 
-
-# ── watch & evaluation ──────────────────────────────────────────────────────
 
 class TestWatch:
     def test_watch_values_at_each_pause(self, client):
@@ -671,8 +658,6 @@ class TestWatch:
         assert w["$a"]["value"] == "1"        # globals are visible from the function frame
 
 
-# ── stop, one-at-a-time, errors ─────────────────────────────────────────────
-
 class TestStopAndErrors:
     def test_stop_mid_pause_frees_thread_and_lock(self, client):
         before = len(debug_threads())
@@ -761,8 +746,6 @@ class TestStopAndErrors:
         assert wait_threads_gone()
         assert os.getcwd() == cwd and sys.stdout is out
 
-
-# ── time limits ─────────────────────────────────────────────────────────────
 
 class TestTimeouts:
     def test_pause_time_does_not_count_toward_run_timeout(self, ws):
@@ -853,8 +836,6 @@ class TestTimeouts:
             app.config["PIXLANG_DEBUG"].stop_all()
 
 
-# ── executor hooks & helpers (unit) ─────────────────────────────────────────
-
 class _Recorder:
     """Stand-in session: records (line, call depth, step depth) per statement."""
 
@@ -863,7 +844,7 @@ class _Recorder:
         self.stop_reason = None
 
     def on_statement(self, ex, stmt):
-        self.seen.append((stmt.line, len(ex._frames), ex.step_depth))
+        self.seen.append((stmt.line, ex.call_depth, ex.step_depth))
 
 
 def _run_recorded(code):
@@ -908,9 +889,9 @@ class TestDebugExecutor:
 
     def test_capturing_executor_unchanged(self):
         from pixlang.commands import registry
-        from pixlang.editor.server import _CapturingExecutor
+        from pixlang.executor.capture import CapturingExecutor
         from pixlang.parser import parse
-        ex = _CapturingExecutor(registry)
+        ex = CapturingExecutor(registry)
         ex.run(parse("ALLOC b 4 4 1 u8 3\nUSE b\n"))
         assert ex.final_image is not None and ex.visited == {1, 2}
 

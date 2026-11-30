@@ -1,5 +1,5 @@
 """
-PixLang Linter  v0.5
+PixLang Linter
 
 Analyses a parsed Pipeline AST and returns a list of Diagnostics.
 Each rule is a small function registered with @_rule.
@@ -74,7 +74,6 @@ from pixlang.parser.ast_nodes import (
     walk_statements,
 )
 
-# ── Data types ────────────────────────────────────────────────────────────────
 
 class Severity(enum.Enum):
     INFO    = "info"
@@ -106,16 +105,12 @@ def _diag(code: str, sev: Severity, msg: str, node: Any = None) -> Diagnostic:
                       file=getattr(node, "file", None))
 
 
-# ── Rule registry ─────────────────────────────────────────────────────────────
-
 _RULES: List[Callable] = []
 
 def _rule(fn: Callable) -> Callable:
     _RULES.append(fn)
     return fn
 
-
-# ── Analysis context ──────────────────────────────────────────────────────────
 
 class _Ctx:
     """Pre-computed facts shared by the rules."""
@@ -219,8 +214,6 @@ def _arg_text(arg: Any) -> str:
     return expr_source(arg)
 
 
-# ── Linter ────────────────────────────────────────────────────────────────────
-
 class Linter:
     """
     Run all registered rules over a Pipeline AST.
@@ -302,8 +295,6 @@ class Linter:
     def rule_count(self) -> int:
         return len(_RULES)
 
-
-# ── Rules ─────────────────────────────────────────────────────────────────────
 
 _IMAGE_SOURCES = {"LOAD", "LOAD_GLOB"}
 

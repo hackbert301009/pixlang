@@ -18,17 +18,16 @@ the CLI and backwards compatibility.
 """
 from __future__ import annotations
 
-import base64
 import inspect
 import io
 import json
+import logging
 import os
 import re
 import secrets
 import threading
 import time
 import uuid
-from collections import OrderedDict
 from dataclasses import fields as dc_fields
 from dataclasses import is_dataclass
 from pathlib import Path
@@ -38,13 +37,9 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, make_response, request
 
 from pixlang.commands import registry as pxl_registry
-from pixlang.commands.builtin import _unwrap
-from pixlang.commands.confine import PathConfinementError, PathGuard
-from pixlang.commands.limits import ArrayLimits
+from pixlang.commands.confine import PathGuard, is_within
 from pixlang.commands.registry import CommandInfo, CommandRegistry
-from pixlang.executor.engine import Executor
-from pixlang.executor.reports import report_dict
-from pixlang.executor.results import RunReport, verdict_of
+from pixlang.executor.capture import CapturingExecutor
 from pixlang.linter import Linter
 from pixlang.parser import parse as pxl_parse
 from pixlang.parser.ast_nodes import (
@@ -60,7 +55,6 @@ from pixlang.parser.ast_nodes import (
     IfBlock,
     IncludeStmt,
     MeasureStmt,
-    Pipeline,
     RepeatBlock,
     RoiBlock,
     SetVar,
@@ -69,11 +63,35 @@ from pixlang.parser.ast_nodes import (
     WhileBlock,
     expr_source,
 )
-from pixlang.parser.errors import PixAssertionError
 
+from .debugger import (
+    DEFAULT_IDLE_TIMEOUT_S,
+    DebugError,
+    DebugManager,
+    normalize_breakpoints,
+    normalize_watch,
+)
+from .payload import (  # noqa: F401  (re-exported: tests and embedders import them from here)
+    DEFAULT_TIMEOUT_S,
+    EDITOR_LIMITS,
+    FULL_MAX_SIDE,
+    PREVIEW_MAX_SIDE,
+    RESULT_CACHE_BYTES,
+    RESULT_CACHE_RUNS,
+    THUMB_MAX_SIDE,
+    ResultStore,
+    _gate_info,
+    _image_to_b64,
+    _pipeline_body,
+    build_run_payload,
+    empty_run_payload,
+    error_info,
+)
 from .rungate import RunBlocked, RunGate, capture_thread_stdout
 
-# ── Path constants ────────────────────────────────────────────────────────────
+log = logging.getLogger(__name__)
+
+_default_app: Flask | None = None
 
 STATIC_DIR     = Path(__file__).parent / "static"
 EXAMPLES_DIR   = Path(__file__).parent.parent.parent / "examples"
@@ -87,20 +105,11 @@ SAMPLE_IMAGE = EXAMPLES_DIR / "sample.jpg"
 TOKEN_HEADER       = "X-PixLang-Token"
 MAX_CONTENT_LENGTH = 2 * 1024 * 1024        # request body cap
 MAX_CODE_CHARS     = 512 * 1024             # pipeline source cap
-DEFAULT_TIMEOUT_S  = 30.0
-PREVIEW_MAX_SIDE   = 1200                   # legacy image_b64 downscale
-FULL_MAX_SIDE      = 4096                   # /api/result full-size cap
-THUMB_MAX_SIDE     = 160
-RESULT_CACHE_RUNS  = 3
-RESULT_CACHE_BYTES = 192 * 1024 * 1024
-EDITOR_LIMITS      = ArrayLimits(max_pixels=32_000_000, max_bytes=256 * 1024 * 1024)
 MAX_LISTED_FILES   = 500
 
 _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox",
               ".mypy_cache", ".pytest_cache", "build", "dist", ".idea", ".vscode"}
-
-# ── Command categories (fallback when CommandInfo has no .category) ───────────
 
 _COMMAND_CATEGORIES: dict[str, list[str]] = {
     "IO":          ["LOAD", "SAVE", "PRINT_INFO", "LOAD_GLOB", "SAVE_EACH"],
@@ -121,10 +130,6 @@ _CMD_TO_CATEGORY: dict[str, str] = {
 _OPERATORS = ["==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%",
               "&", "|", "^", "~", "<<", ">>", "=", "&&", "||", "!"]
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Value / label formatting (never leak Python reprs into the UI)
-# ══════════════════════════════════════════════════════════════════════════════
 
 def fmt_value(v: Any, depth: int = 0) -> str:
     """Render an AST argument the way it would be written in PixLang."""
@@ -200,10 +205,6 @@ def _kw_from_class(node: Any) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Flow graph builder
-# ══════════════════════════════════════════════════════════════════════════════
-
 _BRANCH_LABELS = {"body": "body", "else_body": "else", "orelse": "else",
                   "then_body": "then", "elifs": "elif", "branches": "branch"}
 
@@ -220,13 +221,11 @@ class FlowBuilder:
         self._n += 1
         return f"{prefix}_{self._n}"
 
-    # ── tree ──────────────────────────────────────────────────────────────────
-
     def tree(self, stmts: Iterable[Any]) -> list[dict]:
         return [self._item(s) for s in stmts if s is not None]
 
     def _item(self, s: Any) -> dict:
-        line = int(getattr(s, "line", 0) or 0)
+        line = int(s.line or 0)
         end_line = int(getattr(s, "end_line", 0) or 0) or None
         if isinstance(s, Command):
             args = " ".join([fmt_value(a) for a in s.args]
@@ -263,16 +262,15 @@ class FlowBuilder:
                     "args": f"FAIL {fmt_value(s.message)}" if s.reject else "",
                     "line": line, "category": "Assert"}
         if isinstance(s, IfBlock):
-            cond = (getattr(s, "cond_text", "")
-                    or f"{s.var_name} {s.op} {fmt_value(s.cmp_value)}")
+            cond = s.cond_text or f"{s.var_name} {s.op} {fmt_value(s.cmp_value)}"
             branches = [("then", line, s.body)]
-            for e in getattr(s, "elifs", None) or []:
-                branches.append((f"elif {fmt_value(e.cond)}", getattr(e, "line", None), e.body))
-            branches.append(("else", None, getattr(s, "else_body", None) or []))
+            for e in s.elifs:
+                branches.append((f"elif {fmt_value(e.cond)}", e.line, e.body))
+            branches.append(("else", None, s.else_body))
             return self._block(s, "if", "IF", cond, "Control", line, end_line,
                                branches, "ENDIF")
         if isinstance(s, WhileBlock):
-            cond = getattr(s, "cond_text", "") or fmt_value(s.cond)
+            cond = s.cond_text or fmt_value(s.cond)
             return self._block(s, "while", "WHILE", cond, "Control", line, end_line,
                                [("body", line, s.body)], "END", loop=True)
         if isinstance(s, ForBlock):
@@ -388,8 +386,6 @@ class FlowBuilder:
             return "Function"
         return "Statement"
 
-    # ── flat graph (legacy) ───────────────────────────────────────────────────
-
     def flat(self, stmts: list) -> tuple[list, list, str | None, str | None]:
         return _flatten(self.tree(stmts), self)
 
@@ -457,10 +453,6 @@ def _builder() -> FlowBuilder:
     return b
 
 
-def _new_id(prefix: str = "n") -> str:
-    return _builder().new_id(prefix)
-
-
 def _reset_id() -> None:
     _tls.builder = FlowBuilder()
 
@@ -469,290 +461,27 @@ def _serialize_stmts(stmts: list) -> tuple[list, list, str | None, str | None]:
     return _builder().flat(stmts)
 
 
-def _pipeline_body(pipeline: Any) -> list:
-    for attr in ("commands", "body", "statements"):
-        val = getattr(pipeline, attr, None)
-        if isinstance(val, list):
-            return val
-    return []
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Error location helpers
-# ══════════════════════════════════════════════════════════════════════════════
-
-_LINE_RE = re.compile(r"\b[Ll]ine\s+(\d+)")
-_TAG_RE = re.compile(r"^\s*(\[[^\]]+\]\s*)+")
 
 
-def _clean_message(msg: str) -> str:
-    """Strip '[PixLang Parser] Line 3:' noise for display."""
-    first = msg.strip().splitlines()[0] if msg.strip() else msg
-    first = _TAG_RE.sub("", first)
-    first = re.sub(r"^[Ll]ine\s+\d+\s*:\s*", "", first)
-    first = re.sub(r"^Error at line \d+\s*(\([^)]*\))?\s*:\s*", "", first)
-    first = _TAG_RE.sub("", first)
-    return first.strip() or msg.strip()
 
 
-def _guess_col(code: str, line: int, msg: str) -> int | None:
-    """Locate the offending token inside the source line (1-based col)."""
-    lines = code.splitlines()
-    if not (1 <= line <= len(lines)):
-        return None
-    text = lines[line - 1]
-    for pat in (r"got '[A-Z_]+' '((?:[^'\\]|\\.)*)'", r"[Uu]nexpected character '((?:[^'\\]|\\.)*)'",
-                r"token '[A-Z_]+' '((?:[^'\\]|\\.)*)'"):
-        m = re.search(pat, msg)
-        if m:
-            idx = text.find(m.group(1))
-            if idx >= 0:
-                return idx + 1
-    stripped = len(text) - len(text.lstrip())
-    return stripped + 1
 
 
-def error_info(exc: BaseException, code: str, kind: str,
-               fallback_line: int | None = None) -> dict:
-    msg = str(exc)
-    line = getattr(exc, "lineno", None) if isinstance(exc, SyntaxError) else None
-    line = line or getattr(exc, "line", None)
-    if not isinstance(line, int):
-        line = None
-    col = getattr(exc, "offset", None) if isinstance(exc, SyntaxError) else None
-    col = col or getattr(exc, "col", None)
-    if not isinstance(col, int):
-        col = None
-    efile = getattr(exc, "filename", None) if isinstance(exc, SyntaxError) else None
-    efile = efile or getattr(exc, "file", None)
-    if not line:
-        m = _LINE_RE.search(msg)
-        if m:
-            line = int(m.group(1))
-    if not line and exc.__cause__ is not None:
-        m = _LINE_RE.search(str(exc.__cause__))
-        if m:
-            line = int(m.group(1))
-    if not line:
-        line = fallback_line
-    if line and not col:
-        col = _guess_col(code, line, msg)
-    if isinstance(exc, AssertionError):
-        kind = "assert"
-    return {"kind": kind, "message": _clean_message(msg), "raw": msg.strip(),
-            "line": line or None, "col": col or None,
-            "file": str(efile) if efile else None,
-            "type": type(exc).__name__}
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Image helpers
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _as_array(image: Any) -> Any:
-    """Extract an ndarray from ndarray / wrapped dict / (img, meta) tuple."""
-    import numpy as np
-    if image is None:
-        return None
-    if isinstance(image, tuple) and image and isinstance(image[0], np.ndarray):
-        return image[0]
-    try:
-        img, _ = _unwrap(image)
-    except Exception:
-        return None
-    return img if isinstance(img, np.ndarray) else None
 
 
-def _to_display(img: Any, max_side: int) -> Any:
-    """Convert to 8-bit BGR(A) for PNG, downscaled to max_side."""
-    import cv2
-    import numpy as np
-    if img.dtype != np.uint8:
-        if img.dtype == np.bool_:
-            img = img.astype(np.uint8) * 255
-        else:
-            f = img.astype(np.float32)
-            lo, hi = float(np.nanmin(f)), float(np.nanmax(f))
-            if 0.0 <= lo and hi <= 1.0 and img.dtype.kind == "f":
-                f = f * 255.0
-            elif hi > 255 or lo < 0:
-                f = (f - lo) / (hi - lo or 1.0) * 255.0
-            img = np.clip(f, 0, 255).astype(np.uint8)
-    if img.ndim == 2:
-        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    elif img.ndim == 3 and img.shape[2] == 1:
-        img = cv2.cvtColor(img[:, :, 0], cv2.COLOR_GRAY2BGR)
-    h, w = img.shape[:2]
-    if max(h, w) > max_side:
-        s = max_side / max(h, w)
-        img = cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))),
-                         interpolation=cv2.INTER_AREA)
-    return img
 
 
-def _encode_png(img: Any, max_side: int) -> bytes | None:
-    import cv2
-    try:
-        ok, buf = cv2.imencode(".png", _to_display(img, max_side))
-    except Exception:
-        return None
-    return buf.tobytes() if ok else None
 
 
-def _image_to_b64(image: Any) -> str | None:
-    """Convert a pixlang image (ndarray or wrapped dict) to a base64 PNG string."""
-    img = _as_array(image)
-    if img is None:
-        return None
-    data = _encode_png(img, PREVIEW_MAX_SIDE)
-    return base64.b64encode(data).decode("ascii") if data else None
 
 
-def _image_meta(img: Any) -> dict:
-    ch = 1 if img.ndim == 2 else int(img.shape[2])
-    dt = {"uint8": "u8", "uint16": "u16", "float32": "f32", "float64": "f64",
-          "int32": "i32", "int16": "i16", "bool": "bool"}.get(str(img.dtype), str(img.dtype))
-    return {"width": int(img.shape[1]), "height": int(img.shape[0]),
-            "channels": ch, "dtype": dt}
 
 
-class _ResultStore:
-    """Display-sized copies of the images of the last few runs; PNGs are encoded lazily.
 
-    Full-size arrays are never kept: a run's result is reduced to 8-bit and at
-    most FULL_MAX_SIDE pixels on its long side, and the oldest runs go first
-    once the budget is exceeded.
-    """
-
-    def __init__(self, max_runs: int = RESULT_CACHE_RUNS,
-                 max_bytes: int = RESULT_CACHE_BYTES) -> None:
-        self._runs: OrderedDict[str, dict] = OrderedDict()
-        self._lock = threading.Lock()
-        self._max = max_runs
-        self._max_bytes = max_bytes
-
-    def put(self, run_id: str, images: dict[str, Any]) -> None:
-        shown = {name: _to_display(arr, FULL_MAX_SIDE) for name, arr in images.items()}
-        with self._lock:
-            self._runs[run_id] = {"arrays": shown, "png": {},
-                                  "bytes": sum(a.nbytes for a in shown.values())}
-            while len(self._runs) > self._max or (
-                    len(self._runs) > 1 and sum(r["bytes"] for r in self._runs.values())
-                    > self._max_bytes):
-                self._runs.popitem(last=False)
-
-    def png(self, run_id: str, name: str, thumb: bool) -> bytes | None:
-        with self._lock:
-            run = self._runs.get(run_id)
-            if run is None:
-                return None
-            key = name + (".thumb" if thumb else "")
-            if key in run["png"]:
-                return run["png"][key]
-            arr = run["arrays"].get(name)
-        if arr is None:
-            return None
-        data = _encode_png(arr, THUMB_MAX_SIDE if thumb else FULL_MAX_SIDE)
-        with self._lock:
-            if run_id in self._runs and data is not None:
-                self._runs[run_id]["png"][key] = data
-        return data
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Executor used by the editor
-# ══════════════════════════════════════════════════════════════════════════════
-
-class RunCancelled(RuntimeError):
-    pass
-
-
-class _CapturingExecutor(Executor):
-    """Executor that retains the final / partial / first-LOAD images, per-line
-    timing, visited lines, and supports cooperative cancellation."""
-
-    def __init__(self, *args: Any, cancel: threading.Event | None = None,
-                 **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self.final_image: Any = None
-        self.last_image: Any = None
-        self.before_image: Any = None
-        self.cancel = cancel or threading.Event()
-        self.line_times: dict[int, dict] = {}
-        self.visited: set[int] = set()
-        self.current_line: int | None = None
-        self._include_depth = 0
-
-    def _check_cancel(self) -> None:
-        if self.cancel.is_set():
-            raise RunCancelled("Run cancelled (time limit reached)")
-
-    def _on_statement(self, stmt: Any) -> None:
-        self._check_cancel()
-        if self._include_depth == 0 and stmt.file is None:     # lines of the edited file only
-            line = stmt.line
-            if isinstance(line, int) and line > 0:
-                self.visited.add(line)
-                self.current_line = line
-
-    def run(self, pipeline: Pipeline) -> Any:
-        result = super().run(pipeline)
-        if result is not None:
-            self.final_image = result
-        return result
-
-    def _before_command(self, cmd: Command) -> Command:
-        self._check_cancel()
-        return cmd
-
-    def _after_command(self, cmd: Command, elapsed_ms: float) -> None:
-        if self._include_depth == 0 and cmd.line:
-            rec = self.line_times.setdefault(cmd.line, {"ms": 0.0, "count": 0, "name": cmd.name})
-            rec["ms"] += elapsed_ms
-            rec["count"] += 1
-        self.last_image = self.image
-        if self.before_image is None and cmd.name == "LOAD" and self.image is not None:
-            self.before_image = self.image
-
-    def _check_include_path(self, inc_path: Path, stmt: IncludeStmt) -> None:
-        if self.path_guard is None:
-            return
-        try:
-            self.path_guard.check_module(inc_path)
-        except PathConfinementError as exc:
-            raise RuntimeError(f"[INCLUDE] {exc} (line {stmt.line})") from None
-
-    def _do_include(self, stmt: IncludeStmt) -> None:
-        self._include_depth += 1
-        try:
-            return super()._do_include(stmt)
-        except SyntaxError as exc:
-            raise RuntimeError(
-                f"[INCLUDE] Syntax error in '{stmt.path}' (line {stmt.line})") from exc
-        finally:
-            self._include_depth -= 1
-
-
-def _is_within(p: Path, root: Path) -> bool:
-    try:
-        p.resolve().relative_to(root.resolve())
-        return True
-    except ValueError:
-        return False
-
-
-def _clone_registry(src: CommandRegistry) -> CommandRegistry:
-    try:
-        clone = type(src)()
-        clone._commands = dict(src._commands)  # type: ignore[attr-defined]
-        return clone
-    except Exception:
-        return src
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Command metadata
-# ══════════════════════════════════════════════════════════════════════════════
 
 def _param_list(info: CommandInfo) -> list[dict]:
     out = []
@@ -795,7 +524,7 @@ def _command_meta(info: Any) -> dict:
     if not usage:
         usage = info.name + "".join(
             f" [{p['name']}]" if p["optional"] else f" {p['name']}" for p in params)
-    category = getattr(info, "category", None) or _CMD_TO_CATEGORY.get(info.name, "Other")
+    category = info.category or "Other"
     doc_body = "\n".join(lines[1:]) if len(lines) > 1 else ""
     return {
         "name": info.name,
@@ -811,16 +540,9 @@ def _command_meta(info: Any) -> dict:
 
 
 def _keywords() -> list[str]:
-    try:
-        from pixlang.parser.lexer import KEYWORDS
-        return sorted(KEYWORDS)
-    except Exception:  # pragma: no cover
-        return ["SET", "IF", "ENDIF", "REPEAT", "END", "INCLUDE", "ASSERT", "ROI", "ROI_RESET"]
+    from pixlang.parser.lexer import KEYWORDS
+    return sorted(KEYWORDS)
 
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Templates
-# ══════════════════════════════════════════════════════════════════════════════
 
 def new_file_template(file_dir: Path, workspace_root: Path) -> str:
     """A pipeline that runs out of the box from ``file_dir``."""
@@ -839,172 +561,28 @@ LOAD "{src}"
 RESIZE $size 480
 CHECKPOINT "original"
 
-# ── Edges ─────────────────────────────────
 GRAYSCALE
 BLUR 5
 CANNY 60 160
 DILATE 3 1
 
-# ── Composite back onto the original ──────
 OVERLAY "original" 0.6
 
 SAVE "out/result.png"
 """
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Run result payload (shared by /api/run and the step debugger)
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _same_file(a: str | os.PathLike, b: Path | None) -> bool:
-    return b is not None and Path(a).resolve() == b.resolve()
 
 
-def _display_path(file: str, root: Path) -> str:
-    p = Path(file)
-    return p.resolve().relative_to(root).as_posix() if _is_within(p, root) else p.name
 
 
-def _gate_info(kind: str, message: Any) -> dict:
-    return {"kind": kind, "message": str(message), "line": None, "col": None, "file": None,
-            "raw": "", "type": kind.capitalize()}
 
 
-def empty_run_payload(run_id: str) -> dict:
-    """The /api/run response skeleton for a run that produced nothing."""
-    return {"run_id": run_id, "ok": False, "image_b64": None, "image": None,
-            "before": None, "checkpoints": [], "partial": False, "stdout": "",
-            "stats": {"commands_executed": 0, "total_ms": 0.0, "command_times": {},
-                      "line_times": {}},
-            "visited_lines": [], "error": None, "error_info": None,
-            "verdict": "ERROR", "results": [], "checks": []}
 
 
-def _inspection(executor: _CapturingExecutor, err: str | None, exc: BaseException | None,
-                root: Path) -> dict:
-    """Verdict, measurements and checks of the run, with workspace-relative file names."""
-    failure = None
-    if err is not None and not isinstance(exc, PixAssertionError):
-        failure = exc if exc is not None else RuntimeError(err)
-    report = RunReport(pipeline=str(executor.pipeline_path or ""), input=None,
-                       verdict=verdict_of(executor.results, failure),
-                       duration_ms=0.0, results=executor.results)
-    doc = report_dict(report)
-    for entry in doc["results"] + doc["checks"]:
-        if entry["file"]:
-            entry["file"] = _display_path(entry["file"], root)
-    return {"verdict": doc["verdict"], "results": doc["results"], "checks": doc["checks"]}
 
 
-def build_run_payload(*, run_id: str, executor: _CapturingExecutor, code: str,
-                      exc: BaseException | None, timed_out: bool = False,
-                      timeout: float = DEFAULT_TIMEOUT_S, stdout: str = "",
-                      wall_ms: float = 0.0, results: _ResultStore, root: Path,
-                      pipeline_path: Path | None, loader: Any = None,
-                      info_override: dict | None = None, abandoned: bool = False) -> dict:
-    """Assemble the JSON body describing a finished (or failed) run.
 
-    Image arrays are registered in *results* under *run_id* so the
-    ``/api/result/<run_id>/<name>.png`` route can serve them lazily.
-    """
-    err = None
-    info = None
-    if info_override is not None:
-        info = info_override
-        err = info["message"]
-    elif timed_out:
-        verdict = ("and could not be stopped: it is stuck inside a command and was abandoned"
-                   if abandoned else "and was stopped")
-        info = {"kind": "timeout", "line": executor.current_line, "col": None,
-                "file": None, "type": "Timeout", "raw": "",
-                "message": f"Run exceeded the {timeout:g}s time limit {verdict}"}
-        err = info["message"]
-    elif exc is not None:
-        info = error_info(exc, code, "runtime", fallback_line=executor.current_line)
-        if info.get("file") and not _same_file(info["file"], pipeline_path):
-            # the failing line belongs to another file: mark where the edited file called it
-            info.update(file_line=info["line"], line=executor.current_line, col=None,
-                        file=_display_path(info["file"], root))
-        elif info.get("file"):
-            info["file"] = _display_path(info["file"], root)
-        for key in ("message", "raw"):
-            info[key] = info[key].replace(f"{root}{os.sep}", "")
-        err = str(exc)
-
-    raw_stats = executor.context.get("stats", {})
-    stats = {
-        "commands_executed": int(raw_stats.get("commands_executed", 0)),
-        "total_ms": float(raw_stats.get("total_ms", 0.0) or wall_ms),
-        "wall_ms": wall_ms,
-        "command_times": {k: [float(v) for v in vs]
-                          for k, vs in raw_stats.get("command_times", {}).items()},
-        "line_times": {str(k): {"ms": float(v["ms"]), "count": int(v["count"]),
-                                "name": v["name"]}
-                       for k, v in sorted(executor.line_times.items())},
-    }
-
-    final = executor.final_image
-    if err is not None and executor.last_image is not None:
-        final = executor.last_image
-    arrays: dict[str, Any] = {}
-    final_arr = _as_array(final)
-    before_arr = _as_array(executor.before_image)
-    if final_arr is not None:
-        arrays["final"] = final_arr
-    if before_arr is not None:
-        arrays["before"] = before_arr
-    cps = []
-    try:
-        cp_items = list(executor.context.get("checkpoints", {}).items())
-    except Exception:
-        cp_items = []
-    for i, (name, val) in enumerate(cp_items[:24]):
-        arr = _as_array(val)
-        if arr is None:
-            continue
-        key = f"cp{i}"
-        arrays[key] = arr
-        cps.append({"name": str(name), "key": key, **_image_meta(arr),
-                    "url": f"/api/result/{run_id}/{key}.png",
-                    "thumb_url": f"/api/result/{run_id}/{key}.thumb.png"})
-    results.put(run_id, arrays)
-
-    def ref(key: str, arr: Any) -> dict | None:
-        if arr is None:
-            return None
-        return {**_image_meta(arr), "url": f"/api/result/{run_id}/{key}.png",
-                "thumb_url": f"/api/result/{run_id}/{key}.thumb.png"}
-
-    plugin_errors = []
-    if loader is not None:
-        for m in getattr(loader, "manifests", []):
-            e = getattr(m, "error", None)
-            if e and "already registered" not in str(e):
-                plugin_errors.append(f"{m.name}: {e}")
-
-    return {
-        "run_id": run_id,
-        "ok": err is None,
-        **_inspection(executor, err, exc, root),
-        "image_b64": _image_to_b64(final_arr),
-        "image": ref("final", final_arr),
-        "before": ref("before", before_arr),
-        "checkpoints": cps,
-        "partial": err is not None and final_arr is not None,
-        "stdout": stdout,
-        "stats": stats,
-        "visited_lines": sorted(executor.visited),
-        "error": err,
-        "error_info": info,
-        "plugin_errors": plugin_errors,
-        "file": (pipeline_path.resolve().relative_to(root.resolve()).as_posix()
-                 if pipeline_path is not None and _is_within(pipeline_path, root) else None),
-    }
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# App factory
-# ══════════════════════════════════════════════════════════════════════════════
 
 def create_app(workspace: str | os.PathLike | None = None, *,
                token: str | None = None,
@@ -1026,7 +604,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     root = Path(workspace or os.getcwd()).resolve()
     ex_dir = (examples_dir or EXAMPLES_DIR).resolve()
     api_token = token or secrets.token_urlsafe(32)
-    reg = _clone_registry(registry or pxl_registry) if plugins else (registry or pxl_registry)
+    reg = (registry or pxl_registry).copy() if plugins else (registry or pxl_registry)
 
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
     app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
@@ -1034,25 +612,16 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     app.config["PIXLANG_WORKSPACE"] = root
     app.config["PIXLANG_RUN_TIMEOUT"] = float(run_timeout)
 
-    results = _ResultStore()
+    results = ResultStore()
     gate = RunGate()
     app.config["PIXLANG_GATE"] = gate
 
-    from .debugger import (
-        DEFAULT_IDLE_TIMEOUT_S,
-        DebugError,
-        DebugManager,
-        normalize_breakpoints,
-        normalize_watch,
-    )
     dbg = DebugManager(
         registry=reg, root=root, gate=gate, results=results, plugins=plugins,
         timeout_fn=lambda: app.config["PIXLANG_RUN_TIMEOUT"],
         idle_timeout=DEFAULT_IDLE_TIMEOUT_S if debug_idle_timeout is None
         else float(debug_idle_timeout))
     app.config["PIXLANG_DEBUG"] = dbg
-
-    # ── security ──────────────────────────────────────────────────────────────
 
     def _host_ok(host: str | None) -> bool:
         if not host:
@@ -1119,8 +688,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             abort(413)
         return code
 
-    # ── path helpers ──────────────────────────────────────────────────────────
-
     def _ws_path(rel: Any, must_exist: bool = False) -> Path | None:
         """Resolve a workspace-relative .pxl path, or None when invalid."""
         if not isinstance(rel, str) or not rel.strip():
@@ -1129,7 +696,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or "\x00" in rel:
             return None
         p = (root / rel).resolve()
-        if not _is_within(p, root) or p.suffix.lower() != ".pxl":
+        if not is_within(p, root) or p.suffix.lower() != ".pxl":
             return None
         if must_exist and not p.is_file():
             return None
@@ -1149,7 +716,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
 
     def _listed(p: Path) -> bool:
         """A symlink that leads out of the workspace (or nowhere) is not a workspace file."""
-        return p.is_file() and _is_within(p, root)
+        return p.is_file() and is_within(p, root)
 
     def _locate(data: dict) -> tuple[Path | None, PathGuard]:
         """Where does a request's pipeline "live", and what may it touch?"""
@@ -1161,8 +728,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         p = _ws_path(data.get("path") or data.get("filename"))
         base = p.parent if p is not None else root
         return p, PathGuard(base, [root, ex_dir], [root], fallback_dir=root)
-
-    # ── routes: shell ─────────────────────────────────────────────────────────
 
     @app.route("/")
     def index() -> Any:
@@ -1177,8 +742,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         return jsonify({"workspace": str(root), "workspace_name": root.name or str(root),
                         "examples_dir": str(ex_dir), "run_timeout": app.config["PIXLANG_RUN_TIMEOUT"],
                         "command_count": len(reg)})
-
-    # ── routes: language ──────────────────────────────────────────────────────
 
     @app.route("/api/language")
     def api_language() -> Any:
@@ -1205,8 +768,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                            "usage": meta["usage"], "params": meta["params"]})
         return jsonify({"commands": result})
 
-    # ── routes: analysis ──────────────────────────────────────────────────────
-
     @app.route("/api/lint", methods=["POST"])
     def api_lint() -> Any:
         code = _code(_body())
@@ -1219,7 +780,8 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                 "code": "PARSE", "message": info["message"]}]})
         try:
             diags = Linter(reg).lint(pipeline)
-        except Exception as exc:  # linter bug must never break the editor
+        except Exception as exc:  # request boundary: a linter bug must never break the editor
+            log.exception("Linter failed")
             return jsonify({"issues": [], "warning": f"linter failed: {exc}"})
         issues = [{"line": d.line, "col": getattr(d, "col", None),
                    "severity": d.severity.value, "code": d.code, "message": d.message}
@@ -1241,8 +803,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         tree = FlowBuilder().tree(body)
         nodes, edges, _, _ = _flatten(tree, FlowBuilder())
         return jsonify({"nodes": nodes, "edges": edges, "tree": tree})
-
-    # ── routes: run ───────────────────────────────────────────────────────────
 
     @app.route("/api/run", methods=["POST"])
     def api_run() -> Any:
@@ -1275,7 +835,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             except Exception:
                 loader = None
         cancel = threading.Event()
-        executor = _CapturingExecutor(
+        executor = CapturingExecutor(
             registry=reg, verbose=False, plugin_loader=loader,
             pipeline_path=pipeline_path, path_guard=guard, cancel=cancel,
             array_limits=EDITOR_LIMITS)
@@ -1327,8 +887,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         resp = Response(data, mimetype="image/png")
         resp.headers["Cache-Control"] = "private, max-age=3600, immutable"
         return resp
-
-    # ── routes: step debugger ─────────────────────────────────────────────────
 
     def _session(sid: str) -> Any:
         s = dbg.get(sid) if re.fullmatch(r"[0-9a-f]{32}", sid) else None
@@ -1425,8 +983,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             return _err("expr must be a string", 400)
         return jsonify(s.evaluate_paused(expr))
 
-    # ── routes: files ─────────────────────────────────────────────────────────
-
     @app.route("/api/files")
     def api_files() -> Any:
         files: list[dict] = []
@@ -1484,8 +1040,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         d = p.parent if p is not None else root
         return jsonify({"code": new_file_template(d, root)})
 
-    # ── routes: examples ──────────────────────────────────────────────────────
-
     @app.route("/api/examples")
     def api_examples() -> Any:
         examples = []
@@ -1508,8 +1062,6 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         if not path.is_file():
             return jsonify({"error": f"Example '{safe}' not found"}), 404
         return jsonify({"code": path.read_text(encoding="utf-8"), "name": safe})
-
-    # ── routes: legacy workspace blob ─────────────────────────────────────────
 
     @app.route("/api/workspace/save", methods=["POST"])
     def api_workspace_save() -> Any:
@@ -1551,12 +1103,16 @@ def _workspace_file() -> Path:
     return WORKSPACE_FILE
 
 
+def default_app() -> Flask:
+    """The shared default app, built on first use with the workspace set to
+    the CWD at that moment, not the CWD at import time."""
+    global _default_app
+    if _default_app is None:
+        _default_app = create_app()
+    return _default_app
+
+
 def __getattr__(name: str) -> Any:
-    """Default app (``server.app``), built on first access with the workspace set
-    to the CWD at that moment.  Lazy so that importing ``pixlang.editor.debugger``
-    (which builds on this module) cannot recurse into ``create_app``."""
     if name == "app":
-        default = create_app()
-        globals()["app"] = default
-        return default
+        return default_app()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

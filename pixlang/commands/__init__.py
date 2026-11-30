@@ -1,7 +1,6 @@
 # pixlang/commands/__init__.py
-from pixlang.batch import register_batch_commands
-
 from . import blobs, builtin, lowlevel, metrology, ml
+from .batchio import register_batch_commands
 from .binding import ArgumentError, ParamSlot, bind_arguments
 from .registry import CommandInfo, CommandRegistry, ConflictError, UnknownCommandError
 

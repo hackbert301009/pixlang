@@ -1,6 +1,6 @@
 # pixlang/plugins/loader.py
 """
-PixLang Plugin Loader  (v0.5)
+PixLang Plugin Loader
 ═════════════════════════════
 
 Three discovery mechanisms:
@@ -55,8 +55,6 @@ TRUST_HINT = ("re-run with --trust-plugins or set `[plugins] trust_local = true`
               "in pixlang.toml to load it")
 
 
-# ── Plugin manifest ────────────────────────────────────────────────────────────
-
 @dataclass
 class PluginManifest:
     """Describes a single loaded plugin."""
@@ -70,8 +68,6 @@ class PluginManifest:
     def ok(self) -> bool:
         return self.error is None
 
-
-# ── Loader ─────────────────────────────────────────────────────────────────────
 
 class PluginLoader:
     """
@@ -95,8 +91,6 @@ class PluginLoader:
         self._loaded: Dict[str, Tuple[Optional[float], PluginManifest]] = {}
         self._hinted: set = set()
 
-    # ── Discovery methods ─────────────────────────────────────────────────────
-
     def load_entrypoints(self) -> List[PluginManifest]:
         """Load every installed package exposing the 'pixlang.commands' entry-point group."""
         loaded = []
@@ -104,7 +98,7 @@ class PluginLoader:
             eps = importlib.metadata.entry_points(group=ENTRY_POINT_GROUP)
         except TypeError:   # Python < 3.10 API
             eps = importlib.metadata.entry_points().get(ENTRY_POINT_GROUP, [])
-        except Exception:
+        except (OSError, ValueError):     # unreadable package metadata
             return loaded
 
         for ep in eps:
@@ -170,8 +164,6 @@ class PluginLoader:
     @property
     def watched_files(self) -> List[Path]:
         return [Path(m.source_path) for m in self.manifests if m.source_type != "entrypoint"]
-
-    # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _load_file(self, path: Path, source_type: str, name: str) -> PluginManifest:
         path = path.resolve()
@@ -255,8 +247,6 @@ class PluginLoader:
         return "\n".join(lines) if lines else "  (no plugins loaded)"
 
 
-# ── Trust configuration ────────────────────────────────────────────────────────
-
 def local_plugin_path(pipeline_path: Path) -> Path:
     return pipeline_path.parent / f"{pipeline_path.stem}.plugins.py"
 
@@ -267,7 +257,7 @@ def trust_from_config(start: Optional[Path] = None) -> bool:
     start = Path(start) if start is not None else Path.cwd()
     try:
         cfg_file = _find_config(start.resolve())
-    except Exception:
+    except OSError:
         return False
     if cfg_file is None:
         return False
@@ -291,11 +281,9 @@ def _read_toml(path: Path) -> dict:
                 return _simple_toml_parse(path)
         with open(path, "rb") as f:
             return tomllib.load(f)
-    except Exception:
+    except (OSError, ValueError):
         return {}
 
-
-# ── Module utilities ───────────────────────────────────────────────────────────
 
 def _mtime(path: Path) -> Optional[float]:
     try:

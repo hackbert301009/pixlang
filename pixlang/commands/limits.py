@@ -12,6 +12,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Iterator, Optional, Tuple
 
+from .errors import CommandError
+
 MIB = 1024 * 1024
 
 
@@ -45,10 +47,10 @@ def check_array(cmd: str, height: int, width: int, channels: int = 1, itemsize: 
     pixels = int(height) * int(width)
     nbytes = pixels * int(channels) * int(itemsize)
     if pixels > limits.max_pixels or nbytes > limits.max_bytes:
-        raise ValueError(
-            f"[{cmd}] a {int(width)}x{int(height)} image ({pixels / 1e6:.1f} Mpx, "
-            f"{nbytes / MIB:.0f} MiB) exceeds the limit of {limits.max_pixels / 1e6:g} Mpx / "
-            f"{limits.max_bytes // MIB} MiB per image")
+        raise CommandError(
+            cmd, f"a {int(width)}x{int(height)} image ({pixels / 1e6:.1f} Mpx, "
+                 f"{nbytes / MIB:.0f} MiB) exceeds the limit of {limits.max_pixels / 1e6:g} Mpx / "
+                 f"{limits.max_bytes // MIB} MiB per image")
 
 
 def check_image_file(cmd: str, path: str) -> None:

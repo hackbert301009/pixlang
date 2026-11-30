@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 
 import pytest
@@ -60,3 +61,16 @@ def open_editor(browser, url, name, *, theme="dark", viewport=(1280, 800)):
     page.goto(url)
     page.wait_for_selector(".cm-content", timeout=15000)
     return page
+
+
+DEFAULT_RECURSION_LIMIT = sys.getrecursionlimit()
+
+
+@pytest.fixture(autouse=True)
+def _restore_recursion_limit():
+    """Executors raise the limit while they run; two overlapping runs (a paused debug
+    session and the next test) can restore each other's value and leave it raised,
+    which makes the deep-nesting tests order dependent."""
+    sys.setrecursionlimit(DEFAULT_RECURSION_LIMIT)
+    yield
+    sys.setrecursionlimit(DEFAULT_RECURSION_LIMIT)

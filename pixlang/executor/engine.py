@@ -1,9 +1,9 @@
 """
-PixLang Execution Engine  v0.5
+PixLang Execution Engine
 
 Runs a LinkedProgram (see pixlang.linker) — or a bare Pipeline, which is
 linked on the fly (INCLUDE then stays a run-time statement resolved relative
-to the including file, exactly like v0.4).
+to the including file, as before).
 
 State
   self.image                 the current-image register ``_``
@@ -38,13 +38,23 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Un
 
 import numpy as np
 
+from pixlang import memory
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
-from pixlang.commands.builtin import _unwrap, _wrap
 from pixlang.commands.confine import PathConfinementError, PathGuard
+from pixlang.commands.errors import CommandError
 from pixlang.commands.frames import whole_pixels
+from pixlang.commands.functions import BUILTIN_FUNCTIONS
+from pixlang.commands.image import unwrap, wrap
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
-from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
+from pixlang.commands.registry import (
+    GEOMETRIC_META_KEYS,
+    CommandRegistry,
+    UnknownCommandError,
+    translate_geometry,
+)
+from pixlang.display import short_repr
 from pixlang.executor.interpolation import interpolate
+from pixlang.memory import Ref
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     AssertStmt,
@@ -94,10 +104,7 @@ from pixlang.parser.errors import (
     format_loc,
 )
 
-from . import memory
-from .builtins import BUILTIN_FUNCTIONS
 from .frames import OriginStack
-from .memory import Ref
 from .results import Check, Measurement, Result, RunReport, Verdict, verdict_of
 
 if TYPE_CHECKING:
@@ -116,16 +123,10 @@ IMAGE_SUBJECTS = ("width", "height", "channels", "depth", "min", "max",
 # as `_.min`, `_.contour_count` ... in any expression
 IMAGE_ONLY_SUBJECTS = ("min", "max", "contour_count", "detection_count")
 
-# Significant digits shown for floats in diagnostics; hides binary noise
-# such as 338.99999999999994
-DISPLAY_DIGITS = 6
-
-# Kept for backwards compatibility (v0.3 imported these from here)
+# Kept for importers of the old location
 _OPS = {op: (lambda o: (lambda a, b: memory.compare(o, a, b)))(op)
         for op in ("==", "!=", "<", ">", "<=", ">=")}
 
-
-# ── Control-flow signals ──────────────────────────────────────────────────────
 
 class _Signal(Exception):
     """Base for non-error control transfer."""
@@ -144,8 +145,6 @@ class _ReturnSignal(_Signal):
         super().__init__()
         self.value = value
 
-
-# ── Frames ────────────────────────────────────────────────────────────────────
 
 class _Frame:
     """One activation record."""
@@ -211,8 +210,6 @@ class Executor:
         self.error: Optional[BaseException] = None   # why the last run did not finish
         self.duration_ms = 0.0
 
-    # ── Plugin loading ────────────────────────────────────────────────────────
-
     def _load_plugins(self) -> None:
         if self.plugin_loader is None:
             return
@@ -225,8 +222,6 @@ class Executor:
             print("  Plugins:")
             print(loader.summary())
             print()
-
-    # ── Main entry ────────────────────────────────────────────────────────────
 
     def run(self, pipeline: Union[Pipeline, LinkedProgram]) -> Any:
         """Execute a Pipeline or LinkedProgram; returns the final image."""
@@ -324,12 +319,10 @@ class Executor:
         finally:
             sys.setrecursionlimit(old)
 
-    # ── Statement dispatcher ─────────────────────────────────────────────────
-
     def _run_body(self, stmts: List[Statement], image: Any) -> Any:
         """Run *stmts* with *image* as ``_`` and return the resulting image.
 
-        Kept for v0.4 callers (e.g. the editor's capturing executor). If no
+        Kept for callers that run a statement list directly (e.g. the editor's capturing executor). If no
         program has been prepared yet, the statements are linked first.
         """
         if self.program is None:
@@ -344,7 +337,7 @@ class Executor:
         self._exec_block(stmts)
         return self.image
 
-    # v0.4-style single-statement entry points: (stmt, image) -> image
+    # single-statement entry points: (stmt, image) -> image
     def _exec_set(self, stmt, image=None):     return self._run_body([stmt], image)
     def _exec_if(self, stmt, image=None):      return self._run_body([stmt], image)
     def _exec_repeat(self, stmt, image=None):  return self._run_body([stmt], image)
@@ -356,7 +349,7 @@ class Executor:
     def _exec_block(self, stmts: List[Any]) -> None:
         for stmt in stmts:
             self._current = stmt
-            self._on_statement(stmt)
+            self.on_statement(stmt)
             handler = self._HANDLERS.get(type(stmt))
             if handler is None:
                 raise self._error(f"cannot execute {type(stmt).__name__}", stmt)
@@ -369,19 +362,29 @@ class Executor:
             except Exception as exc:
                 raise self._error(str(exc), stmt) from exc
 
-    # ── Embedder hooks (no-ops by default) ────────────────────────────────────
+    # Editors, debuggers and test harnesses subclass Executor and override the
+    # hooks on_statement, before_command, after_command and check_include_path; they read the run state through the two properties.
 
-    def _on_statement(self, stmt: Any) -> None:
+    @property
+    def call_depth(self) -> int:
+        """Number of active pipeline frames (1 in the main program)."""
+        return len(self._frames)
+
+    @property
+    def frames(self) -> Tuple[Any, ...]:
+        """Snapshot of the call stack, outermost first; each frame has ``name`` and ``locals``."""
+        return tuple(self._frames)
+
+
+    def on_statement(self, stmt: Any) -> None:
         """Called before every statement executes (tracing, cancellation)."""
 
-    def _before_command(self, cmd: Command) -> Command:
+    def before_command(self, cmd: Command) -> Command:
         """Called before a registry command runs; may return a rewritten Command."""
         return cmd
 
-    def _after_command(self, cmd: Command, elapsed_ms: float) -> None:
+    def after_command(self, cmd: Command, elapsed_ms: float) -> None:
         """Called after a registry command succeeded."""
-
-    # ── Errors ────────────────────────────────────────────────────────────────
 
     def _trace(self, node: Any = None) -> List[str]:
         """PixLang call stack, outermost first."""
@@ -408,8 +411,6 @@ class Executor:
         file = getattr(node, "file", None)
         return PixRuntimeError(msg, line=line, col=col, file=file,
                                trace=self._trace(node), raw=raw)
-
-    # ── Variables ─────────────────────────────────────────────────────────────
 
     @property
     def _frame(self) -> _Frame:
@@ -471,14 +472,12 @@ class Executor:
                     else:
                         g.pop(k, None)
 
-    # ── SET ───────────────────────────────────────────────────────────────────
-
     def _do_set(self, stmt: SetVar) -> None:
         value = self._eval(stmt.value)
         if stmt.target is not None:
             self._store(stmt.target, value, stmt)
             if self.verbose:
-                print(f"  {'≡':2} SET {expr_source(stmt.target):<22} = {_short(value)}")
+                print(f"  {'≡':2} SET {expr_source(stmt.target):<22} = {short_repr(value)}")
             return
         if stmt.var_name == "_":
             self.image = self._as_image(value, stmt)
@@ -487,7 +486,7 @@ class Executor:
             self._check_ref(value, stmt)
         self._assign(stmt.var_name, value)
         if self.verbose:
-            print(f"  {'≡':2} SET {stmt.var_name:<22} = {_short(value)}")
+            print(f"  {'≡':2} SET {stmt.var_name:<22} = {short_repr(value)}")
 
     def _store(self, target: Any, value: Any, stmt: Any) -> None:
         """POKE: write through an index target or a dereferenced pointer."""
@@ -520,11 +519,9 @@ class Executor:
                               f"(got {memory.type_name(value)})", node)
         return value
 
-    # ── IF ────────────────────────────────────────────────────────────────────
-
     def _do_if(self, stmt: IfBlock) -> None:
         cond = stmt.cond
-        if cond is None:          # programmatically built v0.3 node
+        if cond is None:          # programmatically built node without a parsed condition
             cond = Binary(op=stmt.op, left=BareIdent(name=stmt.var_name, strict="if",
                                                      line=stmt.line, file=stmt.file),
                           right=stmt.cmp_value, line=stmt.line, col=stmt.col, file=stmt.file)
@@ -540,8 +537,6 @@ class Executor:
                 return
         if stmt.else_body:
             self._exec_block(stmt.else_body)
-
-    # ── Loops ─────────────────────────────────────────────────────────────────
 
     def _int_count(self, value: Any, what: str, node: Any) -> int:
         if isinstance(value, str):
@@ -627,8 +622,6 @@ class Executor:
     def _do_continue(self, stmt: ContinueStmt) -> None:
         raise _ContinueSignal()
 
-    # ── COMMAND ───────────────────────────────────────────────────────────────
-
     def _do_command(self, cmd: Command) -> None:
         qual = self.program.lookup(self._frame.unit, cmd.name) if self.program else None
         if qual is not None:
@@ -644,7 +637,7 @@ class Executor:
         if "." in cmd.name:
             raise self._error(f"Unknown command '{cmd.name}' (no such module function)", cmd)
 
-        cmd = self._before_command(cmd)
+        cmd = self.before_command(cmd)
         resolved_args = [self._resolve(a) for a in cmd.args]
         t0 = time.perf_counter()
         try:
@@ -656,9 +649,9 @@ class Executor:
             self.image = self.registry.invoke(cmd.name, self.image, resolved_args, self.context)
         except PixRuntimeError:
             raise
-        except NameError as exc:
+        except UnknownCommandError as exc:
             if cmd.name.upper() not in self.registry:
-                raise self._error(str(exc).replace("[PixLang] ", ""), cmd) from exc
+                raise self._error(exc.message, cmd) from exc
             raise self._command_error(cmd, resolved_args, exc) from exc
         except Exception as exc:
             raise self._command_error(cmd, resolved_args, exc) from exc
@@ -668,12 +661,12 @@ class Executor:
         stats["commands_executed"] += 1
         stats["total_ms"] += elapsed_ms
         stats["command_times"].setdefault(cmd.name, []).append(elapsed_ms)
-        self._after_command(cmd, elapsed_ms)
+        self.after_command(cmd, elapsed_ms)
 
         if self.verbose:
-            img_raw, _ = _unwrap(self.image) if self.image is not None else (None, {})
+            img_raw, _ = unwrap(self.image) if self.image is not None else (None, {})
             shape_str  = str(getattr(img_raw, "shape", "—"))
-            args_str   = " ".join(_short(a) for a in resolved_args)
+            args_str   = " ".join(short_repr(a) for a in resolved_args)
             print(f"  {'✓':2} {cmd.name:<24} {args_str:<20} "
                   f"{shape_str:<18} {elapsed_ms:6.1f} ms")
 
@@ -717,9 +710,9 @@ class Executor:
             return args
         info = self.registry.get_info(name)
         if info.undeclared_points:
-            raise ValueError(
-                f"[{info.name}] parameter '{info.undeclared_points[0]}' looks like a position "
-                "but the command does not declare it with points=...; refused inside FRAME")
+            raise CommandError(
+                info.name, f"parameter '{info.undeclared_points[0]}' looks like a position "
+                           "but the command does not declare it with points=...; refused inside FRAME")
         return info.shifted(args, *self.origins.offset)
 
     def _command_error(self, cmd: Command, args: List[Any], exc: Exception) -> PixRuntimeError:
@@ -729,7 +722,7 @@ class Executor:
         if cmd.file:
             where += f" in {cmd.file}"
         msg = (f"[PixLang] Error at {where} "
-               f"({cmd.name} {' '.join(_short(a) for a in args)}): {exc}")
+               f"({cmd.name} {' '.join(short_repr(a) for a in args)}): {exc}")
         return self._error(msg, cmd, raw=True)
 
     def _resolve(self, value: Any) -> Any:
@@ -743,8 +736,6 @@ class Executor:
                 v = self._deref(v, value)
             return v
         return value
-
-    # ── Functions ─────────────────────────────────────────────────────────────
 
     def _call_function(self, fn: FuncDef, qual: str, args: List[Any], node: Any) -> Any:
         if len(args) != len(fn.params):
@@ -789,12 +780,28 @@ class Executor:
     def _do_noop(self, stmt: Any) -> None:
         """FUNC / IMPORT are handled by the linker."""
 
-    # ── INCLUDE (run-time, unlinked pipelines) ────────────────────────────────
-
-    def _check_include_path(self, inc_path: Path, stmt: IncludeStmt) -> None:
+    def check_include_path(self, inc_path: Path, stmt: IncludeStmt) -> None:
         """Hook for embedders to restrict which files INCLUDE may read."""
 
+    def include_error(self, exc: SyntaxError, stmt: IncludeStmt) -> BaseException:
+        """Hook: the exception to raise when an INCLUDEd file does not parse."""
+        return exc
+
+    @property
+    def include_depth(self) -> int:
+        """Number of INCLUDEd files currently executing (0 in the entry file)."""
+        return len(self._include_stack)
+
     def _do_include(self, stmt: IncludeStmt) -> None:
+        try:
+            self._include_file(stmt)
+        except SyntaxError as exc:
+            replacement = self.include_error(exc, stmt)
+            if replacement is exc:
+                raise
+            raise replacement from exc
+
+    def _include_file(self, stmt: IncludeStmt) -> None:
         from pixlang.parser import parse as _parse
 
         if stmt.file:
@@ -805,7 +812,7 @@ class Executor:
         inc_path = (base / stmt.path).resolve()
         key = str(inc_path)
 
-        self._check_include_path(inc_path, stmt)
+        self.check_include_path(inc_path, stmt)
         if not inc_path.exists():
             raise self._error(f"[INCLUDE] File not found: '{inc_path}'", stmt)
         if key in self._include_stack:
@@ -823,12 +830,10 @@ class Executor:
         finally:
             self._include_stack.pop()
 
-    # ── ASSERT ────────────────────────────────────────────────────────────────
-
     def _image_subject(self, name: str, node: Any, label: str = "ASSERT") -> Any:
         if self.image is None:
             raise self._error(f"[{label}] No image loaded", node)
-        img, meta = _unwrap(self.image)
+        img, meta = unwrap(self.image)
         if name == "width":
             return img.shape[1]
         if name == "height":
@@ -875,12 +880,12 @@ class Executor:
         out = []
         for value in operands:
             value = memory.to_python(self._plain(value, allow_ref=True))
-            out.append(value if isinstance(value, (bool, int, float, str)) else _short(value))
+            out.append(value if isinstance(value, (bool, int, float, str)) else short_repr(value))
         return tuple(out)
 
     def _do_assert(self, stmt: AssertStmt) -> None:
         cond = stmt.cond
-        if cond is None:          # programmatically built v0.4 node
+        if cond is None:          # programmatically built node without a parsed condition
             cond = Binary(op=stmt.op,
                           left=BareIdent(name=stmt.subject, strict="assert",
                                          line=stmt.line, file=stmt.file),
@@ -899,7 +904,7 @@ class Executor:
             print(f"  {tick}  ASSERT {desc}{got}  {'OK' if passed else 'FAIL'}")
 
         if not passed:
-            message = interpolate(stmt.message, self._lookup, _short)
+            message = interpolate(stmt.message, self._lookup, short_repr)
             custom = f" — {message}" if message else ""
             got = f", but got {display_value(actual, operands)}" if actual is not None else ""
             self._record(Check(
@@ -924,13 +929,13 @@ class Executor:
         self._assign(stmt.name, value)
         self._record(Measurement(stmt.name, value, stmt.unit, stmt.line, stmt.file))
         if self.verbose:
-            print(f"  {'≡':2} MEASURE {stmt.name:<20} = {_short(value)} {stmt.unit}".rstrip())
+            print(f"  {'≡':2} MEASURE {stmt.name:<20} = {short_repr(value)} {stmt.unit}".rstrip())
 
     def _do_check(self, stmt: CheckStmt) -> None:
         passed, operands = self._judge(stmt.cond, stmt)
         message = None
         if not passed:
-            message = interpolate(stmt.message, self._lookup, _short) or None
+            message = interpolate(stmt.message, self._lookup, short_repr) or None
         text = stmt.cond_text or expr_source(stmt.cond)
         self._record(Check(text, passed, message, self._recorded_operands(operands),
                            stmt.line, stmt.file))
@@ -940,19 +945,17 @@ class Executor:
     def _do_verdict(self, stmt: VerdictStmt) -> None:
         if not stmt.reject:
             return
-        message = interpolate(stmt.message, self._lookup, _short) or None
+        message = interpolate(stmt.message, self._lookup, short_repr) or None
         self._record(Check("VERDICT FAIL", False, message, (), stmt.line, stmt.file))
         if self.verbose:
             print(f"  ✗  VERDICT FAIL  {message or ''}".rstrip())
-
-    # ── ROI ───────────────────────────────────────────────────────────────────
 
     def _do_roi(self, stmt: RoiBlock) -> None:
         """Execute body commands on a cropped region, then paste result back."""
         if self.image is None:
             raise self._error(f"[ROI] No image loaded (line {stmt.line})", stmt)
 
-        img, meta = _unwrap(self.image)
+        img, meta = unwrap(self.image)
         try:
             x, y, w, h = (int(self._resolve(v)) for v in (stmt.x, stmt.y, stmt.w, stmt.h))
         except (TypeError, ValueError) as exc:
@@ -973,14 +976,14 @@ class Executor:
             print(f"  ⌗  ROI {x1},{y1} → {x2},{y2} ({x2-x1}×{y2-y1})")
 
         region = img[y1:y2, x1:x2].copy()
-        roi_image = _wrap(region)
+        roi_image = wrap(region)
         # coordinates of the whole image mean nothing inside the crop
         roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
         self.image = roi_image
         with self.origins.region(stmt.line, stmt.file):
             self._exec_block(stmt.body)
-        processed_region, processed_meta = _unwrap(self.image)
+        processed_region, processed_meta = unwrap(self.image)
 
         canvas = img.copy()
         canvas, processed_region = _fit_channels(canvas, processed_region)
@@ -991,7 +994,7 @@ class Executor:
                 processed_region, (x2 - x1, y2 - y1), interpolation=cv2.INTER_LINEAR)
         canvas[y1:y2, x1:x2] = processed_region
 
-        result = _wrap(canvas)
+        result = wrap(canvas)
         result.update(meta)
         found = {k: v for k, v in processed_meta.items() if k in GEOMETRIC_META_KEYS}
         result.update({k: v for k, v in processed_meta.items() if k not in found})
@@ -1004,11 +1007,9 @@ class Executor:
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
                    for v in (x, y)):
             raise self._error(f"[FRAME] the origin must be two finite numbers, got "
-                              f"x={_short(x)} y={_short(y)}", stmt)
+                              f"x={short_repr(x)} y={short_repr(y)}", stmt)
         with self.origins.frame(x, y, stmt.line, stmt.file):
             self._exec_block(stmt.body)
-
-    # ── Buffers & pointers ────────────────────────────────────────────────────
 
     def _slots(self) -> Dict[str, Any]:
         return self.context["checkpoints"]
@@ -1043,7 +1044,7 @@ class Executor:
         if stmt.value is None:
             if self.image is None:
                 raise self._error("[BUF] No image loaded to store", stmt)
-            arr = _unwrap(self.image)[0]
+            arr = unwrap(self.image)[0]
         else:
             arr = self._plain(self._eval(stmt.value))
         if not isinstance(arr, np.ndarray):
@@ -1086,11 +1087,11 @@ class Executor:
             raise self._error("WITH needs a 2-D region (pointer to a buffer slice)", stmt)
 
         saved = self.image
-        self.image = _wrap(view.copy())
+        self.image = wrap(view.copy())
         try:
             with self.origins.region(stmt.line, stmt.file):
                 self._exec_block(stmt.body)
-            result, _meta = _unwrap(self.image)
+            result, _meta = unwrap(self.image)
         finally:
             produced = self.image
             self.image = saved
@@ -1185,8 +1186,6 @@ class Executor:
             raise self._error(f"index must be an integer, got {memory.type_name(v)} {v!r}", node)
         return v
 
-    # ── Expression evaluation ─────────────────────────────────────────────────
-
     def _eval(self, node: Any) -> Any:
         if not isinstance(node, Expr):
             return node
@@ -1211,7 +1210,7 @@ class Executor:
         if name == "_":
             if self.image is None:
                 raise self._error("_ (current image) is empty — LOAD or USE first", node)
-            return _unwrap(self.image)[0]
+            return unwrap(self.image)[0]
         arr = self._slot_array(name)
         if arr is not None:
             return arr
@@ -1364,8 +1363,6 @@ class Executor:
     def _ev_slice(self, node: Slice) -> Any:
         raise self._error("a slice (a:b) is only valid inside [...]", node)
 
-    # ── Value helpers ─────────────────────────────────────────────────────────
-
     def _plain(self, value: Any, allow_ref: bool = False) -> Any:
         """Unwrap image dicts; pointers must be dereferenced explicitly."""
         if isinstance(value, dict) and "_image" in value:
@@ -1391,8 +1388,6 @@ class Executor:
             return value.astype(np.uint8) * 255
         return value.copy()
 
-    # ── Dispatch tables ───────────────────────────────────────────────────────
-
     _HANDLERS = {
         SetVar: _do_set, IfBlock: _do_if, RepeatBlock: _do_repeat,
         WhileBlock: _do_while, ForBlock: _do_for, BreakStmt: _do_break,
@@ -1412,8 +1407,6 @@ class Executor:
     }
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
 def _cond_text(node: Any) -> str:
     text = expr_source(node)
     if isinstance(node, Binary) and text.startswith("(") and text.endswith(")"):
@@ -1428,33 +1421,20 @@ def display_value(v: Any, compared: Sequence[Any] = ()) -> str:
     nothing, so a float whose short text equals that of a different compared
     number is written with its shortest round-trip digits.
     """
-    text = _short(v)
+    text = short_repr(v)
     if not isinstance(v, (float, np.floating)):
         return text
     numbers = (o for o in compared
                if isinstance(o, (int, float, np.number)) and not isinstance(o, bool))
-    if any(o != v and _short(o) == text for o in numbers):
+    if any(o != v and short_repr(o) == text for o in numbers):
         return repr(float(v))
     return text
-
-
-def _short(v: Any) -> str:
-    """Compact display of a value (buffers shown by shape/dtype)."""
-    if isinstance(v, np.ndarray):
-        return f"<buffer {'×'.join(map(str, v.shape))} {memory.dtype_name(v.dtype)}>"
-    if isinstance(v, dict) and "_image" in v:
-        return _short(v["_image"])
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (float, np.floating)):
-        return f"{v:.{DISPLAY_DIGITS}g}"
-    return str(v)
 
 
 def _fit_channels(canvas: np.ndarray, region: np.ndarray, promote_canvas: bool = True):
     """Make *region* channel-compatible with *canvas* (gray ↔ BGR).
 
-    ROI promotes a gray canvas to BGR (v0.4 behaviour); WITH writes into a
+    ROI promotes a gray canvas to BGR ; WITH writes into a
     fixed buffer, so there the region is converted to gray instead.
     """
     import cv2
@@ -1468,9 +1448,3 @@ def _fit_channels(canvas: np.ndarray, region: np.ndarray, promote_canvas: bool =
         if canvas.shape[2] == 4:
             region = cv2.cvtColor(region, cv2.COLOR_BGR2BGRA)
     return canvas, region
-
-
-def _coerce_for_compare(v: Any):
-    """Kept for backwards compatibility; see memory.coerce_for_compare."""
-    v = memory.coerce_for_compare(v)
-    return v if isinstance(v, (int, float)) else str(v)

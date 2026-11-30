@@ -22,6 +22,7 @@ arguments to the annotated parameter types (int / float / str / bool).
 from __future__ import annotations
 
 import contextlib
+import copy as _copy
 import difflib
 import inspect
 import re
@@ -72,8 +73,6 @@ class CommandInfo:
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
-
-    # ── Derived metadata ────────────────────────────────────────────────────
 
     @property
     def _arg_params(self) -> List[inspect.Parameter]:
@@ -244,8 +243,6 @@ class CommandRegistry:
         self._commands: Dict[str, CommandInfo] = {}
         self._origin_stack: List[str] = []
 
-    # ── Registration ─────────────────────────────────────────────────────────
-
     def register(self, name: str, *, source: str = "builtin", allow_override: bool = False,
                  category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
                  geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
@@ -319,6 +316,17 @@ class CommandRegistry:
         finally:
             self._origin_stack.pop()
 
+    def copy(self) -> CommandRegistry:
+        """Independent registry with the same commands.
+
+        Each entry is copied, with its source, origin and shadow chain, so
+        later registrations, ``unregister_source`` and ``set_category`` on the
+        copy never touch this registry. The copy has no active ``origin`` block.
+        """
+        clone = type(self)()
+        clone._commands = {key: _copy.copy(info) for key, info in self._commands.items()}
+        return clone
+
     def unregister(self, name: str) -> bool:
         """Remove one command; a command it shadowed (allow_override) is restored."""
         key = name.upper()
@@ -344,18 +352,11 @@ class CommandRegistry:
                 info = self._commands.get(key)
         return sorted(set(removed))
 
-    def set_category(self, name: str, category: str) -> None:
-        key = name.upper()
-        if key in self._commands:
-            self._commands[key].category = category
-
-    # ── Lookup ───────────────────────────────────────────────────────────────
-
     def _unknown(self, key: str) -> UnknownCommandError:
         suggestions = self._suggestions(key)
         hint = f"  Did you mean: {', '.join(suggestions)}?" if suggestions else ""
         return UnknownCommandError(
-            f"[PixLang] Unknown command: '{key}'.{hint}\n"
+            f"Unknown command: '{key}'.{hint}\n"
             f"  Run 'pixlang commands' to list all {len(self._commands)} commands.",
             name=key, suggestions=suggestions,
         )
@@ -409,8 +410,6 @@ class CommandRegistry:
             result = info.fn(image, *args)
         return _settle_geometry(info, image, _carry_meta(info.fn, image, result))
 
-    # ── Introspection ─────────────────────────────────────────────────────────
-
     def list_commands(self) -> List[str]:
         return sorted(self._commands.keys())
 
@@ -421,12 +420,6 @@ class CommandRegistry:
         groups: Dict[str, List[CommandInfo]] = {}
         for info in self._commands.values():
             groups.setdefault(info.source, []).append(info)
-        return dict(sorted(groups.items()))
-
-    def commands_by_category(self) -> Dict[str, List[CommandInfo]]:
-        groups: Dict[str, List[CommandInfo]] = {}
-        for info in self.list_info():
-            groups.setdefault(info.category or "Other", []).append(info)
         return dict(sorted(groups.items()))
 
     def __len__(self) -> int:
@@ -444,8 +437,6 @@ class CommandRegistry:
         return found
 
 
-# ── Errors ────────────────────────────────────────────────────────────────────
-
 class ConflictError(Exception):
     """Raised when two sources try to register the same command name."""
 
@@ -453,13 +444,12 @@ class ConflictError(Exception):
 class UnknownCommandError(NameError):
     """Raised for a command name that is not registered."""
 
-    def __init__(self, msg: str = "", name: str = "", suggestions: Optional[List[str]] = None):
-        super().__init__(msg)
+    def __init__(self, message: str = "", name: str = "", suggestions: Optional[List[str]] = None):
+        super().__init__(f"[PixLang] {message}")
+        self.message = message      # without the "[PixLang]" prefix, for callers that add their own
         self.command = name
         self.suggestions = list(suggestions or [])
 
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _type_name(ann: Any) -> str:
     if ann is inspect.Parameter.empty:

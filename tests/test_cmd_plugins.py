@@ -1,8 +1,6 @@
-# tests/test_cmd_plugins.py
 """Plugin loader: opt-in trust, idempotence/reload, rollback, visible errors."""
 import os
 import textwrap
-import time
 
 import pytest
 
@@ -152,7 +150,6 @@ def test_reload_changed_helper(tmp_path, reg):
     plug.write_text(plugin_src("V1"))
     loader = PluginLoader(reg)
     loader.load_directory(tmp_path)
-    time.sleep(0.01)
     _touch_later(plug, plugin_src("V2"))
     loader.reload_changed()
     assert "V2" in reg and "V1" not in reg

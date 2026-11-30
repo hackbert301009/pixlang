@@ -1,6 +1,6 @@
-# pixlang/executor/builtins.py
+# pixlang/commands/functions.py
 """
-Builtin expression functions  v0.5
+Builtin expression functions
 
 Scalars:   min max abs int float str len sqrt clamp round floor ceil hex bin
 Buffers:   sum mean any all copy        (min / max / abs / clamp work too)
@@ -16,9 +16,9 @@ from typing import Any, Callable, Dict
 
 import numpy as np
 
-from pixlang.commands.limits import check_array
+from pixlang.memory import dtype_of, to_python
 
-from .memory import dtype_of, to_python
+from .limits import check_array
 
 
 def _num(v: Any, fn: str) -> Any:
@@ -140,6 +140,8 @@ def _copy(v):
 
 
 def _cast(v, dt):
+    # Wrapping C-style conversion (what the CAST builtin promises to DSL users),
+    # unlike commands.image.cast which rounds and saturates pixel values.
     target = dtype_of(dt)
     if isinstance(v, np.ndarray):
         with np.errstate(all="ignore"):

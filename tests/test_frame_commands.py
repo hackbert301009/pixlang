@@ -6,7 +6,7 @@ import pytest
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
-from pixlang.executor.memory import slot_array
+from pixlang.memory import slot_array
 from pixlang.parser import PixRuntimeError, parse
 
 ORIGINS = [(0, 0), (7, 3), (60, 35), (101, 64)]
