@@ -17,7 +17,14 @@ pytest tests/test_chained_comparison.py -k middle   # one file / one test
 ruff check pixlang tests            # must report nothing
 ```
 
-CI runs `pytest --cov=pixlang` on every push. Run both commands before you push.
+CI runs `pytest --cov=pixlang` on every push, on Python 3.9 to 3.13. Run both commands before you push,
+and run the suite once on the oldest supported Python, because some standard-library calls only exist in
+newer versions (`Path.read_text(newline=)` is 3.13+, which CI caught after local runs on 3.13 passed):
+
+```bash
+uv venv --python 3.9 .venv39 && uv pip install --python .venv39/bin/python -e ".[dev,editor]"
+.venv39/bin/python -m pytest
+```
 
 ## Code style
 
