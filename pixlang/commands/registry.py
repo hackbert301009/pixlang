@@ -22,6 +22,7 @@ arguments to the annotated parameter types (int / float / str / bool).
 from __future__ import annotations
 
 import contextlib
+import copy as _copy
 import difflib
 import inspect
 import re
@@ -318,6 +319,17 @@ class CommandRegistry:
             yield
         finally:
             self._origin_stack.pop()
+
+    def copy(self) -> CommandRegistry:
+        """Independent registry with the same commands.
+
+        Each entry is copied, with its source, origin and shadow chain, so
+        later registrations, ``unregister_source`` and ``set_category`` on the
+        copy never touch this registry. The copy has no active ``origin`` block.
+        """
+        clone = type(self)()
+        clone._commands = {key: _copy.copy(info) for key, info in self._commands.items()}
+        return clone
 
     def unregister(self, name: str) -> bool:
         """Remove one command; a command it shadowed (allow_override) is restored."""

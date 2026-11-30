@@ -39,11 +39,11 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, make_response, request
 
 from pixlang.commands import registry as pxl_registry
-from pixlang.commands.confine import PathConfinementError, PathGuard
+from pixlang.commands.confine import PathGuard
 from pixlang.commands.image import to_display, unwrap
 from pixlang.commands.limits import ArrayLimits
 from pixlang.commands.registry import CommandInfo, CommandRegistry
-from pixlang.executor.engine import Executor
+from pixlang.executor.capture import CapturingExecutor
 from pixlang.executor.reports import report_dict
 from pixlang.executor.results import RunReport, verdict_of
 from pixlang.linter import Linter
@@ -61,7 +61,6 @@ from pixlang.parser.ast_nodes import (
     IfBlock,
     IncludeStmt,
     MeasureStmt,
-    Pipeline,
     RepeatBlock,
     RoiBlock,
     SetVar,
@@ -638,95 +637,12 @@ class _ResultStore:
         return data
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# Executor used by the editor
-# ══════════════════════════════════════════════════════════════════════════════
-
-class RunCancelled(RuntimeError):
-    pass
-
-
-class _CapturingExecutor(Executor):
-    """Executor that retains the final / partial / first-LOAD images, per-line
-    timing, visited lines, and supports cooperative cancellation."""
-
-    def __init__(self, *args: Any, cancel: threading.Event | None = None,
-                 **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self.final_image: Any = None
-        self.last_image: Any = None
-        self.before_image: Any = None
-        self.cancel = cancel or threading.Event()
-        self.line_times: dict[int, dict] = {}
-        self.visited: set[int] = set()
-        self.current_line: int | None = None
-        self._include_depth = 0
-
-    def _check_cancel(self) -> None:
-        if self.cancel.is_set():
-            raise RunCancelled("Run cancelled (time limit reached)")
-
-    def _on_statement(self, stmt: Any) -> None:
-        self._check_cancel()
-        if self._include_depth == 0 and stmt.file is None:     # lines of the edited file only
-            line = stmt.line
-            if isinstance(line, int) and line > 0:
-                self.visited.add(line)
-                self.current_line = line
-
-    def run(self, pipeline: Pipeline) -> Any:
-        result = super().run(pipeline)
-        if result is not None:
-            self.final_image = result
-        return result
-
-    def _before_command(self, cmd: Command) -> Command:
-        self._check_cancel()
-        return cmd
-
-    def _after_command(self, cmd: Command, elapsed_ms: float) -> None:
-        if self._include_depth == 0 and cmd.line:
-            rec = self.line_times.setdefault(cmd.line, {"ms": 0.0, "count": 0, "name": cmd.name})
-            rec["ms"] += elapsed_ms
-            rec["count"] += 1
-        self.last_image = self.image
-        if self.before_image is None and cmd.name == "LOAD" and self.image is not None:
-            self.before_image = self.image
-
-    def _check_include_path(self, inc_path: Path, stmt: IncludeStmt) -> None:
-        if self.path_guard is None:
-            return
-        try:
-            self.path_guard.check_module(inc_path)
-        except PathConfinementError as exc:
-            raise RuntimeError(f"[INCLUDE] {exc} (line {stmt.line})") from None
-
-    def _do_include(self, stmt: IncludeStmt) -> None:
-        self._include_depth += 1
-        try:
-            return super()._do_include(stmt)
-        except SyntaxError as exc:
-            raise RuntimeError(
-                f"[INCLUDE] Syntax error in '{stmt.path}' (line {stmt.line})") from exc
-        finally:
-            self._include_depth -= 1
-
-
 def _is_within(p: Path, root: Path) -> bool:
     try:
         p.resolve().relative_to(root.resolve())
         return True
     except ValueError:
         return False
-
-
-def _clone_registry(src: CommandRegistry) -> CommandRegistry:
-    try:
-        clone = type(src)()
-        clone._commands = dict(src._commands)  # type: ignore[attr-defined]
-        return clone
-    except Exception:
-        return src
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -859,7 +775,7 @@ def empty_run_payload(run_id: str) -> dict:
             "verdict": "ERROR", "results": [], "checks": []}
 
 
-def _inspection(executor: _CapturingExecutor, err: str | None, exc: BaseException | None,
+def _inspection(executor: CapturingExecutor, err: str | None, exc: BaseException | None,
                 root: Path) -> dict:
     """Verdict, measurements and checks of the run, with workspace-relative file names."""
     failure = None
@@ -875,7 +791,7 @@ def _inspection(executor: _CapturingExecutor, err: str | None, exc: BaseExceptio
     return {"verdict": doc["verdict"], "results": doc["results"], "checks": doc["checks"]}
 
 
-def build_run_payload(*, run_id: str, executor: _CapturingExecutor, code: str,
+def build_run_payload(*, run_id: str, executor: CapturingExecutor, code: str,
                       exc: BaseException | None, timed_out: bool = False,
                       timeout: float = DEFAULT_TIMEOUT_S, stdout: str = "",
                       wall_ms: float = 0.0, results: _ResultStore, root: Path,
@@ -1005,7 +921,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     root = Path(workspace or os.getcwd()).resolve()
     ex_dir = (examples_dir or EXAMPLES_DIR).resolve()
     api_token = token or secrets.token_urlsafe(32)
-    reg = _clone_registry(registry or pxl_registry) if plugins else (registry or pxl_registry)
+    reg = (registry or pxl_registry).copy() if plugins else (registry or pxl_registry)
 
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
     app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
@@ -1254,7 +1170,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             except Exception:
                 loader = None
         cancel = threading.Event()
-        executor = _CapturingExecutor(
+        executor = CapturingExecutor(
             registry=reg, verbose=False, plugin_loader=loader,
             pipeline_path=pipeline_path, path_guard=guard, cancel=cancel,
             array_limits=EDITOR_LIMITS)

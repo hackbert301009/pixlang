@@ -401,26 +401,26 @@ class TestWorkspaceEndpoint:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 8. _CapturingExecutor + _image_to_b64
+# 8. CapturingExecutor + _image_to_b64
 # ══════════════════════════════════════════════════════════════════════════════
 
 class TestCapturingExecutor:
 
     def test_final_image_none_on_empty_pipeline(self):
         from pixlang.commands import registry
-        from pixlang.editor.server import _CapturingExecutor
+        from pixlang.executor.capture import CapturingExecutor
         from pixlang.parser import parse
-        ex = _CapturingExecutor(registry=registry)
+        ex = CapturingExecutor(registry=registry)
         ex.run(parse(""))
         assert ex.final_image is None
 
     def test_final_image_captured_after_grayscale(self, tmp_path):
         from pixlang.commands import registry
         from pixlang.commands.builtin import _unwrap
-        from pixlang.editor.server import _CapturingExecutor
+        from pixlang.executor.capture import CapturingExecutor
         from pixlang.parser import parse
         img_path = _make_image(tmp_path, shape=(20, 20, 3))
-        ex = _CapturingExecutor(registry=registry)
+        ex = CapturingExecutor(registry=registry)
         ex.run(parse(f'LOAD "{img_path}"\nGRAYSCALE\n'))
         assert ex.final_image is not None
         img, _ = _unwrap(ex.final_image)

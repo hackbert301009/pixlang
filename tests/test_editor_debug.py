@@ -863,7 +863,7 @@ class _Recorder:
         self.stop_reason = None
 
     def on_statement(self, ex, stmt):
-        self.seen.append((stmt.line, len(ex._frames), ex.step_depth))
+        self.seen.append((stmt.line, ex.call_depth, ex.step_depth))
 
 
 def _run_recorded(code):
@@ -908,9 +908,9 @@ class TestDebugExecutor:
 
     def test_capturing_executor_unchanged(self):
         from pixlang.commands import registry
-        from pixlang.editor.server import _CapturingExecutor
+        from pixlang.executor.capture import CapturingExecutor
         from pixlang.parser import parse
-        ex = _CapturingExecutor(registry)
+        ex = CapturingExecutor(registry)
         ex.run(parse("ALLOC b 4 4 1 u8 3\nUSE b\n"))
         assert ex.final_image is not None and ex.visited == {1, 2}
 
