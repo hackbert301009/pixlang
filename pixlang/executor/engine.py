@@ -38,13 +38,16 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Un
 
 import numpy as np
 
+from pixlang import memory
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.confine import PathConfinementError, PathGuard
 from pixlang.commands.frames import whole_pixels
+from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.commands.image import unwrap, wrap
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
 from pixlang.commands.registry import GEOMETRIC_META_KEYS, CommandRegistry, translate_geometry
 from pixlang.executor.interpolation import interpolate
+from pixlang.memory import Ref
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     AssertStmt,
@@ -94,10 +97,7 @@ from pixlang.parser.errors import (
     format_loc,
 )
 
-from . import memory
-from .builtins import BUILTIN_FUNCTIONS
 from .frames import OriginStack
-from .memory import Ref
 from .results import Check, Measurement, Result, RunReport, Verdict, verdict_of
 
 if TYPE_CHECKING:

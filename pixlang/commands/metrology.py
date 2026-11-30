@@ -19,7 +19,7 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
-from pixlang.executor.memory import make_slot_entry
+from pixlang.memory import make_slot_entry
 
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
 from .image import require_image, unwrap, value_max

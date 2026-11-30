@@ -1,7 +1,6 @@
-# pixlang/executor/memory.py
+# pixlang/memory.py
 """
-PixLang memory model  v0.5
-═══════════════════════════
+PixLang memory model
 
 Buffers
   Named buffer slots live in ``executor.context["checkpoints"]`` (aliased as

@@ -42,9 +42,9 @@ from typing import Any, Callable
 
 import numpy as np
 
+from pixlang import memory
 from pixlang.commands.confine import PathGuard
 from pixlang.commands.image import to_display
-from pixlang.executor import memory
 from pixlang.executor.engine import _short
 from pixlang.executor.frames import FRAME_KIND, Origin
 from pixlang.parser import parse_expression

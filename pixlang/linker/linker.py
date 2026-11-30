@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pixlang.commands.confine import PathConfinementError
+from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.parser import parse
 from pixlang.parser.ast_nodes import (
     Call,
@@ -433,8 +434,6 @@ class Linker:
     # ── Reference checks ──────────────────────────────────────────────────────
 
     def _check_refs(self, program: LinkedProgram) -> None:
-        from pixlang.executor.builtins import BUILTIN_FUNCTIONS
-
         for key, unit in program.units.items():
             table = program.symbols.get(key, {})
             used: set = set()

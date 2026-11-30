@@ -1,6 +1,6 @@
-# pixlang/executor/builtins.py
+# pixlang/commands/functions.py
 """
-Builtin expression functions  v0.5
+Builtin expression functions
 
 Scalars:   min max abs int float str len sqrt clamp round floor ceil hex bin
 Buffers:   sum mean any all copy        (min / max / abs / clamp work too)
@@ -16,9 +16,9 @@ from typing import Any, Callable, Dict
 
 import numpy as np
 
-from pixlang.commands.limits import check_array
+from pixlang.memory import dtype_of, to_python
 
-from .memory import dtype_of, to_python
+from .limits import check_array
 
 
 def _num(v: Any, fn: str) -> Any:
