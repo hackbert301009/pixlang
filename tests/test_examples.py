@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import pytest
+from helpers import REPO_ROOT
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
@@ -9,14 +10,21 @@ from pixlang.linker import link
 from pixlang.linter import Linter, Severity
 from pixlang.parser import parse
 
-EXAMPLES = sorted(Path("examples/v05").glob("*.pxl"))
+EXAMPLE_DIR = REPO_ROOT / "examples" / "v05"
+EXAMPLES = sorted(EXAMPLE_DIR.glob("*.pxl"))
 NEEDS_A_MODEL = {"detect.pxl"}      # test_ml_example.py runs it against a generated model
+
+
+@pytest.fixture(autouse=True)
+def _from_repo_root(monkeypatch):
+    """The examples name their images and outputs relative to the repository root."""
+    monkeypatch.chdir(REPO_ROOT)
 
 
 @pytest.mark.parametrize("path", [p for p in EXAMPLES if p.name not in NEEDS_A_MODEL],
                          ids=lambda p: p.name)
 def test_example_runs(path):
-    out = Path("examples/v05/out") / f"{path.stem}.png"
+    out = EXAMPLE_DIR / "out" / f"{path.stem}.png"
     out.unlink(missing_ok=True)
     Executor(registry=registry, pipeline_path=path).run(parse(path.read_text(), filename=str(path)))
     assert out.exists()
@@ -32,9 +40,9 @@ def test_example_links_and_lints(path):
 
 
 def test_linked_example_runs():
-    path = Path("examples/v05/functions_modules.pxl")
+    path = EXAMPLE_DIR / "functions_modules.pxl"
     prog = link(path, registry=registry)
     ex = Executor(registry=registry)
     ex.run(prog)
     assert ex.context["vars"]["calls"] == 3
-    Path("examples/v05/out/functions_modules.png").unlink(missing_ok=True)
+    (EXAMPLE_DIR / "out" / "functions_modules.png").unlink(missing_ok=True)

@@ -14,6 +14,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from helpers import REPO_ROOT
 
 from pixlang.commands import registry as default_registry
 from pixlang.commands.registry import CommandRegistry
@@ -452,7 +453,7 @@ class TestLinkCLI:
 
     def cli(self, *args):
         import os
-        env = dict(os.environ, PYTHONPATH=str(Path.cwd()))
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
         return subprocess.run([sys.executable, "-m", "pixlang.cli", *args],
                               capture_output=True, text=True, env=env)
 
