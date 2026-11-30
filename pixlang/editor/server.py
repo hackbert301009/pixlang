@@ -22,6 +22,7 @@ import base64
 import inspect
 import io
 import json
+import logging
 import os
 import re
 import secrets
@@ -39,7 +40,7 @@ from flask import Flask, Response, abort, jsonify, make_response, request
 
 from pixlang.commands import registry as pxl_registry
 from pixlang.commands.confine import PathConfinementError, PathGuard
-from pixlang.commands.image import unwrap
+from pixlang.commands.image import to_display, unwrap
 from pixlang.commands.limits import ArrayLimits
 from pixlang.commands.registry import CommandInfo, CommandRegistry
 from pixlang.executor.engine import Executor
@@ -72,6 +73,8 @@ from pixlang.parser.ast_nodes import (
 from pixlang.parser.errors import PixAssertionError
 
 from .rungate import RunBlocked, RunGate, capture_thread_stdout
+
+log = logging.getLogger(__name__)
 
 # ── Path constants ────────────────────────────────────────────────────────────
 
@@ -563,38 +566,14 @@ def _as_array(image: Any) -> Any:
     return img if isinstance(img, np.ndarray) else None
 
 
-def _to_display(img: Any, max_side: int) -> Any:
-    """Convert to 8-bit BGR(A) for PNG, downscaled to max_side."""
-    import cv2
-    import numpy as np
-    if img.dtype != np.uint8:
-        if img.dtype == np.bool_:
-            img = img.astype(np.uint8) * 255
-        else:
-            f = img.astype(np.float32)
-            lo, hi = float(np.nanmin(f)), float(np.nanmax(f))
-            if 0.0 <= lo and hi <= 1.0 and img.dtype.kind == "f":
-                f = f * 255.0
-            elif hi > 255 or lo < 0:
-                f = (f - lo) / (hi - lo or 1.0) * 255.0
-            img = np.clip(f, 0, 255).astype(np.uint8)
-    if img.ndim == 2:
-        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    elif img.ndim == 3 and img.shape[2] == 1:
-        img = cv2.cvtColor(img[:, :, 0], cv2.COLOR_GRAY2BGR)
-    h, w = img.shape[:2]
-    if max(h, w) > max_side:
-        s = max_side / max(h, w)
-        img = cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))),
-                         interpolation=cv2.INTER_AREA)
-    return img
-
-
 def _encode_png(img: Any, max_side: int) -> bytes | None:
     import cv2
     try:
-        ok, buf = cv2.imencode(".png", _to_display(img, max_side))
-    except Exception:
+        ok, buf = cv2.imencode(".png", to_display(img, max_side))
+    except (cv2.error, OSError) as exc:
+        # A value that cannot be shown must not break the run response; the
+        # client gets no image and the cause stays in the server log.
+        log.warning("Cannot encode image for display: %s", exc)
         return None
     return buf.tobytes() if ok else None
 
@@ -632,7 +611,7 @@ class _ResultStore:
         self._max_bytes = max_bytes
 
     def put(self, run_id: str, images: dict[str, Any]) -> None:
-        shown = {name: _to_display(arr, FULL_MAX_SIDE) for name, arr in images.items()}
+        shown = {name: to_display(arr, FULL_MAX_SIDE) for name, arr in images.items()}
         with self._lock:
             self._runs[run_id] = {"arrays": shown, "png": {},
                                   "bytes": sum(a.nbytes for a in shown.values())}

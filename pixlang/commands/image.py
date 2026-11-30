@@ -156,3 +156,33 @@ def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     if not ok:
         raise OSError(f"[{cmd}] Failed to write: {path!r}")
     return p
+
+
+def to_display(img: np.ndarray, max_side: int) -> np.ndarray:
+    """8-bit BGR(A) copy of *img* for PNG preview, downscaled to *max_side*.
+
+    Unlike ``to_u8`` (fixed depth conventions, used when saving files), this
+    stretches wide integers and floats outside [0, 255] by their min-max so
+    that any buffer is visible on screen; the result is never written back.
+    """
+    if img.dtype != np.uint8:
+        if img.dtype == np.bool_:
+            img = img.astype(np.uint8) * 255
+        else:
+            f = img.astype(np.float32)
+            lo, hi = float(np.nanmin(f)), float(np.nanmax(f))
+            if 0.0 <= lo and hi <= 1.0 and img.dtype.kind == "f":
+                f = f * 255.0
+            elif hi > 255 or lo < 0:
+                f = (f - lo) / (hi - lo or 1.0) * 255.0
+            img = np.clip(f, 0, 255).astype(np.uint8)
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    elif img.ndim == 3 and img.shape[2] == 1:
+        img = cv2.cvtColor(img[:, :, 0], cv2.COLOR_GRAY2BGR)
+    h, w = img.shape[:2]
+    if max(h, w) > max_side:
+        s = max_side / max(h, w)
+        img = cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))),
+                         interpolation=cv2.INTER_AREA)
+    return img

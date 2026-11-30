@@ -43,6 +43,7 @@ from typing import Any, Callable
 import numpy as np
 
 from pixlang.commands.confine import PathGuard
+from pixlang.commands.image import to_display
 from pixlang.executor import memory
 from pixlang.executor.engine import _short
 from pixlang.executor.frames import FRAME_KIND, Origin
@@ -69,7 +70,6 @@ from .server import (
     _encode_png,
     _image_meta,
     _pipeline_body,
-    _to_display,
     build_run_payload,
     empty_run_payload,
     error_info,
@@ -753,7 +753,7 @@ class DebugSession:
         sig = sig or _signature(arr)
         key = self.images.lookup(sig)
         if key is None:
-            disp = _to_display(arr, DEBUG_IMAGE_MAX_SIDE)
+            disp = to_display(arr, DEBUG_IMAGE_MAX_SIDE)
             if np.shares_memory(disp, arr):
                 disp = disp.copy()
             key = self.images.put(sig, disp)
