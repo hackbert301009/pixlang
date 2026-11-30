@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from pixlang.commands import registry
-from pixlang.commands.builtin import _unwrap
+from pixlang.commands.image import unwrap
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_IMAGE = (REPO_ROOT / "examples" / "sample.jpg").as_posix()
@@ -33,4 +33,4 @@ def run_command(name, image, *args, ctx=None):
 
 def arr(result) -> np.ndarray:
     """The pixel array of a command result, whether or not it carries metadata."""
-    return _unwrap(result)[0]
+    return unwrap(result)[0]

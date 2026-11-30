@@ -545,8 +545,8 @@ class TestWithAndRoi:
         cv2.imwrite(str(tmp_path / "w.png"), np.full((100, 100, 3), 255, dtype=np.uint8))
         ex = Executor(registry=default_registry)
         ex.run(parse(f'LOAD "{tmp_path / "w.png"}"\nROI 0 0 50 50\nINVERT\nROI_RESET'))
-        from pixlang.commands.builtin import _unwrap
-        out, _ = _unwrap(ex.image)
+        from pixlang.commands.image import unwrap
+        out, _ = unwrap(ex.image)
         assert out[:50, :50].max() == 0 and out[50:, 50:].min() == 255
 
     def test_roi_with_buffer_vars(self):
@@ -565,8 +565,8 @@ class TestWithAndRoi:
 
     def test_roi_gray_to_color_inside(self):
         ex = run("ALLOC c 20 20 1 u8 100\nUSE c\nROI 0 0 10 10\nHEATMAP jet\nROI_RESET")
-        from pixlang.commands.builtin import _unwrap
-        img, _ = _unwrap(ex.image)
+        from pixlang.commands.image import unwrap
+        img, _ = unwrap(ex.image)
         assert img.ndim == 3 and img.shape[:2] == (20, 20)
 
 

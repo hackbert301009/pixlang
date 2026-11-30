@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 from helpers import bgr, gray
 
-from pixlang.commands.builtin import _unwrap, _wrap, register_all
+from pixlang.commands.builtin import register_all
+from pixlang.commands.image import unwrap, wrap
 from pixlang.commands.registry import CommandRegistry
 
 
@@ -20,7 +21,7 @@ class TestHeatmap:
     def test_heatmap_returns_bgr(self, fresh_registry):
         fn = fresh_registry.get("HEATMAP")
         result = fn(gray(120, 160), "inferno")
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         assert len(img.shape) == 3  # BGR output
         assert img.shape[2] == 3
 
@@ -28,14 +29,14 @@ class TestHeatmap:
         """HEATMAP should accept a colour image (converts to gray internally)."""
         fn = fresh_registry.get("HEATMAP")
         result = fn(bgr(120, 160))
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         assert len(img.shape) == 3
 
     def test_heatmap_all_colormaps(self, fresh_registry):
         fn = fresh_registry.get("HEATMAP")
         for cmap in ["jet", "inferno", "plasma", "hot", "cool", "rainbow", "viridis", "bone"]:
             result = fn(gray(120, 160), cmap)
-            img, _ = _unwrap(result)
+            img, _ = unwrap(result)
             assert img.shape[2] == 3, f"Failed for colormap: {cmap}"
 
     def test_heatmap_invalid_colormap(self, fresh_registry):
@@ -45,11 +46,11 @@ class TestHeatmap:
 
     def test_heatmap_preserves_metadata(self, fresh_registry):
         """Upstream metadata (e.g. contours) must survive HEATMAP."""
-        wrapped = _wrap(gray(120, 160))
+        wrapped = wrap(gray(120, 160))
         wrapped["contours"] = ["fake_contour"]
         fn = fresh_registry.get("HEATMAP")
         result = fn(wrapped)
-        _, meta = _unwrap(result)
+        _, meta = unwrap(result)
         assert "contours" in meta
 
     def test_heatmap_no_image_raises(self, fresh_registry):
@@ -62,14 +63,14 @@ class TestDrawText:
     def test_draw_text_returns_bgr(self, fresh_registry):
         fn = fresh_registry.get("DRAW_TEXT")
         result = fn(bgr(120, 160), "Hello", 10, 30)
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         assert img.shape[2] == 3
 
     def test_draw_text_on_gray_converts(self, fresh_registry):
         """DRAW_TEXT on a grayscale image should auto-convert to BGR."""
         fn = fresh_registry.get("DRAW_TEXT")
         result = fn(gray(120, 160), "test")
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         assert len(img.shape) == 3
 
     def test_draw_text_custom_color(self, fresh_registry):
@@ -77,7 +78,7 @@ class TestDrawText:
         # Red text (R=255 G=0 B=0) at large scale — pixel values should change
         canvas = np.zeros((100, 200, 3), dtype=np.uint8)
         result = fn(canvas, "X", 10, 50, 2.0, 255, 0, 0)
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         # At least one pixel should be non-zero (text was drawn)
         assert img.max() > 0
 
@@ -85,7 +86,7 @@ class TestDrawText:
         fn = fresh_registry.get("DRAW_TEXT")
         for font in ["simplex", "plain", "duplex", "complex", "triplex", "small", "script"]:
             result = fn(bgr(120, 160), "A", 10, 30, 1.0, 255, 255, 255, 2, font)
-            img, _ = _unwrap(result)
+            img, _ = unwrap(result)
             assert img is not None
 
     def test_draw_text_invalid_font(self, fresh_registry):
@@ -97,7 +98,7 @@ class TestDrawText:
         fn = fresh_registry.get("DRAW_TEXT")
         img_in = bgr(200, 300)
         result = fn(img_in, "label", 10, 30)
-        img_out, _ = _unwrap(result)
+        img_out, _ = unwrap(result)
         assert img_out.shape[:2] == (200, 300)
 
     def test_draw_text_no_image_raises(self, fresh_registry):
@@ -153,7 +154,7 @@ class TestCheckpointOverlay:
 
         cp_fn(white, "snap", _ctx=ctx)
         result = ov_fn(black, "snap", 0.5, _ctx=ctx)
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         # 50% blend of 255 and 0 → ~127 (allow rounding)
         assert 100 < img.mean() < 160
 
@@ -168,7 +169,7 @@ class TestCheckpointOverlay:
         cp_fn(red, "r", _ctx=ctx)
         # alpha=1.0 → result should be all red
         result = ov_fn(blue, "r", 1.0, _ctx=ctx)
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         assert img[:, :, 2].mean() > 200  # red channel dominant
 
     def test_overlay_missing_checkpoint(self, fresh_registry):
@@ -185,7 +186,7 @@ class TestCheckpointOverlay:
 
         cp_fn(bgr(100, 100), "big", _ctx=ctx)
         result = ov_fn(bgr(50, 60), "big", 0.5, _ctx=ctx)
-        img, _ = _unwrap(result)
+        img, _ = unwrap(result)
         assert img.shape[:2] == (50, 60)
 
     def test_checkpoint_no_ctx_raises(self, fresh_registry):

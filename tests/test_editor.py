@@ -381,14 +381,14 @@ class TestCapturingExecutor:
 
     def test_final_image_captured_after_grayscale(self, tmp_path):
         from pixlang.commands import registry
-        from pixlang.commands.builtin import _unwrap
+        from pixlang.commands.image import unwrap
         from pixlang.executor.capture import CapturingExecutor
         from pixlang.parser import parse
         img_path = _make_image(tmp_path, shape=(20, 20, 3))
         ex = CapturingExecutor(registry=registry)
         ex.run(parse(f'LOAD "{img_path}"\nGRAYSCALE\n'))
         assert ex.final_image is not None
-        img, _ = _unwrap(ex.final_image)
+        img, _ = unwrap(ex.final_image)
         assert img.shape == (20, 20)
 
     def test_image_to_b64_bgr_image(self):

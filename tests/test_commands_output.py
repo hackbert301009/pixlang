@@ -2,7 +2,8 @@
 import pytest
 from helpers import bgr, gray
 
-from pixlang.commands.builtin import _unwrap, _wrap, register_all, register_v03
+from pixlang.commands.builtin import register_all, register_v03
+from pixlang.commands.image import unwrap, wrap
 from pixlang.commands.registry import CommandRegistry
 
 
@@ -20,22 +21,22 @@ class TestOutputCommands:
         fn  = reg.get("RESIZE_PERCENT")
         img = bgr(200, 300)
         result = fn(img, 50.0)
-        out, _ = _unwrap(result)
+        out, _ = unwrap(result)
         assert out.shape[:2] == (100, 150)
 
     def test_resize_percent_double(self, reg):
         fn  = reg.get("RESIZE_PERCENT")
         img = bgr(100, 100)
         result = fn(img, 200.0)
-        out, _ = _unwrap(result)
+        out, _ = unwrap(result)
         assert out.shape[:2] == (200, 200)
 
     def test_resize_percent_preserves_meta(self, reg):
         fn = reg.get("RESIZE_PERCENT")
-        w  = _wrap(bgr(80, 100))
+        w  = wrap(bgr(80, 100))
         w["contours"] = ["c1"]
         result = fn(w, 50)
-        _, meta = _unwrap(result)
+        _, meta = unwrap(result)
         assert "contours" in meta
 
     def test_resize_percent_zero_raises(self, reg):
@@ -66,7 +67,7 @@ class TestOutputCommands:
         fn   = reg.get("HISTOGRAM_SAVE")
         img  = bgr(50, 50)
         result = fn(img, str(tmp_path / "h.png"))
-        out, _ = _unwrap(result)
+        out, _ = unwrap(result)
         assert out.shape == img.shape
 
     def test_pipeline_stats_no_ctx(self, reg, capsys):

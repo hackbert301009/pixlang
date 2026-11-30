@@ -5,7 +5,8 @@ import pytest
 from helpers import bgr
 
 from pixlang.batch import register_batch_commands
-from pixlang.commands.builtin import _unwrap, register_all, register_v03, register_v04
+from pixlang.commands.builtin import register_all, register_v03, register_v04
+from pixlang.commands.image import unwrap
 from pixlang.commands.registry import CommandRegistry
 from pixlang.executor import Executor
 from pixlang.parser import PixRuntimeError, parse
@@ -27,7 +28,7 @@ def run_roi(reg, tmp_path, img, source):
     cv2.imwrite(str(path), img)
     ex = Executor(registry=reg)
     ex.run(parse(f'LOAD "{path}"\n{source}\n'))
-    return _unwrap(ex.image)[0]
+    return unwrap(ex.image)[0]
 
 
 class TestExecutorROI:
@@ -38,7 +39,7 @@ class TestExecutorROI:
 
         @reg.register("MAKE_BLACK", source="test")
         def _black(image):
-            img_in, meta = _unwrap(image)
+            img_in, meta = unwrap(image)
             return np.zeros_like(img_in)
 
         out = run_roi(reg, tmp_path, img, "ROI 0 0 50 50\nMAKE_BLACK\nROI_RESET")

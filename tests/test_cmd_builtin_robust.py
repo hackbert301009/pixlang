@@ -5,7 +5,7 @@ import pytest
 from helpers import arr, bgr, bgra, run_command
 
 from pixlang.commands import registry
-from pixlang.commands.builtin import _wrap
+from pixlang.commands.image import wrap
 
 
 @pytest.mark.parametrize("img", [
@@ -37,7 +37,7 @@ META_CMDS = [
 @pytest.mark.parametrize("spec", META_CMDS, ids=[s[0] for s in META_CMDS])
 def test_commands_preserve_meta(spec):
     name, *args = spec
-    wrapped = _wrap(bgr(40, 50), {"contours": ["c"], "tag": 1})
+    wrapped = wrap(bgr(40, 50), {"contours": ["c"], "tag": 1})
     out = registry.get(name)(wrapped, *args)    # direct call, no invoke
     assert isinstance(out, dict), name
     assert out["contours"] == ["c"] and out["tag"] == 1
@@ -45,7 +45,7 @@ def test_commands_preserve_meta(spec):
 
 def test_wrap_does_not_mutate_input():
     src = {"_image": bgr(40, 50), "a": 1}
-    out = _wrap(src)
+    out = wrap(src)
     out["b"] = 2
     assert "b" not in src
     out2 = registry.get("FIND_CONTOURS")(src)
@@ -132,7 +132,7 @@ def test_overlay_blend_compare_mixed_alpha_and_depth():
 
 
 def test_buffer_accepts_raw_and_wrapped():
-    ctx = {"checkpoints": {"raw": bgr(40, 50), "wrapped": _wrap(bgr(40, 50))}, "vars": {}}
+    ctx = {"checkpoints": {"raw": bgr(40, 50), "wrapped": wrap(bgr(40, 50))}, "vars": {}}
     overlay_raw = arr(run_command("OVERLAY", bgr(40, 50, seed=1), "raw", 0.5, ctx=ctx))
     overlay_wrapped = arr(run_command("OVERLAY", bgr(40, 50, seed=1), "wrapped", 0.5, ctx=ctx))
     assert np.array_equal(overlay_raw, overlay_wrapped)

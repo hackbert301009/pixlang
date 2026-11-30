@@ -22,7 +22,7 @@ def test_registry_copy_is_independent_and_keeps_bookkeeping():
     assert clone.get_info("ONE").shadowed.origin == "loader-a"
 
     clone.register("TWO", source="plugin_c")(lambda image: image)
-    clone.set_category("ONE", "Changed")
+    clone.get_info("ONE").category = "Changed"
     clone.unregister_source("plugin_b")
     assert "TWO" not in reg
     assert reg.get_info("ONE").source == "plugin_b"

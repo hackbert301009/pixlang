@@ -7,7 +7,7 @@ import pytest
 from helpers import bgr, gray
 
 from pixlang.commands import registry
-from pixlang.commands.builtin import _unwrap
+from pixlang.commands.image import unwrap
 from pixlang.executor import Executor
 from pixlang.parser.ast_nodes import Command, Pipeline
 
@@ -65,7 +65,7 @@ def test_find_contours_returns_meta():
     cv2.rectangle(img, (10, 10), (20, 20), 255, -1)
     fn = registry.get("FIND_CONTOURS")
     result = fn(img)
-    _, meta = _unwrap(result)
+    _, meta = unwrap(result)
     assert "contours" in meta
     assert len(meta["contours"]) >= 1
 
@@ -78,7 +78,7 @@ def test_draw_bounding_boxes_rgb_output():
     fn_db = registry.get("DRAW_BOUNDING_BOXES")
     after_contours = fn_fc(img)
     result = fn_db(after_contours)
-    out_img, _ = _unwrap(result)
+    out_img, _ = unwrap(result)
     # BGR output expected
     assert len(out_img.shape) == 3
 

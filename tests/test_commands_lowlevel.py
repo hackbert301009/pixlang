@@ -7,7 +7,7 @@ import pytest
 from helpers import arr, bgr, run_command
 
 from pixlang.commands import registry
-from pixlang.commands.builtin import _wrap
+from pixlang.commands.image import wrap
 from pixlang.executor import Executor
 from pixlang.parser import parse
 
@@ -50,7 +50,7 @@ def test_bitwise_constant_and_buffer():
     assert arr(run_command("BITWISE_AND", img, 0x0F)).tolist() == [[0b1010, 0x0F]]
     assert arr(run_command("BITWISE_OR", img, "0x01")).tolist() == [[0b10101011, 0xFF]]
     other = np.array([[0xFF, 0xFF]], np.uint8)
-    ctx = ctx_with(m=_wrap(other))
+    ctx = ctx_with(m=wrap(other))
     assert arr(run_command("BITWISE_XOR", img, "m", ctx=ctx)).tolist() == [[0b01010101, 0]]
     with pytest.raises(ValueError, match="fit"):
         run_command("BITWISE_AND", img, 300)
@@ -147,7 +147,7 @@ def test_channel_ops():
     assert rgba.shape[2] == 4 and (rgba[:, :, 3] == 255).all()
     assert arr(run_command("ADD_ALPHA", img[:, :, 0], 10)).shape[2] == 4
     assert arr(run_command("DROP_ALPHA", rgba)).shape[2] == 3
-    ctx = ctx_with(b=img[:, :, 0], g=(img[:, :, 1], {}), r=_wrap(img[:, :, 2]))
+    ctx = ctx_with(b=img[:, :, 0], g=(img[:, :, 1], {}), r=wrap(img[:, :, 2]))
     merged = arr(run_command("MERGE_CHANNELS", None, "b", "g", "r", ctx=ctx))
     np.testing.assert_array_equal(merged, img)
     with pytest.raises(ValueError, match="out of range"):

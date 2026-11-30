@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from helpers import bgr, gray
 
-from pixlang.commands.builtin import _unwrap, register_all
+from pixlang.commands.builtin import register_all
+from pixlang.commands.image import unwrap
 from pixlang.commands.registry import CommandRegistry
 from pixlang.plugins.loader import PluginLoader
 
@@ -155,14 +156,14 @@ class TestDenoisePlugin:
         fn = denoise_registry.get("BILATERAL")
         img = bgr(80, 80)
         result = fn(img, 9, 75, 75)
-        out, _ = _unwrap(result)
+        out, _ = unwrap(result)
         assert out.shape == img.shape
 
     def test_nlm_denoise_on_gray(self, denoise_registry):
         fn = denoise_registry.get("NLM_DENOISE")
         img = gray(60, 60)
         result = fn(img, 10.0, 7, 21)
-        out, _ = _unwrap(result)
+        out, _ = unwrap(result)
         assert len(out.shape) == 2
 
     def test_plugin_source_isolated_from_builtins(self, denoise_registry):
