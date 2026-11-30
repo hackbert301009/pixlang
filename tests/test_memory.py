@@ -1,6 +1,5 @@
-# tests/test_v5_memory.py
 """
-v0.5 language-core tests, part 4: buffers, pointers, low-level memory, loops.
+Buffers, pointers, low-level memory and loops.
 """
 import textwrap
 

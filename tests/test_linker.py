@@ -1,6 +1,5 @@
-# tests/test_v5_linker.py
 """
-v0.5 language-core tests, part 3: functions, modules and the linker.
+Functions, modules and the linker:
 
   - FUNC (command-style and expression), frames, GLOBAL, RETURN
   - recursion cap with call-stack trace

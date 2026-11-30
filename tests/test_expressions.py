@@ -1,6 +1,5 @@
-# tests/test_v5_expr.py
 """
-v0.5 language-core tests, part 2: foundation.
+Expression parser and expressions in statements:
 
   - source locations on nodes, caret diagnostics
   - Pratt expression parser: precedence, associativity, literals

@@ -1,5 +1,4 @@
-# tests/test_commands_v5.py
-"""v0.5 hardware-near commands on synthetic images."""
+"""Hardware-near commands on synthetic images."""
 import time
 
 import cv2

@@ -1,5 +1,4 @@
-# tests/test_v5_examples.py
-"""End-to-end: the v0.5 showcase examples run, link and lint cleanly."""
+"""End-to-end: the showcase examples run, link and lint cleanly."""
 from pathlib import Path
 
 import pytest
