@@ -540,12 +540,13 @@ class TestWithAndRoi:
         ex = run("ALLOC b 4 4\nSET k 2\nSET p &b[0:4, 0:4]\nWITH *p\nSET inner $k\nEND")
         assert ex.context["vars"]["inner"] == 2
 
-    def test_roi_unchanged_semantics(self):
-        img = np.full((100, 100, 3), 255, dtype=np.uint8)
+    def test_roi_unchanged_semantics(self, tmp_path):
+        import cv2
+        cv2.imwrite(str(tmp_path / "w.png"), np.full((100, 100, 3), 255, dtype=np.uint8))
         ex = Executor(registry=default_registry)
-        roi = parse("ROI 0 0 50 50\nINVERT\nROI_RESET").commands[0]
+        ex.run(parse(f'LOAD "{tmp_path / "w.png"}"\nROI 0 0 50 50\nINVERT\nROI_RESET'))
         from pixlang.commands.builtin import _unwrap
-        out, _ = _unwrap(ex._exec_roi(roi, img))
+        out, _ = _unwrap(ex.image)
         assert out[:50, :50].max() == 0 and out[50:, 50:].min() == 255
 
     def test_roi_with_buffer_vars(self):
