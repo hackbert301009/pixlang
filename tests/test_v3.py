@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from helpers import bgr, gray
 
 from pixlang.commands import registry as _global_registry
 from pixlang.commands.builtin import _unwrap, _wrap, register_all, register_v03
@@ -34,12 +35,6 @@ def reg():
     register_v03(r)
     return r
 
-
-def bgr(h=80, w=100):
-    return np.random.randint(0, 255, (h, w, 3), dtype=np.uint8)
-
-def gray(h=80, w=100):
-    return np.random.randint(0, 255, (h, w), dtype=np.uint8)
 
 def run_src(source, reg=None):
     """Parse and run source, return executor (for context inspection)."""
@@ -363,7 +358,7 @@ class TestNewCommandsV3:
 
     def test_resize_percent_preserves_meta(self, reg):
         fn = reg.get("RESIZE_PERCENT")
-        w  = _wrap(bgr())
+        w  = _wrap(bgr(80, 100))
         w["contours"] = ["c1"]
         result = fn(w, 50)
         _, meta = _unwrap(result)
@@ -372,24 +367,24 @@ class TestNewCommandsV3:
     def test_resize_percent_zero_raises(self, reg):
         fn = reg.get("RESIZE_PERCENT")
         with pytest.raises(ValueError, match="must be > 0"):
-            fn(bgr(), 0)
+            fn(bgr(80, 100), 0)
 
     def test_resize_percent_negative_raises(self, reg):
         fn = reg.get("RESIZE_PERCENT")
         with pytest.raises(ValueError):
-            fn(bgr(), -10)
+            fn(bgr(80, 100), -10)
 
     def test_histogram_save_creates_file(self, reg, tmp_path):
         fn   = reg.get("HISTOGRAM_SAVE")
         out  = tmp_path / "hist.png"
-        fn(bgr(), str(out))
+        fn(bgr(80, 100), str(out))
         assert out.exists()
         assert out.stat().st_size > 0
 
     def test_histogram_save_grayscale(self, reg, tmp_path):
         fn  = reg.get("HISTOGRAM_SAVE")
         out = tmp_path / "hist_gray.png"
-        fn(gray(), str(out))
+        fn(gray(80, 100), str(out))
         assert out.exists()
 
     def test_histogram_save_passthrough(self, reg, tmp_path):
@@ -403,7 +398,7 @@ class TestNewCommandsV3:
     def test_pipeline_stats_no_ctx(self, reg, capsys):
         """PIPELINE_STATS without context should print a warning, not crash."""
         fn = reg.get("PIPELINE_STATS")
-        fn(bgr(), _ctx=None)
+        fn(bgr(80, 100), _ctx=None)
         captured = capsys.readouterr()
         assert "No stats available" in captured.out
 
@@ -416,7 +411,7 @@ class TestNewCommandsV3:
                 "command_times": {"BLUR": [5.0, 6.0], "GRAYSCALE": [30.0]},
             }
         }
-        fn(bgr(), _ctx=ctx)
+        fn(bgr(80, 100), _ctx=ctx)
         out = capsys.readouterr().out
         assert "BLUR"      in out
         assert "GRAYSCALE" in out

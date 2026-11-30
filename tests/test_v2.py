@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from helpers import bgr, gray
 
 from pixlang.commands import registry as _base_registry
 from pixlang.commands.builtin import _unwrap, _wrap, register_all
@@ -32,14 +33,6 @@ def fresh_registry():
     r = CommandRegistry()
     register_all(r)
     return r
-
-
-def bgr(h=120, w=160):
-    return np.random.randint(0, 255, (h, w, 3), dtype=np.uint8)
-
-
-def gray(h=120, w=160):
-    return np.random.randint(0, 255, (h, w), dtype=np.uint8)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -78,7 +71,7 @@ class TestRegistryV2:
             return image
 
         fn = fresh_registry.get("GRAYSCALE")
-        fn(bgr())
+        fn(bgr(120, 160))
         assert called
 
     def test_plugin_source_label(self, fresh_registry):
@@ -109,7 +102,7 @@ class TestHeatmap:
 
     def test_heatmap_returns_bgr(self, fresh_registry):
         fn = fresh_registry.get("HEATMAP")
-        result = fn(gray(), "inferno")
+        result = fn(gray(120, 160), "inferno")
         img, _ = _unwrap(result)
         assert len(img.shape) == 3  # BGR output
         assert img.shape[2] == 3
@@ -117,25 +110,25 @@ class TestHeatmap:
     def test_heatmap_on_bgr_input(self, fresh_registry):
         """HEATMAP should accept a colour image (converts to gray internally)."""
         fn = fresh_registry.get("HEATMAP")
-        result = fn(bgr())
+        result = fn(bgr(120, 160))
         img, _ = _unwrap(result)
         assert len(img.shape) == 3
 
     def test_heatmap_all_colormaps(self, fresh_registry):
         fn = fresh_registry.get("HEATMAP")
         for cmap in ["jet", "inferno", "plasma", "hot", "cool", "rainbow", "viridis", "bone"]:
-            result = fn(gray(), cmap)
+            result = fn(gray(120, 160), cmap)
             img, _ = _unwrap(result)
             assert img.shape[2] == 3, f"Failed for colormap: {cmap}"
 
     def test_heatmap_invalid_colormap(self, fresh_registry):
         fn = fresh_registry.get("HEATMAP")
         with pytest.raises(ValueError, match="Unknown colormap"):
-            fn(gray(), "neon_rainbow_unicorn")
+            fn(gray(120, 160), "neon_rainbow_unicorn")
 
     def test_heatmap_preserves_metadata(self, fresh_registry):
         """Upstream metadata (e.g. contours) must survive HEATMAP."""
-        wrapped = _wrap(gray())
+        wrapped = _wrap(gray(120, 160))
         wrapped["contours"] = ["fake_contour"]
         fn = fresh_registry.get("HEATMAP")
         result = fn(wrapped)
@@ -155,14 +148,14 @@ class TestDrawText:
 
     def test_draw_text_returns_bgr(self, fresh_registry):
         fn = fresh_registry.get("DRAW_TEXT")
-        result = fn(bgr(), "Hello", 10, 30)
+        result = fn(bgr(120, 160), "Hello", 10, 30)
         img, _ = _unwrap(result)
         assert img.shape[2] == 3
 
     def test_draw_text_on_gray_converts(self, fresh_registry):
         """DRAW_TEXT on a grayscale image should auto-convert to BGR."""
         fn = fresh_registry.get("DRAW_TEXT")
-        result = fn(gray(), "test")
+        result = fn(gray(120, 160), "test")
         img, _ = _unwrap(result)
         assert len(img.shape) == 3
 
@@ -178,14 +171,14 @@ class TestDrawText:
     def test_draw_text_all_fonts(self, fresh_registry):
         fn = fresh_registry.get("DRAW_TEXT")
         for font in ["simplex", "plain", "duplex", "complex", "triplex", "small", "script"]:
-            result = fn(bgr(), "A", 10, 30, 1.0, 255, 255, 255, 2, font)
+            result = fn(bgr(120, 160), "A", 10, 30, 1.0, 255, 255, 255, 2, font)
             img, _ = _unwrap(result)
             assert img is not None
 
     def test_draw_text_invalid_font(self, fresh_registry):
         fn = fresh_registry.get("DRAW_TEXT")
         with pytest.raises(ValueError, match="Unknown font"):
-            fn(bgr(), "oops", 10, 30, 1.0, 255, 255, 255, 2, "comic_sans")
+            fn(bgr(120, 160), "oops", 10, 30, 1.0, 255, 255, 255, 2, "comic_sans")
 
     def test_draw_text_preserves_shape(self, fresh_registry):
         fn = fresh_registry.get("DRAW_TEXT")
@@ -211,7 +204,7 @@ class TestCheckpointOverlay:
     def test_checkpoint_stores_image(self, fresh_registry):
         ctx = self._make_ctx()
         fn = fresh_registry.get("CHECKPOINT")
-        img = bgr()
+        img = bgr(120, 160)
         fn(img, "snap", _ctx=ctx)
         assert "snap" in ctx["checkpoints"]
         saved, _ = ctx["checkpoints"]["snap"]
@@ -220,14 +213,14 @@ class TestCheckpointOverlay:
     def test_checkpoint_default_name(self, fresh_registry):
         ctx = self._make_ctx()
         fn = fresh_registry.get("CHECKPOINT")
-        fn(bgr(), _ctx=ctx)  # uses "default"
+        fn(bgr(120, 160), _ctx=ctx)  # uses "default"
         assert "default" in ctx["checkpoints"]
 
     def test_checkpoint_does_not_mutate_image(self, fresh_registry):
         """CHECKPOINT is a passthrough — it returns the image unchanged."""
         ctx = self._make_ctx()
         fn = fresh_registry.get("CHECKPOINT")
-        original = bgr()
+        original = bgr(120, 160)
         result = fn(original, "s", _ctx=ctx)
         assert result is original  # same object returned
 
@@ -235,7 +228,7 @@ class TestCheckpointOverlay:
         """Stored image must be a copy, not a reference."""
         ctx = self._make_ctx()
         fn = fresh_registry.get("CHECKPOINT")
-        img = bgr()
+        img = bgr(120, 160)
         fn(img, "s", _ctx=ctx)
         saved_before = ctx["checkpoints"]["s"][0].copy()
         img[:] = 0  # mutate original
@@ -273,7 +266,7 @@ class TestCheckpointOverlay:
         ctx = self._make_ctx()
         fn = fresh_registry.get("OVERLAY")
         with pytest.raises(RuntimeError, match="No checkpoint named"):
-            fn(bgr(), "ghost", 0.5, _ctx=ctx)
+            fn(bgr(120, 160), "ghost", 0.5, _ctx=ctx)
 
     def test_overlay_resizes_mismatched_checkpoint(self, fresh_registry):
         """OVERLAY should resize the checkpoint to match the current image."""
@@ -288,11 +281,11 @@ class TestCheckpointOverlay:
 
     def test_checkpoint_no_ctx_raises(self, fresh_registry):
         with pytest.raises(RuntimeError, match="context"):
-            fresh_registry.get("CHECKPOINT")(bgr(), "s", _ctx=None)
+            fresh_registry.get("CHECKPOINT")(bgr(120, 160), "s", _ctx=None)
 
     def test_overlay_no_ctx_raises(self, fresh_registry):
         with pytest.raises(RuntimeError, match="context"):
-            fresh_registry.get("OVERLAY")(bgr(), "s", 0.5, _ctx=None)
+            fresh_registry.get("OVERLAY")(bgr(120, 160), "s", 0.5, _ctx=None)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

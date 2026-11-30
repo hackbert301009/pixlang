@@ -41,6 +41,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from helpers import bgr, gray
 
 from pixlang.batch import register_batch_commands
 from pixlang.commands import registry as _global_registry
@@ -72,12 +73,6 @@ def reg():
     register_batch_commands(r)
     return r
 
-
-def bgr(h=80, w=100):
-    return np.random.randint(0, 255, (h, w, 3), dtype=np.uint8)
-
-def gray(h=80, w=100):
-    return np.random.randint(0, 255, (h, w), dtype=np.uint8)
 
 
 def _run(source, reg=None, pipeline_path=None):
@@ -300,11 +295,11 @@ class TestExecutorAssert:
         self._run_assert(reg, img, "height", "==", 120)
 
     def test_assert_channels_bgr(self, reg):
-        img = bgr()
+        img = bgr(80, 100)
         self._run_assert(reg, img, "channels", "==", 3)
 
     def test_assert_channels_gray(self, reg):
-        img = gray()
+        img = gray(80, 100)
         self._run_assert(reg, img, "channels", "==", 1)
 
     def test_assert_min(self, reg):
@@ -316,7 +311,7 @@ class TestExecutorAssert:
         self._run_assert(reg, img, "max", "<=", 255)
 
     def test_assert_contour_count(self, reg):
-        wrapped = _wrap(gray())
+        wrapped = _wrap(gray(80, 100))
         wrapped["contours"] = ["c1", "c2", "c3"]
         from pixlang.parser.ast_nodes import AssertStmt
         stmt = AssertStmt(subject="contour_count", op="==", expected=3, line=1)
@@ -351,7 +346,7 @@ class TestExecutorAssert:
         stmt = AssertStmt(subject="pixel_density", op="==", expected=1, line=1)
         ex = Executor(registry=reg)
         with pytest.raises(RuntimeError, match="Unknown subject"):
-            ex._exec_assert(stmt, bgr())
+            ex._exec_assert(stmt, bgr(80, 100))
 
     def test_assert_no_image_raises(self, reg):
         from pixlang.parser.ast_nodes import AssertStmt
@@ -484,7 +479,7 @@ class TestAutoGrop:
 
     def test_auto_crop_preserves_meta(self, reg):
         fn = reg.get("AUTO_CROP")
-        w  = _wrap(bgr())
+        w  = _wrap(bgr(80, 100))
         w["contours"] = ["c"]
         result = fn(w, 5)
         _, meta = _unwrap(result)
@@ -540,11 +535,11 @@ class TestCompare:
         ctx = {"checkpoints": {}, "vars": {}}
         fn  = reg.get("COMPARE")
         with pytest.raises(RuntimeError, match="No checkpoint"):
-            fn(bgr(), "ghost", _ctx=ctx)
+            fn(bgr(80, 100), "ghost", _ctx=ctx)
 
     def test_compare_no_ctx_raises(self, reg):
         with pytest.raises(RuntimeError):
-            reg.get("COMPARE")(bgr(), "ref", _ctx=None)
+            reg.get("COMPARE")(bgr(80, 100), "ref", _ctx=None)
 
 
 class TestBlend:
@@ -589,15 +584,15 @@ class TestBlend:
         assert out.max() <= 255
 
     def test_blend_invalid_mode_raises(self, reg):
-        ctx = self._ctx_with("s", bgr())
+        ctx = self._ctx_with("s", bgr(80, 100))
         fn  = reg.get("BLEND")
         with pytest.raises(ValueError, match="Unknown mode"):
-            fn(bgr(), "s", 0.5, "vortex_blend", _ctx=ctx)
+            fn(bgr(80, 100), "s", 0.5, "vortex_blend", _ctx=ctx)
 
     def test_blend_missing_checkpoint_raises(self, reg):
         ctx = {"checkpoints": {}, "vars": {}}
         with pytest.raises(RuntimeError, match="No checkpoint"):
-            reg.get("BLEND")(bgr(), "ghost", 0.5, "normal", _ctx=ctx)
+            reg.get("BLEND")(bgr(80, 100), "ghost", 0.5, "normal", _ctx=ctx)
 
     def test_blend_resizes_mismatched_checkpoint(self, reg):
         a   = bgr(50, 60)
@@ -657,7 +652,7 @@ class TestBatch:
 
     def test_save_each_auto_mkdir(self, tmp_path, reg):
         """SAVE_EACH must create the output directory if it doesn't exist."""
-        img = bgr()
+        img = bgr(80, 100)
         ctx = {
             "batch_current": tmp_path / "x.jpg",
             "batch_index":   0,
@@ -671,7 +666,7 @@ class TestBatch:
         assert (deep / "result.png").exists()
 
     def test_save_each_index_template(self, tmp_path, reg):
-        img = bgr()
+        img = bgr(80, 100)
         ctx = {
             "batch_current": tmp_path / "img.jpg",
             "batch_index":   4,
