@@ -5,6 +5,7 @@ Uses synthetic numpy arrays — no disk I/O required.
 """
 import numpy as np
 import pytest
+from helpers import bgr, gray
 
 from pixlang.commands import registry
 from pixlang.commands.builtin import _unwrap, _wrap
@@ -20,14 +21,6 @@ def _pipeline(*cmds) -> Pipeline:
     return p
 
 
-def _bgr_image(h=100, w=100):
-    return np.random.randint(0, 255, (h, w, 3), dtype=np.uint8)
-
-
-def _gray_image(h=100, w=100):
-    return np.random.randint(0, 255, (h, w), dtype=np.uint8)
-
-
 def _run(pipeline: Pipeline):
     Executor(registry=registry).run(pipeline)
 
@@ -35,21 +28,21 @@ def _run(pipeline: Pipeline):
 # ── Direct command tests ───────────────────────────────────────────────────────
 
 def test_grayscale_returns_2d():
-    img = _bgr_image()
+    img = bgr(100, 100)
     fn = registry.get("GRAYSCALE")
     result = fn(img)
     assert len(result.shape) == 2
 
 
 def test_resize_shape():
-    img = _bgr_image(200, 300)
+    img = bgr(200, 300)
     fn = registry.get("RESIZE")
     result = fn(img, 50, 80)
     assert result.shape[:2] == (80, 50)
 
 
 def test_threshold_binary():
-    img = _gray_image()
+    img = gray(100, 100)
     fn = registry.get("THRESHOLD")
     result = fn(img, 128)
     assert set(np.unique(result)).issubset({0, 255})
@@ -63,7 +56,7 @@ def test_invert():
 
 
 def test_blur_shape_preserved():
-    img = _bgr_image()
+    img = bgr(100, 100)
     fn = registry.get("BLUR")
     result = fn(img, 5)
     assert result.shape == img.shape
@@ -94,7 +87,7 @@ def test_draw_bounding_boxes_rgb_output():
 
 
 def test_canny_2d_output():
-    img = _bgr_image()
+    img = bgr(100, 100)
     fn = registry.get("CANNY")
     result = fn(img, 50, 150)
     assert len(result.shape) == 2

@@ -613,7 +613,7 @@ class TestBatch:
         paths = []
         for i in range(n):
             p = tmp_path / f"img_{i:02d}.jpg"
-            cv2.imwrite(str(p), np.random.randint(0, 255, (40, 60, 3), dtype=np.uint8))
+            cv2.imwrite(str(p), bgr(40, 60, seed=i))
             paths.append(p)
         return paths
 
