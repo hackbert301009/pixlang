@@ -6,7 +6,7 @@ import pytest
 from pixlang.commands import registry
 from pixlang.executor import Executor
 from pixlang.linter import Linter, Severity
-from pixlang.parser import PixRuntimeError, parse
+from pixlang.parser import PixAssertionError, PixRuntimeError, parse
 
 
 @pytest.fixture
@@ -46,6 +46,8 @@ def test_geometry_attributes_still_work(image_path):
 
 def test_contour_count_can_be_compared_in_an_expression(image_path):
     run_vars(f'LOAD "{image_path}"\nFIND_CONTOURS\nASSERT _.contour_count == 2\n')
+    with pytest.raises(PixAssertionError, match="contour_count == 3, but got 2"):
+        run_vars(f'LOAD "{image_path}"\nFIND_CONTOURS\nASSERT _.contour_count == 3\n')
 
 
 def test_contour_count_without_an_image_is_a_clear_error():

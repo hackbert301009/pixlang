@@ -72,8 +72,10 @@ class TestLexerEdgeCases:
         assert p.commands[1].line == 4
 
     def test_examples_parse(self):
-        for f in Path("examples").glob("*.pxl"):
-            parse(f.read_text(), filename=str(f))
+        files = sorted((Path(__file__).resolve().parent.parent / "examples").rglob("*.pxl"))
+        assert files, "no example pipelines found"
+        for f in files:
+            assert parse(f.read_text(), filename=str(f)).commands
 
     @pytest.mark.parametrize("src,expected", [
         (r'"a\"b"', 'a"b'), (r'"a\\b"', "a\\b"), (r'"x\ny"', "x\ny"),

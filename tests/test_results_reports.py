@@ -184,7 +184,7 @@ def test_unknown_report_format_is_rejected_up_front(spec):
 
 
 def test_extension_is_case_insensitive():
-    validate_report_spec("R.JSON")
+    assert validate_report_spec("R.JSON") == "json"
 
 
 def test_bad_template_field_is_a_readable_error(tmp_path):

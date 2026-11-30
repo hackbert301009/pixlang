@@ -20,7 +20,7 @@ from pixlang.commands.registry import CommandRegistry
 from pixlang.executor import Executor
 from pixlang.linker import LinkedProgram, Linker, link
 from pixlang.parser import PixLinkError, PixRuntimeError, PixSyntaxError, parse
-from pixlang.parser.ast_nodes import FuncDef, ImportStmt
+from pixlang.parser.ast_nodes import BreakStmt, ForBlock, FuncDef, ImportStmt
 
 
 def run(src, reg=None, path=None):
@@ -200,7 +200,10 @@ class TestFunctions:
 
     def test_break_inside_function_loop(self):
         src = "FUNC f()\nFOR i = 1 TO 10\nIF $i == 3\nBREAK\nENDIF\nEND\nRETURN $i\nENDFUNC"
-        parse(src)
+        (func,) = parse(src).commands
+        loop = func.body[0]
+        assert isinstance(loop, ForBlock)
+        assert isinstance(loop.body[0].body[0], BreakStmt)
 
 
 LIB = """\

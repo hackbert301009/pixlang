@@ -1,10 +1,15 @@
 """Builders and invokers shared by the command tests."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from pixlang.commands import registry
 from pixlang.commands.builtin import _unwrap
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SAMPLE_IMAGE = (REPO_ROOT / "examples" / "sample.jpg").as_posix()
 
 
 def bgr(h: int, w: int, seed: int = 0) -> np.ndarray:

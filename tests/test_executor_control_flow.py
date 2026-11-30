@@ -1,5 +1,6 @@
 """Variables, IF branches, REPEAT loops and $ITER."""
 import pytest
+from helpers import SAMPLE_IMAGE
 
 from pixlang.commands.builtin import register_all, register_v03
 from pixlang.commands.registry import CommandRegistry
@@ -28,20 +29,21 @@ def run_src(source, reg=None):
 class TestExecutorControlFlow:
 
     def test_set_stores_variable(self):
-        ex = run_src('LOAD "examples/sample.jpg"\nSET x 42')
+        ex = run_src(f'LOAD "{SAMPLE_IMAGE}"\nSET x 42')
         assert ex.context["vars"]["x"] == 42
 
     def test_set_string_variable(self):
-        ex = run_src('LOAD "examples/sample.jpg"\nSET mode "fast"')
+        ex = run_src(f'LOAD "{SAMPLE_IMAGE}"\nSET mode "fast"')
         assert ex.context["vars"]["mode"] == "fast"
 
     def test_var_ref_resolved_in_command(self, reg):
-        pipeline = parse("SET sz 3\nLOAD \"examples/sample.jpg\"\nBLUR $sz")
+        pipeline = parse(f"SET sz 3\nLOAD \"{SAMPLE_IMAGE}\"\nBLUR $sz")
         ex = Executor(registry=reg)
-        ex.run(pipeline)  # should not raise
+        ex.run(pipeline)
+        assert ex.context["vars"]["sz"] == 3
 
     def test_undefined_var_raises(self, reg):
-        pipeline = parse("LOAD \"examples/sample.jpg\"\nBLUR $undefined_var")
+        pipeline = parse(f"LOAD \"{SAMPLE_IMAGE}\"\nBLUR $undefined_var")
         ex = Executor(registry=reg)
         with pytest.raises(RuntimeError, match="undefined_var"):
             ex.run(pipeline)
@@ -55,7 +57,7 @@ class TestExecutorControlFlow:
 
         pipeline = parse(
             "SET x 5\n"
-            "LOAD \"examples/sample.jpg\"\n"
+            f"LOAD \"{SAMPLE_IMAGE}\"\n"
             "IF x == 5\n"
             "PROBE_CMD\n"
             "ENDIF\n"
@@ -72,7 +74,7 @@ class TestExecutorControlFlow:
 
         pipeline = parse(
             "SET x 5\n"
-            "LOAD \"examples/sample.jpg\"\n"
+            f"LOAD \"{SAMPLE_IMAGE}\"\n"
             "IF x == 99\n"
             "PROBE_CMD2\n"
             "ENDIF\n"
@@ -80,19 +82,20 @@ class TestExecutorControlFlow:
         Executor(registry=reg).run(pipeline)
         assert not executed, "Body should be skipped when condition is false"
 
-    def test_if_operators(self, reg):
-        results = {}
-        for op, _expected in [("==", True), ("!=", False), (">", False),
-                              ("<", True), (">=", True), ("<=", True)]:
-            count = []
-            @reg.register(f"PROBE_{op.replace('=','E').replace('<','L').replace('>','G')}",
-                          source="test")
-            def _p(image, _count=count):
-                _count.append(1)
-                return image
+    @pytest.mark.parametrize("op,fires", [
+        ("==", True), ("!=", False), (">", False), ("<", False), (">=", True), ("<=", True),
+    ])
+    def test_if_operators(self, reg, op, fires):
+        hits = []
 
-            # x=5, compare to 5 — only == >= <= should fire
-            pass  # covered by integration below
+        @reg.register("PROBE_OP", source="test")
+        def _probe(image):
+            hits.append(op)
+            return image
+
+        Executor(registry=reg).run(parse(
+            f'SET x 5\nLOAD "{SAMPLE_IMAGE}"\nIF x {op} 5\nPROBE_OP\nENDIF\n'))
+        assert bool(hits) is fires
 
     def test_repeat_runs_n_times(self, reg):
         call_count = []
@@ -102,7 +105,7 @@ class TestExecutorControlFlow:
             return image
 
         pipeline = parse(
-            "LOAD \"examples/sample.jpg\"\n"
+            f"LOAD \"{SAMPLE_IMAGE}\"\n"
             "REPEAT 4\n"
             "COUNT_CMD\n"
             "END\n"
@@ -119,7 +122,7 @@ class TestExecutorControlFlow:
             return image
 
         pipeline = parse(
-            "LOAD \"examples/sample.jpg\"\n"
+            f"LOAD \"{SAMPLE_IMAGE}\"\n"
             "REPEAT 3\n"
             "CAPTURE_ITER\n"
             "END\n"
@@ -136,7 +139,7 @@ class TestExecutorControlFlow:
             return image
 
         pipeline = parse(
-            "LOAD \"examples/sample.jpg\"\n"
+            f"LOAD \"{SAMPLE_IMAGE}\"\n"
             "REPEAT 0\n"
             "NEVER_CMD\n"
             "END\n"
@@ -153,7 +156,7 @@ class TestExecutorControlFlow:
 
         pipeline = parse(
             "SET n 3\n"
-            "LOAD \"examples/sample.jpg\"\n"
+            f"LOAD \"{SAMPLE_IMAGE}\"\n"
             "REPEAT $n\n"
             "LOOP_COUNT\n"
             "END\n"
@@ -163,7 +166,7 @@ class TestExecutorControlFlow:
 
     def test_stats_populated(self, reg):
         pipeline = parse(
-            "LOAD \"examples/sample.jpg\"\n"
+            f"LOAD \"{SAMPLE_IMAGE}\"\n"
             "GRAYSCALE\n"
             "BLUR 5\n"
         )

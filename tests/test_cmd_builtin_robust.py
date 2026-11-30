@@ -133,8 +133,12 @@ def test_overlay_blend_compare_mixed_alpha_and_depth():
 
 def test_buffer_accepts_raw_and_wrapped():
     ctx = {"checkpoints": {"raw": bgr(40, 50), "wrapped": _wrap(bgr(40, 50))}, "vars": {}}
-    run_command("OVERLAY", bgr(40, 50), "raw", 0.5, ctx=ctx)
-    run_command("BLEND", bgr(40, 50), "wrapped", 0.5, ctx=ctx)
+    overlay_raw = arr(run_command("OVERLAY", bgr(40, 50, seed=1), "raw", 0.5, ctx=ctx))
+    overlay_wrapped = arr(run_command("OVERLAY", bgr(40, 50, seed=1), "wrapped", 0.5, ctx=ctx))
+    assert np.array_equal(overlay_raw, overlay_wrapped)
+    blend_raw = arr(run_command("BLEND", bgr(40, 50, seed=1), "raw", 0.5, ctx=ctx))
+    blend_wrapped = arr(run_command("BLEND", bgr(40, 50, seed=1), "wrapped", 0.5, ctx=ctx))
+    assert np.array_equal(blend_raw, blend_wrapped)
 
 
 def test_crop_clamps_and_errors():
@@ -158,8 +162,9 @@ def test_invalid_args_raise(spec):
 
 
 def test_even_kernels_round_up():
-    run_command("BLUR", bgr(40, 50), 4)
-    run_command("ADAPTIVE_THRESHOLD", bgr(40, 50), 4)
+    img = bgr(40, 50)
+    for name in ("BLUR", "ADAPTIVE_THRESHOLD"):
+        assert np.array_equal(arr(run_command(name, img, 4)), arr(run_command(name, img, 5)))
 
 
 def test_save_needs_extension_and_creates_dirs(tmp_path):

@@ -5,7 +5,7 @@ import onnx_builders as models
 import pytest
 
 from pixlang.commands import registry
-from pixlang.executor import Executor
+from pixlang.executor import Executor, Verdict
 from pixlang.linter import Linter, Severity
 from pixlang.parser import PixAssertionError, PixRuntimeError, parse
 
@@ -29,7 +29,8 @@ def run(paths, body):
 
 
 def test_assert_reads_the_number_of_detections(paths):
-    run(paths, 'INFER "MODEL"\nASSERT detection_count == 2')
+    ex = run(paths, 'INFER "MODEL"\nASSERT detection_count == 2')
+    assert ex.verdict is Verdict.PASS and ex.results == ()
 
 
 def test_a_failed_assert_names_the_count(paths):
@@ -54,7 +55,10 @@ def test_the_count_is_zero_before_any_inference(paths):
 
 
 def test_the_attribute_form_works_in_expressions(paths):
-    run(paths, 'INFER "MODEL"\nASSERT _.detection_count + 1 == 3')
+    ex = run(paths, 'INFER "MODEL"\nASSERT _.detection_count + 1 == 3')
+    assert ex.verdict is Verdict.PASS and ex.results == ()
+    with pytest.raises(PixAssertionError):
+        run(paths, 'INFER "MODEL"\nASSERT _.detection_count + 1 == 4')
 
 
 def test_without_an_image_it_is_a_clear_error():

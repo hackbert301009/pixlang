@@ -1,6 +1,8 @@
 """Context injection into commands that take _ctx."""
 from pathlib import Path
 
+from helpers import SAMPLE_IMAGE
+
 from pixlang.executor import Executor
 from pixlang.parser import parse
 
@@ -11,7 +13,7 @@ class TestExecutorContext:
         """CHECKPOINT in a pipeline should have access to executor context."""
         from pixlang.commands import registry
         pipeline = parse('\n'.join([
-            'LOAD "examples/sample.jpg"',
+            f'LOAD "{SAMPLE_IMAGE}"',
             'GRAYSCALE',
             'CHECKPOINT "before_thresh"',
             'THRESHOLD_OTSU',
@@ -29,7 +31,7 @@ class TestExecutorContext:
         """HEATMAP pipeline runs fully and produces a file."""
         from pixlang.commands import registry
         pipeline = parse('\n'.join([
-            'LOAD "examples/sample.jpg"',
+            f'LOAD "{SAMPLE_IMAGE}"',
             'GRAYSCALE',
             'HEATMAP "inferno"',
             'DRAW_TEXT "HEAT MAP" 10 30 1.0 255 255 255',

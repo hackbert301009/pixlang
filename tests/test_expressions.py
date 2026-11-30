@@ -228,6 +228,8 @@ class TestExpressionStatements:
     def test_assert_variable_before_image_subject(self):
         # variable named width wins over the image subject
         run("SET width 640\nASSERT width == 640")
+        with pytest.raises(PixAssertionError, match="640"):
+            run("SET width 640\nASSERT width == 641")
 
     def test_assert_image_subject(self):
         ex = Executor(registry=default_registry)
