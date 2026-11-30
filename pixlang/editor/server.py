@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, make_response, request
 
 from pixlang.commands import registry as pxl_registry
-from pixlang.commands.confine import PathGuard
+from pixlang.commands.confine import PathGuard, is_within
 from pixlang.commands.registry import CommandInfo, CommandRegistry
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.linter import Linter
@@ -82,7 +82,6 @@ from .payload import (  # noqa: F401  (re-exported: tests and embedders import t
     ResultStore,
     _gate_info,
     _image_to_b64,
-    _is_within,
     _pipeline_body,
     build_run_payload,
     empty_run_payload,
@@ -557,7 +556,7 @@ def _command_meta(info: Any) -> dict:
     if not usage:
         usage = info.name + "".join(
             f" [{p['name']}]" if p["optional"] else f" {p['name']}" for p in params)
-    category = getattr(info, "category", None) or _CMD_TO_CATEGORY.get(info.name, "Other")
+    category = info.category or "Other"
     doc_body = "\n".join(lines[1:]) if len(lines) > 1 else ""
     return {
         "name": info.name,
@@ -747,7 +746,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or "\x00" in rel:
             return None
         p = (root / rel).resolve()
-        if not _is_within(p, root) or p.suffix.lower() != ".pxl":
+        if not is_within(p, root) or p.suffix.lower() != ".pxl":
             return None
         if must_exist and not p.is_file():
             return None
@@ -767,7 +766,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
 
     def _listed(p: Path) -> bool:
         """A symlink that leads out of the workspace (or nowhere) is not a workspace file."""
-        return p.is_file() and _is_within(p, root)
+        return p.is_file() and is_within(p, root)
 
     def _locate(data: dict) -> tuple[Path | None, PathGuard]:
         """Where does a request's pipeline "live", and what may it touch?"""

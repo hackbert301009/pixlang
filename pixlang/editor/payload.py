@@ -14,6 +14,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from pixlang.commands.confine import is_within
 from pixlang.commands.image import to_display, unwrap
 from pixlang.commands.limits import ArrayLimits
 from pixlang.executor.capture import CapturingExecutor
@@ -192,21 +193,13 @@ class ResultStore:
         return data
 
 
-def _is_within(p: Path, root: Path) -> bool:
-    try:
-        p.resolve().relative_to(root.resolve())
-        return True
-    except ValueError:
-        return False
-
-
 def _same_file(a: str | os.PathLike, b: Path | None) -> bool:
     return b is not None and Path(a).resolve() == b.resolve()
 
 
 def _display_path(file: str, root: Path) -> str:
     p = Path(file)
-    return p.resolve().relative_to(root).as_posix() if _is_within(p, root) else p.name
+    return p.resolve().relative_to(root).as_posix() if is_within(p, root) else p.name
 
 
 def _gate_info(kind: str, message: Any) -> dict:
@@ -339,5 +332,5 @@ def build_run_payload(*, run_id: str, executor: CapturingExecutor, code: str,
         "error_info": info,
         "plugin_errors": plugin_errors,
         "file": (pipeline_path.resolve().relative_to(root.resolve()).as_posix()
-                 if pipeline_path is not None and _is_within(pipeline_path, root) else None),
+                 if pipeline_path is not None and is_within(pipeline_path, root) else None),
     }
