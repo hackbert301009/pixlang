@@ -1,5 +1,4 @@
 """End-to-end: the showcase examples run, link and lint cleanly."""
-from pathlib import Path
 
 import pytest
 from helpers import REPO_ROOT

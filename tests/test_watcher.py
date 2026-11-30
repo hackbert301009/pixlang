@@ -1,6 +1,5 @@
 """Watcher: run_once and change detection."""
 import os
-import time
 
 import pytest
 
@@ -84,7 +83,6 @@ class TestWatcher:
 
         assert not w._changed()             # no change yet
 
-        time.sleep(0.05)
         pxl.write_text(f'LOAD "{img_path}"\nGRAYSCALE\nSAVE "{tmp_path}/o.png"\n')
         os.utime(pxl, None)                 # force mtime bump
 
