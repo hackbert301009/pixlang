@@ -980,9 +980,22 @@ class Executor:
         # coordinates of the whole image mean nothing inside the crop
         roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
+        whole_image = self.image
         self.image = roi_image
-        with self.origins.region(stmt.line, stmt.file):
-            self._exec_block(stmt.body)
+        leaving: Optional[_Signal] = None
+        finished = False
+        try:
+            with self.origins.region(stmt.line, stmt.file):
+                try:
+                    self._exec_block(stmt.body)
+                except _Signal as sig:
+                    # BREAK, CONTINUE and RETURN end the block early; the region is
+                    # pasted back as if the body had finished, then the signal goes on
+                    leaving = sig
+            finished = True
+        finally:
+            if not finished:
+                self.image = whole_image    # an error must not leave the crop as the image
         processed_region, processed_meta = unwrap(self.image)
 
         canvas = img.copy()
@@ -1001,6 +1014,8 @@ class Executor:
         if found and not resized:
             result.update(translate_geometry(found, x1, y1))
         self.image = result
+        if leaving is not None:
+            raise leaving
 
     def _do_frame(self, stmt: FrameBlock) -> None:
         x, y = (memory.to_python(self._resolve(v)) for v in (stmt.x, stmt.y))
@@ -1088,9 +1103,13 @@ class Executor:
 
         saved = self.image
         self.image = wrap(view.copy())
+        leaving: Optional[_Signal] = None
         try:
             with self.origins.region(stmt.line, stmt.file):
-                self._exec_block(stmt.body)
+                try:
+                    self._exec_block(stmt.body)
+                except _Signal as sig:
+                    leaving = sig       # the region is written back before it goes on
             result, _meta = unwrap(self.image)
         finally:
             produced = self.image
@@ -1106,6 +1125,8 @@ class Executor:
                 result = result.reshape(view.shape)
         view[...] = memory.store_cast(view, result)
         del produced
+        if leaving is not None:
+            raise leaving
 
     def _make_ref(self, node: Any, at: Any) -> Ref:
         """``&name`` / ``&name[...]`` → pointer."""

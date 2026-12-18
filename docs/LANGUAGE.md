@@ -251,6 +251,12 @@ image value (PX015). Details and the report schema: [RESULTS.md](RESULTS.md).
 `ROI` clamps to the image, converts gray/colour mismatches, resizes a body
 result back to the region, and merges metadata exactly as in v0.4.
 
+`BREAK`, `CONTINUE` and `RETURN` inside a `ROI` or `WITH` leave the block as
+if the body had ended there: the region the body produced so far is pasted
+back (metadata moved as at `ROI_RESET`), `_` is the whole image again, and
+only then does the loop or function end. An error inside a `ROI` also restores
+`_` to the whole image, so a debugger sees it, but pastes nothing back.
+
 ### FRAME
 
 `FRAME x y` ... `END` makes the positions in its body relative to an origin,
