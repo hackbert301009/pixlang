@@ -29,6 +29,19 @@ class PathConfinementError(PermissionError):
     """A path leaves the allowed directories or is not an ordinary file."""
 
 
+def is_utf8_path(path: Union[str, os.PathLike[str]]) -> bool:
+    """Whether the file name survives a round trip through UTF-8.
+
+    A name with a stray byte reaches Python as a lone surrogate, and no tool
+    downstream (reports, JSON, the browser) can carry it faithfully.
+    """
+    try:
+        os.fsencode(path).decode("utf-8")
+    except UnicodeError:
+        return False
+    return True
+
+
 def confine(path: Union[str, os.PathLike[str]], roots: Iterable[Path], mode: str = "read",
             *, base: Optional[Path] = None, area: str = "the allowed directories") -> Path:
     """Resolve *path* (symlinks included) and make sure it lies under one of *roots*.
@@ -41,6 +54,8 @@ def confine(path: Union[str, os.PathLike[str]], roots: Iterable[Path], mode: str
     text = os.fspath(path)
     if "\0" in text:
         raise PathConfinementError(f"path {text!r} contains a NUL byte")
+    if not is_utf8_path(text):
+        raise PathConfinementError(f"path {text!r} is not valid UTF-8; rename the file")
     candidate = Path(text)
     if base is not None and not candidate.is_absolute():
         candidate = Path(base) / candidate

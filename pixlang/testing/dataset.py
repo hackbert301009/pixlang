@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
+from pixlang.commands.confine import is_utf8_path
 from pixlang.executor.results import Verdict
 
 PASS_FOLDER = "pass"
@@ -50,6 +51,10 @@ def collect_samples(dataset: Path) -> List[Sample]:
                for name, expected in folders
                for path in sorted((dataset / name).iterdir())
                if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES]
+    for sample in samples:
+        if not is_utf8_path(sample.path):
+            raise DatasetError(f"File name {str(sample.path)!r} is not valid UTF-8; rename the file "
+                               f"(reports and expectations cannot carry it).")
     if not samples:
         raise DatasetError(f"Dataset {str(dataset)!r} contains no images "
                            f"(looked for {PASS_FOLDER}/* and {FAIL_FOLDER}/*).")

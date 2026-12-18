@@ -12,6 +12,8 @@ import glob
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List
 
+from .confine import is_utf8_path
+from .errors import CommandError
 from .image import read_image, require_image, unwrap, write_image
 from .limits import check_image_file
 
@@ -143,5 +145,9 @@ def expand_pattern(pattern: str, base_dir: Any = ".") -> List[Path]:
     """Expand *pattern* (relative to *base_dir* unless absolute); sorted, files only."""
     p = Path(str(pattern)).expanduser()
     resolved = p if p.is_absolute() else Path(base_dir) / p
-    return sorted(Path(m) for m in glob.glob(str(resolved), recursive=True)
-                  if Path(m).is_file())
+    found = sorted(Path(m) for m in glob.glob(str(resolved), recursive=True)
+                   if Path(m).is_file())
+    for match in found:
+        if not is_utf8_path(match):
+            raise CommandError("LOAD_GLOB", f"file name {str(match)!r} is not valid UTF-8; rename the file")
+    return found
