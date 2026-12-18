@@ -550,6 +550,8 @@ def _cmd_new(name: str):
     import cv2
     import numpy as np
 
+    from pixlang.commands.image import write_image
+
     S = Style()
     slug = name.lower().replace(" ", "_")
     root = Path(slug)
@@ -564,7 +566,7 @@ def _cmd_new(name: str):
     canvas = np.full((480, 640, 3), 30, np.uint8)
     cv2.circle(canvas, (180, 240), 90, (60, 180, 255), -1)
     cv2.rectangle(canvas, (360, 140), (560, 340), (255, 200, 60), -1)
-    cv2.imwrite(str(root / "images" / "input.png"), canvas)
+    write_image("new", str(root / "images" / "input.png"), canvas)
 
     safe_title = name.replace('"', "'")
     pipeline_content = f"""\

@@ -40,6 +40,7 @@ from .image import (
     float_max,
     from_float01,
     merge_alpha,
+    read_image,
     require_image,
     split_alpha,
     to_float01,
@@ -114,7 +115,7 @@ def register_all(r: CommandRegistry):
     def cmd_load(image, path: str):
         """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
         check_image_file("LOAD", str(path))
-        img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+        img = read_image(path)
         if img is None:
             hint = "" if Path(path).exists() else " (file does not exist)"
             raise FileNotFoundError(f"[LOAD] Could not read image: {path!r}{hint}")

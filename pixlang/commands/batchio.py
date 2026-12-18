@@ -12,9 +12,7 @@ import glob
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List
 
-import cv2
-
-from .image import require_image, unwrap, write_image
+from .image import read_image, require_image, unwrap, write_image
 from .limits import check_image_file
 
 if TYPE_CHECKING:
@@ -73,7 +71,7 @@ def register_batch_commands(registry: CommandRegistry) -> None:
         update_batch_ctx(_ctx, current, index)
 
         check_image_file("LOAD_GLOB", str(current))
-        loaded = cv2.imread(str(current), cv2.IMREAD_UNCHANGED)
+        loaded = read_image(current)
         if loaded is None:
             raise OSError(f"[LOAD_GLOB] Cannot read: {current}")
         return loaded

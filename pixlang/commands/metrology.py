@@ -23,7 +23,7 @@ from pixlang.memory import make_slot_entry
 
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
 from .errors import CommandError
-from .image import require_image, unwrap, value_max
+from .image import read_image, require_image, unwrap, value_max
 from .limits import check_array, check_image_file
 
 CATEGORIES.update({
@@ -347,7 +347,7 @@ def register(r):
         if any(p is not None for p in rect) and any(p is None for p in rect):
             raise CommandError("FIND_TEMPLATE", "give all four of search_x search_y search_w search_h or none")
         check_image_file("FIND_TEMPLATE", str(path))
-        tpl_img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+        tpl_img = read_image(path)
         if tpl_img is None:
             hint = "" if Path(path).exists() else " (file does not exist)"
             raise FileNotFoundError(f"[FIND_TEMPLATE] Could not read template image: {path!r}{hint}")

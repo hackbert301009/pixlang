@@ -1,6 +1,9 @@
 """Builders and invokers shared by the command tests."""
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -34,3 +37,31 @@ def run_command(name, image, *args, ctx=None):
 def arr(result) -> np.ndarray:
     """The pixel array of a command result, whether or not it carries metadata."""
     return unwrap(result)[0]
+
+
+def run_isolated(code: str, *args: str, timeout: float = 60.0, memory_mb: int = 0,
+                 cwd=None) -> subprocess.CompletedProcess[str]:
+    """Run Python *code* in a child process so a native crash or runaway fails one test.
+
+    ``memory_mb`` caps the child's address space; a timeout raises like any hung test.
+    """
+    env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
+    preexec = None
+    if memory_mb:
+        def preexec():
+            import resource
+            limit = memory_mb * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True,
+                          timeout=timeout, env=env, cwd=cwd, preexec_fn=preexec)
+
+
+def odd_named_file(folder: Path, raw_name: bytes = b"bad\xff.png") -> Path:
+    """A file whose name is not valid UTF-8, or skip the test where the filesystem refuses it."""
+    import pytest
+    path = Path(os.fsdecode(os.fsencode(folder) + b"/" + raw_name))
+    try:
+        path.write_bytes(b"")
+    except OSError:
+        pytest.skip("the filesystem does not accept non-UTF-8 file names")
+    return path

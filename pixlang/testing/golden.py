@@ -8,6 +8,7 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
+from pixlang.commands.image import read_image
 from pixlang.testing.dataset import Sample
 
 GOLDEN_SUFFIX = ".png"
@@ -68,7 +69,7 @@ class GoldenStore:
             return GoldenOutcome("failed", "the pipeline left no image to compare with the golden")
         actual = as_stored(actual)
         path = self.path_for(sample)
-        expected = cv2.imread(str(path), cv2.IMREAD_UNCHANGED) if path.is_file() else None
+        expected = read_image(path) if path.is_file() else None
         if self.update:
             return self._update(path, actual, expected)
         if expected is None:
