@@ -120,6 +120,13 @@ finish (an `ASSERT` stopped it or it errored); its verdict is reported as
 usual. Verdicts, `--expect` and `--golden` are independent and all apply in one
 run.
 
+Golden and artifact files are never written through a symbolic link: a link
+at `golden/pass/a.png`, or a link as the `pass` / `fail` folder, fails that
+image with a message naming the link, and nothing outside the golden or
+artifacts directory is touched (the directory you name may itself be a link).
+Files are written to a temporary name and renamed, so an interrupted run does
+not leave half a PNG.
+
 ## Repeatability: `--repeat N`
 
 Each image runs N times in the same process. All runs must agree on the

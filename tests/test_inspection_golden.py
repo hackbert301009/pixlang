@@ -137,3 +137,53 @@ def test_two_inputs_with_one_name_would_share_a_golden(tmp_path):
     cv2.imwrite(str(bars / "pass" / "bar_00_w60.jpg"), np.zeros((20, 20), np.uint8))
     with pytest.raises(DatasetError, match="share the name"):
         run_dataset(BAR_PIPELINE, bars, golden=tmp_path / "golden")
+
+
+@pytest.fixture
+def victim(tmp_path):
+    path = tmp_path / "victim.txt"
+    path.write_text("precious")
+    return path
+
+
+def test_update_never_writes_through_a_symlinked_golden_file(bars, pipeline, tmp_path, victim):
+    golden = tmp_path / "golden"
+    (golden / "pass").mkdir(parents=True)
+    (golden / "pass" / "bar_00_w60.png").symlink_to(victim)
+    result = run_dataset(pipeline, bars, golden=golden, update_golden=True)
+    assert victim.read_text() == "precious"
+    assert result.exit_code == 1
+    assert any("symbolic link" in m for m in messages(result))
+
+
+def test_update_never_writes_into_a_symlinked_golden_folder(bars, pipeline, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    golden = tmp_path / "golden"
+    golden.mkdir()
+    (golden / "pass").symlink_to(elsewhere, target_is_directory=True)
+    result = run_dataset(pipeline, bars, golden=golden, update_golden=True)
+    assert list(elsewhere.iterdir()) == []
+    assert any("symbolic link" in m for m in messages(result))
+
+
+def test_artifacts_are_not_written_through_symlinks(bars, tmp_path, victim):
+    golden, artifacts = tmp_path / "golden", tmp_path / "artifacts"
+    run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True)
+    (artifacts / "pass").mkdir(parents=True)
+    (artifacts / "pass" / "bar_00_w60.actual.png").symlink_to(victim)
+    dim = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 2\n", "dim.pxl")
+    result = run_dataset(dim, bars, golden=golden, artifacts=artifacts)
+    assert victim.read_text() == "precious"
+    assert result.exit_code == 1 and any("symbolic link" in m for m in messages(result))
+
+
+def test_artifact_folder_symlink_is_not_followed(bars, tmp_path):
+    golden, artifacts, elsewhere = tmp_path / "golden", tmp_path / "artifacts", tmp_path / "elsewhere"
+    run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True)
+    artifacts.mkdir()
+    elsewhere.mkdir()
+    (artifacts / "pass").symlink_to(elsewhere, target_is_directory=True)
+    dim = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 2\n", "dim.pxl")
+    run_dataset(dim, bars, golden=golden, artifacts=artifacts)
+    assert list(elsewhere.iterdir()) == []
