@@ -320,9 +320,10 @@ back, so a result can be used as the origin of the next frame.
 * **`BREAK`, `CONTINUE`, `RETURN` and errors** leave the block like any other
   and restore the origin.
 * The origin must be two finite numbers; `NaN`, infinity, text and booleans
-  are errors. A failed locate gives -1 -1 (`$tpl_found` is 0) and that is a
-  perfectly valid origin, so test `$tpl_found` before the block; the linter
-  warns (PX016) when the origin uses a result that can be -1 without that test.
+  are errors. A failed locate leaves `$tpl_x` and `$tpl_y` NaN, so the block
+  stops with an error that names the variable and says the template was not
+  found; test `$tpl_found` before the block to branch instead. The linter
+  warns (PX016) when the origin uses a result that can be NaN without that test.
 * The block does not follow geometry changes made inside it: after a `CROP`
   the picture has new coordinates, but the origin stays where it was.
 * **Rotation is not supported.** The origin only translates. `FRAME x y angle`
@@ -611,7 +612,7 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX013 | warning | a `SET` value is a bare image property or command name |
 | PX014 | warning | the same `MEASURE` name twice in one block |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
-| PX016 | warning | a "nothing found" result (`-1`) is used without the test that says whether it is real |
+| PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
 | PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
@@ -624,10 +625,11 @@ Commands declare the variables they write (`CALIPER` writes `cal_n`,
 error before it. The same declarations feed the editor's autocomplete.
 
 PX016 covers three ways of reading a missing value as a real one. `CALIPER` with
-`min_edges 0` no longer stops when there is no edge and reports `cal_dist -1`,
-which passes `ASSERT $cal_dist < 6.1`; the rule asks for a read of `$cal_n`
-after the call. `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
-`$tpl_cy` are `-1` and `$tpl_score` is whatever scored best when nothing was
+`min_edges 0` does not stop when there is no edge and reports `cal_dist` as
+NaN, which `CHECK` and `ASSERT` refuse; the rule asks for a read of `$cal_n`
+after the call so that the pipeline decides what a missing edge means.
+`FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
+`$tpl_cy` are NaN and `$tpl_score` is whatever scored best when nothing was
 found, so using any of them needs a read of `$tpl_found` after the call.
 `DETECTIONS_TO_VARS` writes zeros and an empty label when nothing was found,
 so using `$det_best_x` and its siblings needs a read of `$det_count` (or of the
@@ -810,12 +812,20 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   an error, never silently clamped. Coordinates are relative to the current
   image (inside `ROI` that is the cropped region) and, inside a `FRAME`, to the
   frame origin; results are always in image coordinates.
-* **Missing results** are never `NaN`: positions are `-1` (real edge
-  positions are at least 0.5) and scores `0`. `CALIPER` raises when it finds
-  fewer than `min_edges` edges (default 1), so a lost part stops the run;
-  use `min_edges 0` to branch on `cal_n` instead, and then test `cal_n`
-  before comparing a position (`cal_dist < 6.1` is true for a missing `-1`).
-  `FIND_TEMPLATE` reports `tpl_found = 0`.
+* **Missing results are `NaN`.** A value that could not be measured (an edge
+  position, a distance, an edge score, the position of a template that was not
+  found) is NaN, never a number such as `-1` that a limit could accept.
+  `CALIPER` raises when it finds fewer than `min_edges` edges (default 1), so
+  a lost part stops the run; use `min_edges 0` to branch on `cal_n` instead.
+  `FIND_TEMPLATE` reports `tpl_found = 0` and NaN positions. Every ordinary
+  comparison with NaN is false, but `!=` and `not (a > 6)` would be true, so a
+  `CHECK` or `ASSERT` whose evaluated operands include a NaN always fails with
+  `operand is not a number: cal_dist_mm (no edge pair was found)`. `MEASURE`
+  of a NaN records it (JSON `null`, CSV empty cell, `NaN` on the console with a
+  warning marker) and does not change the verdict by itself; `IF` with a NaN
+  is simply false. `FRAME` with a NaN origin is an error that names the
+  variable. `DETECTIONS_TO_VARS` is the exception: it keeps `0` and an empty
+  label, so test its `_count`.
 * **Calibration.** `CALIBRATE` / `CALIBRATE_FROM` define `mm_per_px` and
   `px_per_mm`. A command that measures a length (`CALIPER`) also writes a
   `..._mm` variable while `mm_per_px` is defined; blob analysis writes

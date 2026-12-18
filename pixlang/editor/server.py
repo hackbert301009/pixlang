@@ -22,6 +22,7 @@ import inspect
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -35,6 +36,7 @@ from typing import Any, Iterable
 from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, jsonify, make_response, request
+from flask.json.provider import DefaultJSONProvider
 
 from pixlang.commands import registry as pxl_registry
 from pixlang.commands.confine import PathGuard, is_within
@@ -584,6 +586,24 @@ SAVE "out/result.png"
 
 
 
+def _finite(value: Any) -> Any:
+    """*value* with every NaN or infinity replaced by ``None``: the bare tokens are not JSON."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
+class _StrictJsonProvider(DefaultJSONProvider):
+    """Responses a browser's JSON.parse always accepts."""
+
+    def dumps(self, obj: Any, **kwargs: Any) -> str:
+        return super().dumps(_finite(obj), **kwargs)
+
+
 def create_app(workspace: str | os.PathLike | None = None, *,
                token: str | None = None,
                run_timeout: float = DEFAULT_TIMEOUT_S,
@@ -607,6 +627,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     reg = (registry or pxl_registry).copy() if plugins else (registry or pxl_registry)
 
     app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
+    app.json = _StrictJsonProvider(app)
     app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
     app.config["PIXLANG_TOKEN"] = api_token
     app.config["PIXLANG_WORKSPACE"] = root

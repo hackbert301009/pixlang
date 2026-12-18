@@ -1,4 +1,4 @@
-"""PX016: a result that reads -1 when nothing was found must be guarded."""
+"""PX016: a result that reads NaN when nothing was found must be guarded."""
 import pytest
 
 from pixlang.commands import registry

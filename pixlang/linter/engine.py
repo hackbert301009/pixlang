@@ -25,7 +25,7 @@ Built-in rules:
   PX014  WARNING — the same MEASURE name twice in one block
   PX015  WARNING — CHECK condition has no variable or image value, so it
                    gives the same result on every run
-  PX016  WARNING — a result that reads -1 (or 0, or empty) when nothing was
+  PX016  WARNING — a result that reads NaN (or 0, or empty) when nothing was
                    found is used without testing the variable that says
                    whether it was
   PX017  ERROR   — a name=value argument names no parameter, repeats a positional
@@ -716,13 +716,13 @@ class MissingValueGuard:
 
     ``variable`` is what a pipeline has to test. With a ``parameter``, only a
     call that passes it the literal 0 needs the guard (the parameter is the
-    switch that turns "nothing found" from an error into a -1 result). Without
+    switch that turns "nothing found" from an error into a NaN result). Without
     one, the command never raises, so the guard is needed as soon as one of its
     other results is used.
     """
     variable: str
     parameter: Optional[str] = None
-    reads_as: str = "-1 or a poor score"    # what the other results hold when nothing was found
+    reads_as: str = "NaN or a poor score"    # what the other results hold when nothing was found
 
 
 MISSING_VALUE_GUARDS = {
@@ -773,7 +773,7 @@ def _opts_out_of_errors(registry, cmd: Command, guard: MissingValueGuard) -> boo
 
 @_rule
 def rule_px016_unguarded_missing_value(ctx, flat, registry):
-    """PX016 — -1 results used without testing whether anything was found."""
+    """PX016 — NaN results used without testing whether anything was found."""
     if registry is None:
         return []
     diags: List[Diagnostic] = []
@@ -800,7 +800,8 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
                         "PX016", Severity.WARNING,
                         f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
                         f"found, but ${variable} is never read afterwards. Missing "
-                        "positions are -1, which passes a test like `< 6.1`; test "
+                        "positions are NaN, so a CHECK on them fails with "
+                        f"\"operand is not a number\" instead of measuring; test "
                         f"${variable} first.", stmt))
                 continue
             unreliable = sorted((set(written) - {variable}) & read)

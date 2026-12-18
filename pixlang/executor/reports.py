@@ -20,6 +20,8 @@ REPORT_SCHEMA = 1
 DURATION_DIGITS = 1
 CSV_FIXED_COLUMNS = ("input", "verdict", "failed_checks", "error")
 FAILED_CHECK_SEPARATOR = "; "
+NAN_TEXT = "NaN"
+NOT_MEASURED_NOTE = "not measured (NaN)"
 
 _VERDICT_COLOUR = {Verdict.PASS: "green", Verdict.FAIL: "red", Verdict.ERROR: "yellow"}
 
@@ -38,6 +40,8 @@ def format_value(value: Any, compared: Sequence[Any] = ()) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float):
+        if math.isnan(value):
+            return NAN_TEXT
         return display_value(value, compared)
     return str(value)
 
@@ -65,7 +69,10 @@ def format_summary(report: RunReport, style: Optional[Style] = None) -> str:
     for result in report.results:
         if isinstance(result, Measurement):
             unit = f" {result.unit}" if result.unit else ""
-            lines.append(f"  {result.name:<{width}}  {format_value(result.value)}{unit}")
+            note = ""
+            if isinstance(result.value, float) and math.isnan(result.value):
+                note = "  " + style.paint(f"! {NOT_MEASURED_NOTE}", "yellow")
+            lines.append(f"  {result.name:<{width}}  {format_value(result.value)}{unit}{note}")
         elif result.passed:
             lines.append(f"  {style.paint('✓', 'green')}  {result.text}")
         else:
@@ -186,7 +193,11 @@ def _csv_columns(reports: Sequence[RunReport]) -> List[str]:
 
 
 def _csv_value(value: Any) -> str:
-    return ("true" if value else "false") if isinstance(value, bool) else str(value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and math.isnan(value):
+        return ""
+    return str(value)
 
 
 def _csv_header(name: str) -> str:

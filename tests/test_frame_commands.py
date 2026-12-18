@@ -44,7 +44,7 @@ def test_caliper_inside_a_frame_equals_caliper_with_the_offset_written_out(ox, o
     inside = framed("CALIPER 30 5 80 40 h dark_to_bright", ox, oy)
     outside = run(PART + f"CALIPER ({ox} + 30) ({oy} + 5) 80 40 h dark_to_bright", ox, oy)
     for name in ("cal_n", "cal_pos1", "cal_pos2", "cal_dist", "cal_score1"):
-        assert inside.context["vars"][name] == outside.context["vars"][name], name
+        np.testing.assert_equal(inside.context["vars"][name], outside.context["vars"][name], name)
     np.testing.assert_array_equal(buffer(inside, "cal_edges"), buffer(outside, "cal_edges"))
 
 

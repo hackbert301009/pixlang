@@ -1,4 +1,6 @@
 """FIND_TEMPLATE: normalised cross-correlation with sub-pixel refinement."""
+import math
+
 import cv2
 import numpy as np
 import pytest
@@ -78,7 +80,7 @@ def test_not_found_is_no_error_and_reports_the_best_score(scene, tmp_path):
     other = np.random.default_rng(99).integers(0, 256, (PATCH_SIZE, PATCH_SIZE), dtype=np.uint8)
     v, out = find(scene, other, tmp_path)
     assert v["tpl_found"] == 0
-    assert (v["tpl_x"], v["tpl_y"], v["tpl_cx"], v["tpl_cy"]) == (-1.0, -1.0, -1.0, -1.0)
+    assert all(math.isnan(v[k]) for k in ("tpl_x", "tpl_y", "tpl_cx", "tpl_cy"))
     assert -1.0 <= v["tpl_score"] < 0.8
     assert out is scene
 

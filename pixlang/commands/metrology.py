@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 import cv2
 import numpy as np
@@ -33,7 +33,8 @@ CATEGORIES.update({
 })
 
 GRAY_FULL_SCALE = 255.0
-MISSING = -1.0                   # edge positions are >= 0.5, so a negative value is never a measurement
+MISSING = math.nan               # not measured; every ordinary comparison with it is false, and CHECK/ASSERT reject it outright
+MISSING_REASONS_KEY = "missing_reasons"
 GAUSSIAN_RADIUS_SIGMAS = 3
 MAX_SUBPIXEL_OFFSET = 0.5
 SQUARE_TOLERANCE_PX = 0.5        # sides this close are a square: the long side is then arbitrary
@@ -46,6 +47,13 @@ def _vars(cmd: str, ctx: Optional[dict]) -> dict:
     if ctx is None:
         raise RuntimeError(f"[{cmd}] Requires executor context.")
     return ctx.setdefault("vars", {})
+
+
+def _mark_missing(ctx: dict, names: Iterable[str], reason: str) -> None:
+    """Remember why *names* are NaN, so a failing CHECK can say so."""
+    reasons = ctx.setdefault(MISSING_REASONS_KEY, {})
+    for name in names:
+        reasons[name] = reason
 
 
 def _store_buffer(ctx: dict, name: str, arr: Optional[np.ndarray]) -> None:
@@ -183,8 +191,10 @@ def register(r):
         Writes $cal_n, $cal_pos1 / $cal_pos2 (the two strongest edges in scan
         order, image pixels), $cal_dist, $cal_dist_mm (only while $mm_per_px
         is set), $cal_score1 / $cal_score2 and the buffer cal_edges (rows of
-        position, strength, polarity +1 for dark_to_bright). Missing values
-        are -1 (0 for scores) and cal_edges is removed when nothing is found.
+        position, strength, polarity +1 for dark_to_bright). A value that
+        could not be measured (a missing edge, the distance of fewer than two
+        edges) is NaN, so `CHECK $cal_dist < 6.1` fails instead of passing;
+        cal_edges is removed when nothing is found.
         Fewer than `min_edges` edges is an error; use min_edges 0 to branch
         on $cal_n instead. A rectangle not inside the image is an error.
         """
@@ -215,7 +225,7 @@ def register(r):
         strongest = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
         strongest = strongest[np.argsort(strongest[:, 0])]
         pos = [float(e[0]) for e in strongest] + [MISSING] * (2 - len(strongest))
-        score = [float(e[1]) for e in strongest] + [0.0] * (2 - len(strongest))
+        score = [float(e[1]) for e in strongest] + [MISSING] * (2 - len(strongest))
         both = len(strongest) == 2
         dist = pos[1] - pos[0] if both else MISSING
         v.update(cal_n=len(edges), cal_pos1=pos[0], cal_pos2=pos[1], cal_dist=dist,
@@ -225,6 +235,10 @@ def register(r):
             v["cal_dist_mm"] = dist * scale if both else MISSING
         else:
             v.pop("cal_dist_mm", None)
+        if not both:
+            reason = "no edge was found" if not len(strongest) else "only one edge was found"
+            _mark_missing(_ctx, ("cal_pos2", "cal_dist", "cal_dist_mm", "cal_score2")
+                          + (("cal_pos1", "cal_score1") if not len(strongest) else ()), reason)
         _store_buffer(_ctx, "cal_edges", edges if len(edges) else None)
         return image
 
@@ -337,8 +351,8 @@ def register(r):
         Writes $tpl_found (1 when the best score >= min_score), $tpl_score,
         $tpl_x / $tpl_y (centre of the template's top-left pixel) and
         $tpl_cx / $tpl_cy (centre of the template). Not found is no error:
-        $tpl_x, $tpl_y, $tpl_cx and $tpl_cy are then -1 and $tpl_score is
-        still the best score, so test $tpl_found before placing a ROI.
+        $tpl_x, $tpl_y, $tpl_cx and $tpl_cy are then NaN (so a FRAME or a
+        CHECK using them fails) and $tpl_score is still the best score.
         """
         require_image("FIND_TEMPLATE", image)
         v = _vars("FIND_TEMPLATE", _ctx)
@@ -376,6 +390,9 @@ def register(r):
             dy, _ = _parabolic_peak(scores[py - 1, px], best, scores[py + 1, px])
         found = best >= min_score
         left, top = sx + px + dx, sy + py + dy
+        if not found:
+            _mark_missing(_ctx, ("tpl_x", "tpl_y", "tpl_cx", "tpl_cy"),
+                          f"the template was not found (best score {best:.2f}, wanted {min_score:g})")
         v.update(tpl_found=int(found), tpl_score=min(best, 1.0),
                  tpl_x=left if found else MISSING, tpl_y=top if found else MISSING,
                  tpl_cx=left + (tw - 1) / 2.0 if found else MISSING,
