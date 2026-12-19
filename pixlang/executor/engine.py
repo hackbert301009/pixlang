@@ -52,6 +52,7 @@ from pixlang.commands.registry import (
     UnknownCommandError,
     translate_geometry,
 )
+from pixlang.commands.templates import TemplateError
 from pixlang.display import short_repr
 from pixlang.executor.interpolation import interpolate
 from pixlang.memory import Ref
@@ -921,6 +922,12 @@ class Executor:
             return True, values, list(cond.operands)
         return self._truth(self._eval(cond), cond), [], []
 
+    def _interpolate(self, text: str, node: Any) -> str:
+        try:
+            return interpolate(text, self._lookup, short_repr)
+        except TemplateError as exc:
+            raise self._error(f"message cannot be formatted: {exc}", node) from None
+
     def _recorded_operands(self, operands: List[Any]) -> Tuple[Any, ...]:
         out = []
         for value in operands:
@@ -950,7 +957,7 @@ class Executor:
             print(f"  {tick}  ASSERT {desc}{got}  {'OK' if passed else 'FAIL'}")
 
         if not passed:
-            message = interpolate(stmt.message, self._lookup, short_repr)
+            message = self._interpolate(stmt.message, stmt)
             custom = f" — {message}" if message else ""
             got = f", but got {display_value(actual, operands)}" if actual is not None else ""
             if unusable:
@@ -985,7 +992,7 @@ class Executor:
         self.context["checks_evaluated"] += 1
         message = None
         if not passed:
-            message = interpolate(stmt.message, self._lookup, short_repr) or None
+            message = self._interpolate(stmt.message, stmt) or None
             if unusable:
                 message = f"{unusable} — {message}" if message else unusable
         text = stmt.cond_text or expr_source(stmt.cond)
@@ -997,7 +1004,7 @@ class Executor:
     def _do_verdict(self, stmt: VerdictStmt) -> None:
         if not stmt.reject:
             return
-        message = interpolate(stmt.message, self._lookup, short_repr) or None
+        message = self._interpolate(stmt.message, stmt) or None
         self._record(Check("VERDICT FAIL", False, message, (), stmt.line, stmt.file))
         if self.verbose:
             print(f"  ✗  VERDICT FAIL  {message or ''}".rstrip())

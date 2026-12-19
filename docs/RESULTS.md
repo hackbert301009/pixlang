@@ -103,7 +103,10 @@ the path write one file per input. Two inputs that would be written to the same
 file (`rep/{stem}.json` for `in/a/x.png` and `in/b/x.png`) are refused before
 anything runs, with exit 2 and the inputs and the shared target listed; use
 `{parent}`, `{path}` or `{hash}`. `SAVE_EACH` templates follow the same rules
-and fields. `pixlang test` writes one file per `--report` and takes no fields. Without a field, the batch writes one file: a JSON array of
+and fields. Templates are filled in by a restricted formatter: no attribute or
+index access (`{stem.__class__}`, `{x[0]}`), and a width or precision above
+1000 or a result above 64 KiB is an error. Message formats (`$x:>10d` in a
+`CHECK` or `ASSERT` message) have the same limits. `pixlang test` writes one file per `--report` and takes no fields. Without a field, the batch writes one file: a JSON array of
 runs, one CSV with a row per input, one text file with every summary. For
 `run`, the fields refer to the pipeline file.
 

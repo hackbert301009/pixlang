@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import string
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
+MAX_FORMAT_FIELD = 1000            # largest width or precision a format spec may ask for
+MAX_TEMPLATE_CHARS = 64 * 1024     # longest text a template or message may produce
 HASH_HEX_DIGITS = 8
 PATH_SEPARATOR_REPLACEMENT = "__"
 INPUT_FIELDS = ("name", "stem", "ext", "dir", "parent", "path", "hash", "index", "index1")
@@ -51,9 +55,44 @@ def input_fields(path: Any, index: int, base: Optional[Path] = None) -> Dict[str
     }
 
 
+_SPEC_NUMBERS = re.compile(r"(?:[^{}]?[<>=^])?[-+ ]?z?#?0?(\d*)[,_]?(?:\.(\d*))?")
+_PLAIN_FIELD = re.compile(r"\w+")
+
+
+def check_format_spec(spec: str) -> None:
+    """Refuse a width or precision that would build an enormous string."""
+    match = _SPEC_NUMBERS.match(spec)
+    for kind, digits in zip(("width", "precision"), match.groups() if match else ()):
+        if digits and int(digits) > MAX_FORMAT_FIELD:
+            raise TemplateError(f"format {kind} {digits} is above the limit of {MAX_FORMAT_FIELD}")
+
+
+def check_length(text: str) -> str:
+    if len(text) > MAX_TEMPLATE_CHARS:
+        raise TemplateError(f"the text is {len(text):,} characters long, above the limit "
+                            f"of {MAX_TEMPLATE_CHARS:,}")
+    return text
+
+
+class _SafeFormatter(string.Formatter):
+    """``str.format`` without attribute or index access and with bounded width, precision and length."""
+
+    def get_field(self, field_name: str, args: Sequence[Any], kwargs: Mapping[str, Any]):
+        if not _PLAIN_FIELD.fullmatch(field_name):
+            raise TemplateError(f"{{{field_name}}}: attribute and index access are not allowed")
+        return super().get_field(field_name, args, kwargs)
+
+    def format_field(self, value: Any, format_spec: str) -> str:
+        check_format_spec(format_spec)
+        return check_length(super().format_field(value, format_spec))
+
+
+_FORMATTER = _SafeFormatter()
+
+
 def render_template(template: str, fields: Mapping[str, Any]) -> str:
     try:
-        return template.format(**fields)
+        return check_length(_FORMATTER.vformat(template, (), fields))
     except (KeyError, ValueError, IndexError) as exc:
         raise TemplateError(f"Template error in {template!r}: {exc}. "
                             f"Fields: {', '.join(fields)}") from None
