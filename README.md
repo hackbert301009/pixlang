@@ -379,7 +379,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX011 | ERROR | Unknown command name |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
-| PX014 | WARNING | Same `MEASURE` name twice in one block |
+| PX014 | WARNING | Same `MEASURE` name twice on one path (in one block, or again inside a nested block / `ROI`) |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
 | PX016 | WARNING | `CALIPER` with a `min_edges` that is or can be 0, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
 | PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, leaves a required one out, or a call has the wrong number of arguments |

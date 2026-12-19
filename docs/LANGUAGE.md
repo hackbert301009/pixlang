@@ -671,7 +671,7 @@ A value above a limit is an error, never silently clamped.
 | PX011 | error | unknown command |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |
 | PX013 | warning | a `SET` value is a bare image property or command name |
-| PX014 | warning | the same `MEASURE` name twice in one block |
+| PX014 | warning | the same `MEASURE` name twice on one path: in one block, or again inside a loop, `IF` or `ROI` below an earlier one (sibling branches are fine) |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
 | PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |

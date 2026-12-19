@@ -23,7 +23,8 @@ KNOWN_FINDINGS = {
     ("examples/v05/lib/filters.pxl", "PX002", Severity.WARNING),
 }
 
-NEW_CHECKS = {("PX005", Severity.WARNING), ("PX019", Severity.WARNING)}
+NEW_CHECKS = {("PX005", Severity.WARNING), ("PX019", Severity.WARNING),
+              ("PX014", Severity.WARNING)}
 KNOWN_DOC_FINDINGS = {"LANGUAGE.md": {"PX016": 1}}
 
 

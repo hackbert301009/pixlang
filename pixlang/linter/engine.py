@@ -941,25 +941,37 @@ def rule_px013_bare_word_in_set(ctx, flat, registry):
 
 @_rule
 def rule_px014_duplicate_measure(ctx, flat, registry):
-    """PX014 — one MEASURE name recorded twice in the same block."""
+    """PX014 — one MEASURE name recorded twice on the same path.
+
+    Only a name an earlier statement of this block, or of an enclosing one,
+    records for certain counts: two sibling branches exclude each other, and a
+    name recorded in one branch may not be recorded at all.
+    """
     diags: List[Diagnostic] = []
 
-    def scan(stmts: List[Any]) -> None:
-        seen: Set[str] = set()
+    def scan(stmts: List[Any], before: Dict[str, int]) -> Dict[str, int]:
+        seen = dict(before)
         for stmt in stmts:
+            if isinstance(stmt, FuncDef):
+                continue
             if isinstance(stmt, MeasureStmt):
                 if stmt.name in seen:
                     diags.append(_diag(
                         "PX014", Severity.WARNING,
-                        f"MEASURE '{stmt.name}' is recorded twice in this block; "
-                        "the reports show both values under one name.", stmt))
-                seen.add(stmt.name)
-            for body in iter_child_bodies(stmt):
-                scan(body)
+                        f"MEASURE '{stmt.name}' is recorded twice on this path (first at "
+                        f"line {seen[stmt.name]}); the reports show both values under "
+                        "one name.", stmt))
+                seen.setdefault(stmt.name, stmt.line)
+            elif isinstance(stmt, (RoiBlock, FrameBlock, WithBlock)):
+                seen = scan(stmt.body, seen)
+            else:
+                for body in iter_child_bodies(stmt):
+                    scan(body, seen)
+        return seen
 
-    scan(ctx.main_body)
+    scan(ctx.main_body, {})
     for fn in ctx.funcs.values():
-        scan(fn.body)
+        scan(fn.body, {})
     return diags
 
 

@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Added
+- Linter rule PX014 also reports a `MEASURE` name that an enclosing block already recorded (`MEASURE a` before a loop, `IF` or `ROI` that measures `a` again). Sibling branches and a name recorded in only one branch are still fine.
 - Linter rule PX019 (warning): a statement after `BREAK`, `CONTINUE` or `RETURN` in the same block, or after an `IF` ... `ELSE` whose every arm leaves, can never run.
 - Linter rule PX016 also covers `CALIPER` whose `min_edges` is a variable or expression that can be 0 (`SET n 0` ... `min_edges=$n`, `($ITER - 1)`), not only the literal 0. A variable that nothing in the pipeline sets (`--var`, toml, FUNC parameter) is not guessed at.
 - Linter rule PX005 also warns when a variable is set on only some paths: written in one `IF` branch, in a loop that can run zero times or `BREAK`s before the write, or in a `FUNC` that writes it conditionally, then read afterwards. A branch that ends in `BREAK` / `CONTINUE` / `RETURN` is not a path, and a read under the same condition as the write is accepted. A branch also no longer sees the variables its sibling branches set (`ELSE` reading what the `IF` body wrote is an error).
