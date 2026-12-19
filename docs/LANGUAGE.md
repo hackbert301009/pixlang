@@ -455,6 +455,8 @@ including file, as before.
 | LNK012 | warning  | FUNC shadows a registered command |
 | LNK013 | warning  | unused import |
 | LNK014 | warning  | global initialised by several modules |
+| LNK016 | error    | more than 200 `IMPORT` / `FROM` statements in one file |
+| LNK017 | error    | more than 2000 files linked in one program |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
