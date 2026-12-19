@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable, Optional, Tuple, Union
 
 Scalar = Union[int, float, bool, str]
@@ -68,6 +68,7 @@ class RunReport:
     duration_ms: float
     results: Tuple[Result, ...]
     error: Optional[str] = None
+    checks_evaluated: int = 0       # CHECKs and ASSERTs that were reached: a PASS with none proves nothing
 
     @property
     def measurements(self) -> Tuple[Measurement, ...]:
@@ -80,3 +81,16 @@ class RunReport:
     @property
     def failed_checks(self) -> Tuple[Check, ...]:
         return tuple(c for c in self.checks if not c.passed)
+
+
+def enforce_required_checks(report: RunReport, minimum: int) -> RunReport:
+    """*report*, or an ERROR one when a PASS rests on fewer than *minimum* evaluated checks.
+
+    A rejected part stays rejected: only a PASS can be downgraded.
+    """
+    if report.verdict is not Verdict.PASS or report.checks_evaluated >= minimum:
+        return report
+    plural = "" if report.checks_evaluated == 1 else "s"
+    return replace(report, verdict=Verdict.ERROR,
+                   error=f"only {report.checks_evaluated} CHECK/ASSERT{plural} evaluated, "
+                         f"but --require-checks {minimum} was given")

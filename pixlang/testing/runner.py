@@ -1,6 +1,7 @@
 """Run a pipeline over a labelled dataset and compare what comes out with what was expected."""
 from __future__ import annotations
 
+import hashlib
 import math
 import statistics
 from collections import Counter
@@ -25,6 +26,7 @@ from pixlang.testing.results import (
     KIND_ERROR,
     KIND_GOLDEN,
     KIND_MEASURE,
+    KIND_NO_CHECKS,
     KIND_REPEAT,
     KIND_UNKNOWN_MEASURE,
     KIND_VERDICT,
@@ -43,7 +45,8 @@ DEFAULT_INPUT_VAR = "input"
 @dataclass(frozen=True)
 class _Run:
     report: RunReport
-    image: Any
+    image: Any              # kept for the first run only; later repeats keep just the digest
+    digest: str
     completed: bool
 
 
@@ -58,7 +61,9 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 max_diff: int = 0,
                 max_changed_pct: float = 0.0,
                 artifacts: Optional[Path] = None,
-                repeat: int = 1) -> DatasetResult:
+                repeat: int = 1,
+                follow_symlinks: bool = False,
+                allow_no_checks: bool = False) -> DatasetResult:
     """Run *pipeline* once per image of *dataset* and judge each verdict against its folder.
 
     Every run gets a new executor, so nothing leaks from one image to the next.
@@ -67,7 +72,7 @@ def run_dataset(pipeline: Path, dataset: Path, *,
     if repeat < 1:
         raise DatasetError(f"--repeat must be at least 1, got {repeat}")
     pipeline = Path(pipeline)
-    samples = collect_samples(dataset)
+    samples = collect_samples(dataset, follow_symlinks=follow_symlinks)
     expectations: List[Expectation] = []
     if expect is not None:
         expectations = load_expectations(expect)
@@ -81,7 +86,7 @@ def run_dataset(pipeline: Path, dataset: Path, *,
     base = dict(variables or {})
     model_sessions: dict = {}
 
-    def execute(sample: Sample) -> _Run:
+    def execute(sample: Sample, keep_image: bool) -> _Run:
         ex = Executor(registry=registry, plugin_loader=plugin_loader, pipeline_path=pipeline)
         # Only the loaded model is shared; results and variables stay per run.
         ex.context[SESSIONS_KEY] = model_sessions
@@ -93,14 +98,19 @@ def run_dataset(pipeline: Path, dataset: Path, *,
         except (PixAssertionError, PixRuntimeError, SyntaxError, RecursionError, OSError) as exc:
             failure = exc
         completed = failure is None
-        return _Run(report_for(ex, failure, input_path=sample.label), ex.image, completed)
+        digest = _digest(final_array(ex.image)) if repeat > 1 else ""
+        return _Run(report_for(ex, failure, input_path=sample.label),
+                    ex.image if keep_image else None, digest, completed)
 
     images = []
     written: List[str] = []
     for sample in samples:
-        runs = [execute(sample) for _ in range(repeat)]
+        runs = [execute(sample, keep_image=n == 0) for n in range(repeat)]
         first = runs[0]
         mismatches = _verdict_mismatches(sample, first.report)
+        if (not allow_no_checks and first.report.verdict is Verdict.PASS
+                and first.report.checks_evaluated == 0):
+            mismatches.append(Mismatch(KIND_NO_CHECKS, NO_CHECKS_MESSAGE))
         for row in expectations:
             if row.applies_to(sample) and first.report.verdict is not Verdict.ERROR:
                 mismatches += _check_expectation(row, first.report)
@@ -120,6 +130,10 @@ def run_dataset(pipeline: Path, dataset: Path, *,
         images.append(ImageResult(sample, first.report, tuple(mismatches), stability,
                                   golden_status))
     return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written))
+
+
+NO_CHECKS_MESSAGE = ("no CHECK or ASSERT was evaluated, so this PASS proves nothing "
+                     "(--allow-no-checks accepts it)")
 
 
 def _require_distinct_stems(samples: Sequence[Sample]) -> None:
@@ -194,16 +208,18 @@ def _repeatability(runs: Sequence[_Run]) -> Repeatability:
                                         statistics.pstdev(values)))
         else:
             unstable.append(Instability(name, values))
-    first = final_array(runs[0].image)
-    image_stable = all(_same_image(first, final_array(r.image)) for r in runs[1:])
+    image_stable = all(r.digest == runs[0].digest for r in runs[1:])
     return Repeatability(len(runs), tuple(r.report.verdict for r in runs),
                          tuple(unstable), image_stable)
 
 
-def _same_image(a: Optional[np.ndarray], b: Optional[np.ndarray]) -> bool:
-    if a is None or b is None:
-        return a is b
-    return a.shape == b.shape and a.dtype == b.dtype and np.array_equal(a, b, equal_nan=a.dtype.kind == "f")
+def _digest(image: Optional[np.ndarray]) -> str:
+    """Identity of a final image that costs a few bytes instead of the whole array."""
+    if image is None:
+        return ""
+    digest = hashlib.sha256(f"{image.shape}{image.dtype}".encode())
+    digest.update(np.ascontiguousarray(image).data)
+    return digest.hexdigest()
 
 
 def _describe_instability(stability: Repeatability) -> str:

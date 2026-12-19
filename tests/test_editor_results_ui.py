@@ -107,3 +107,20 @@ def test_broken_pipeline_shows_error_and_the_reason(browser, base_url):
     assert "Undefined variable" in page.inner_text(".results-why")
     assert page.locator(".res-table tbody tr").count() == 1
     page.close()
+
+
+def test_output_tab_does_not_say_finished_for_a_rejected_part(browser, base_url):
+    page = open_file(browser, base_url, "rejected")
+    page.evaluate("document.querySelector('#tab-output').click()")
+    text = page.inner_text("#output-pre")
+    assert "verdict FAIL" in text
+    assert "\u2713 Finished" not in text
+    assert page.locator("#output-pre .o-err").count() >= 1
+    page.close()
+
+
+def test_output_tab_says_finished_for_an_accepted_part(browser, base_url):
+    page = open_file(browser, base_url, "accepted")
+    page.evaluate("document.querySelector('#tab-output').click()")
+    assert "\u2713 Finished" in page.inner_text("#output-pre")
+    page.close()

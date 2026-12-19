@@ -67,10 +67,12 @@ class TestDeepNesting:
         "SET x " + "(" * 5000 + "1" + ")" * 5000,
         "".join("IF 1 == 1\n" for _ in range(3000)) + "GRAYSCALE\n" + "ENDIF\n" * 3000,
     ], ids=["parens", "ifs"])
-    def test_is_a_400_with_a_message(self, client, endpoint, code):
+    def test_is_reported_as_a_syntax_error(self, client, endpoint, code):
         r = client.post(endpoint, json={"code": code})
-        assert r.status_code == 400, r.get_data(as_text=True)[:200]
-        assert "too deeply" in r.get_json()["error"]
+        # deep nesting is an ordinary syntax error now, reported the way the endpoint
+        # reports any syntax error, never a server error
+        assert r.status_code < 500, r.get_data(as_text=True)[:200]
+        assert "nested too deeply" in r.get_data(as_text=True)
 
 
 class TestBody:

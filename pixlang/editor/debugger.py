@@ -45,7 +45,7 @@ import numpy as np
 from pixlang import memory
 from pixlang.commands.confine import PathGuard
 from pixlang.commands.image import to_display
-from pixlang.display import clip, short_repr
+from pixlang.display import clip, int_text, short_repr
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.executor.frames import FRAME_KIND, Origin
 from pixlang.parser import parse_expression
@@ -124,7 +124,7 @@ def _num_text(v: float) -> str:
         if v != v or v in (float("inf"), float("-inf")):
             return str(v)
         return format(v, ".10g")
-    return str(v)
+    return int_text(v) if isinstance(v, int) else str(v)
 
 
 def _describe_origin(origin: Origin) -> dict:

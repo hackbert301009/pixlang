@@ -42,3 +42,44 @@ def echo(path: Path, shape, dtype=np.float32) -> Path:
 def yolo8(detections, class_count=80, candidates=20) -> np.ndarray:
     """``detections`` rows are (class id, (cx, cy, w, h), confidence) in network pixels."""
     return demo.yolo_tensor(detections, class_count, candidates)
+
+
+def endless_loop(path: Path, trips: int = 2 ** 40) -> Path:
+    """A model whose only node is a Loop with a huge trip count: it runs until it is terminated."""
+    one = helper.make_tensor("one", onnx.TensorProto.FLOAT, [1], [1.0])
+    body = helper.make_graph(
+        [helper.make_node("Identity", ["cond_in"], ["cond_out"]),
+         helper.make_node("Add", ["v_in", "one"], ["v_out"])], "body",
+        [helper.make_tensor_value_info("iter", onnx.TensorProto.INT64, []),
+         helper.make_tensor_value_info("cond_in", onnx.TensorProto.BOOL, []),
+         helper.make_tensor_value_info("v_in", onnx.TensorProto.FLOAT, [1])],
+        [helper.make_tensor_value_info("cond_out", onnx.TensorProto.BOOL, []),
+         helper.make_tensor_value_info("v_out", onnx.TensorProto.FLOAT, [1])],
+        [one])
+
+    def constant(name, array):
+        return helper.make_node("Constant", [], [name], value=onnx.numpy_helper.from_array(array))
+
+    graph = helper.make_graph(
+        [constant("trips", np.array(trips, np.int64)), constant("go", np.array(True)),
+         constant("start", np.zeros(1, np.float32)),
+         helper.make_node("Loop", ["trips", "go", "start"], ["output0"], body=body)], "loop",
+        [helper.make_tensor_value_info("images", onnx.TensorProto.FLOAT, list(demo.INPUT_SHAPE))],
+        [helper.make_tensor_value_info("output0", onnx.TensorProto.FLOAT, [1])])
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", demo.OPSET)], ir_version=demo.IR_VERSION)
+    return save(model, path)
+
+
+def amplifier(path: Path, dims=(1, 3, 20000, 20000)) -> Path:
+    """A tiny model whose single ConstantOfShape node produces an enormous output."""
+    shape = onnx.numpy_helper.from_array(np.array(dims, np.int64))
+    zero = onnx.numpy_helper.from_array(np.zeros(1, np.float32))
+    graph = helper.make_graph(
+        [helper.make_node("Constant", [], ["shape"], value=shape),
+         helper.make_node("ConstantOfShape", ["shape"], ["output0"], value=zero)], "amplifier",
+        [helper.make_tensor_value_info("images", onnx.TensorProto.FLOAT, list(demo.INPUT_SHAPE))],
+        [helper.make_tensor_value_info("output0", onnx.TensorProto.FLOAT, None)])
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", demo.OPSET)], ir_version=demo.IR_VERSION)
+    return save(model, path)

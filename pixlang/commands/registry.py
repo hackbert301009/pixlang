@@ -70,6 +70,7 @@ class CommandInfo:
     defines: Tuple[str, ...] = ()   # variables the command writes, see CommandRegistry.register
     buffers: Tuple[str, ...] = ()   # buffer slots the command writes
     points: Optional[Tuple[Point, ...]] = None   # image positions, see CommandRegistry.register
+    choices: Dict[str, Tuple[str, ...]] = field(default_factory=dict)   # parameter -> accepted words
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -247,7 +248,8 @@ class CommandRegistry:
                  category: Optional[str] = None, paths: Optional[Dict[str, str]] = None,
                  geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
                  buffers: Sequence[str] = (),
-                 points: Optional[Sequence[Sequence[Optional[str]]]] = None):
+                 points: Optional[Sequence[Sequence[Optional[str]]]] = None,
+                 choices: Optional[Mapping[str, Sequence[str]]] = None):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
@@ -272,6 +274,11 @@ class CommandRegistry:
         Inside a FRAME block the executor moves them by the frame origin. A
         command with parameters named like positions (``x``, ``y1``, ...) must
         declare them, or ``points=()`` when they are something else.
+
+        ``choices`` maps a text parameter to the closed set of words it
+        accepts (``{"direction": ("h", "v")}``). A bare word in that position is
+        that word even when a variable of the same name exists; ``$name`` still
+        reads the variable.
         """
         if geometry not in GEOMETRY_MODES:
             raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
@@ -295,6 +302,7 @@ class CommandRegistry:
             written = _check_names(key, sig, "defines", defines)
             slots = _check_names(key, sig, "buffers", buffers)
             positions = _check_points(key, sig, points)
+            words = _check_choices(key, sig, choices or {})
             origin = self._origin_stack[-1] if self._origin_stack else source
             cat = category or ("Plugin" if source != self.BUILTIN_SOURCE else "")
             self._commands[key] = CommandInfo(
@@ -302,7 +310,7 @@ class CommandRegistry:
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
                 geometry=geometry, defines=written, buffers=slots,
-                points=positions,
+                points=positions, choices=words,
             )
             return fn
         return decorator
@@ -510,6 +518,27 @@ def _check_points(cmd: str, sig: Optional[inspect.Signature],
             seen.add(name)
         pairs.append((pair[0], pair[1]))
     return tuple(pairs)
+
+
+def _check_choices(cmd: str, sig: Optional[inspect.Signature],
+                   choices: Mapping[str, Sequence[str]]) -> Dict[str, Tuple[str, ...]]:
+    declared: Dict[str, Tuple[str, ...]] = {}
+    for pname, words in choices.items():
+        param = sig.parameters.get(pname) if sig is not None else None
+        if param is None or pname in _SKIP_PARAMS:
+            raise ValueError(f"[PixLang Registry] {cmd} has no parameter '{pname}' to give choices")
+        if param.kind is param.VAR_POSITIONAL:
+            raise ValueError(f"[PixLang Registry] {cmd}: variadic parameter '{pname}' "
+                             "cannot have choices")
+        kind = _type_name(param.annotation)
+        if kind not in ("", "str"):
+            raise ValueError(f"[PixLang Registry] {cmd}: choices belong to a text parameter, "
+                             f"'{pname}' is {kind}")
+        if isinstance(words, str) or not words or not all(isinstance(w, str) and w for w in words):
+            raise ValueError(f"[PixLang Registry] {cmd}: choices for '{pname}' must be a "
+                             f"non-empty sequence of words, got {words!r}")
+        declared[pname] = tuple(dict.fromkeys(words))
+    return declared
 
 
 def _check_names(cmd: str, sig: Optional[inspect.Signature], what: str,

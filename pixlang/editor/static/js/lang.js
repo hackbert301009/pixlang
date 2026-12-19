@@ -499,6 +499,12 @@ export function pixlangCompletion(lang) {
       return { from, options: [...cmdOptions, ...kwOptions, ...funcs], validFor: /^\w*$/ };
     }
     const valuePosition = line.text[from - line.from - 1] === "=";
+    if (valuePosition) {
+      const named = /([a-z_]\w*)=$/.exec(line.text.slice(0, from - line.from));
+      const call = named && callBefore(context.state.doc, from, byName);
+      const words = call && call.command && call.command.choices && call.command.choices[named[1]];
+      if (words) return { from, options: words.map(w => ({ label: w, type: "enum", detail: "choice" })), validFor: /^\w*$/ };
+    }
     // Argument position: bare variable names, FUNC names, buffers, keywords like TO/STEP
     const opts = [
       ...(valuePosition ? [] : parameterOptions(context.state.doc, from, byName, sym.funcs)),

@@ -8,7 +8,7 @@ Commands:
                           [--report FILE ...]
     batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
                           [--report FILE ...]
-    test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
+    test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--follow-symlinks]
                           [--var k=v ...] [--report FILE ...] [--trust-plugins]
     lint     pipeline.pxl
     watch    pipeline.pxl [--verbose] [--interval 0.5] [--trust-plugins] [--var k=v ...]
@@ -39,6 +39,7 @@ import traceback
 from pathlib import Path
 
 from pixlang._style import Style, is_tty
+from pixlang.display import escape_controls
 
 # Lint findings that make a run pointless; the rest stay advisory.
 PREFLIGHT_CODES = ("PX011", "PARSE")
@@ -68,6 +69,18 @@ def _add_report_option(p: argparse.ArgumentParser) -> None:
                         "path write one file per input")
 
 
+def _add_input_var_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--input-var", default="input", metavar="NAME",
+                   help="Variable that holds the image path: `pixlang test` sets it for each "
+                        "image, `run` records its value as the report's input (default: input)")
+
+
+def _add_require_checks_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--require-checks", type=int, default=0, metavar="N",
+                   help="Make a PASS with fewer than N evaluated CHECK/ASSERT statements an ERROR "
+                        "(exit 2): a branch that skipped the checks must not accept the part")
+
+
 def _add_var_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--var", action="append", default=[], metavar="KEY=VALUE",
                    help="Set a pipeline variable (repeatable); overrides pixlang.toml")
@@ -76,12 +89,14 @@ def _add_var_option(p: argparse.ArgumentParser) -> None:
 def _add_test_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--dataset", required=True, metavar="DIR",
                    help="Folder with pass/ (must pass) and fail/ (must be rejected) images")
-    p.add_argument("--input-var", default="input", metavar="NAME",
-                   help="Variable that receives each image path (default: input)")
+    p.add_argument("--allow-no-checks", action="store_true",
+                   help="Do not treat an image whose run evaluated no CHECK or ASSERT as a mismatch")
     p.add_argument("--expect", metavar="FILE",
                    help="CSV input,measure,expected,tol pinning measurements per image")
     p.add_argument("--repeat", type=int, default=1, metavar="N",
                    help="Run every image N times and require identical results")
+    p.add_argument("--follow-symlinks", action="store_true",
+                   help="Accept dataset files that are links to files outside the dataset")
     p.add_argument("--golden", metavar="DIR", help="Compare each final image with a stored PNG")
     p.add_argument("--update-golden", action="store_true",
                    help="Write the golden images instead of comparing")
@@ -104,14 +119,19 @@ def main(argv=None):
     rp = sub.add_parser("run",      help="Execute a .pxl pipeline")
     _add_run_options(rp)
     _add_report_option(rp)
+    _add_input_var_option(rp)
+    _add_require_checks_option(rp)
 
     bp = sub.add_parser("batch",    help="Run a LOAD_GLOB pipeline once per matched file")
     _add_run_options(bp)
     _add_report_option(bp)
+    _add_input_var_option(bp)
+    _add_require_checks_option(bp)
 
     tp = sub.add_parser("test", help="Check a pipeline against a pass/ and fail/ image dataset")
     _add_run_options(tp)
     _add_report_option(tp)
+    _add_input_var_option(tp)
     _add_test_options(tp)
 
     lp = sub.add_parser("lint",     help="Lint a pipeline without running it")
@@ -181,7 +201,13 @@ def main(argv=None):
     if handler is None:   # a subcommand registered elsewhere
         ap.print_help()
         sys.exit(2)
-    handler()
+    try:
+        handler()
+    except Exception as exc:        # CLI boundary: a crash must not look like a FAIL verdict (exit 1)
+        from pixlang.executor.results import EXIT_ERROR
+        if getattr(args, "verbose", False):
+            traceback.print_exception(type(exc), exc, exc.__traceback__)
+        _error(f"Unexpected {type(exc).__name__}: {exc}", EXIT_ERROR)
 
 
 def parse_var(spec: str, code: int = 1):
@@ -227,6 +253,7 @@ def _make_loader(args, path: Path, cfg):
 def _cmd_run(args, force_batch: bool = False):
     from pixlang import Executor, registry
     from pixlang.batch.engine import BatchRunner, find_glob_commands
+    from pixlang.commands.templates import TemplateError
     from pixlang.config import load_config
     from pixlang.executor.reports import (
         ReportError,
@@ -234,7 +261,7 @@ def _cmd_run(args, force_batch: bool = False):
         report_for,
         validate_report_spec,
     )
-    from pixlang.executor.results import EXIT_ERROR, exit_code
+    from pixlang.executor.results import EXIT_ERROR, enforce_required_checks, exit_code
 
     path = _require_file(args.file, EXIT_ERROR)
     cfg  = load_config(path)
@@ -264,7 +291,13 @@ def _cmd_run(args, force_batch: bool = False):
         print("  Mode      : batch\n")
         runner = BatchRunner(pipeline, registry, verbose=verbose,
                              plugin_loader=loader, pipeline_path=path,
-                             variables=variables)
+                             variables=variables, require_checks=args.require_checks)
+        try:
+            runner.check_outputs(args.report)
+        except (ReportError, TemplateError) as exc:
+            _error(str(exc), EXIT_ERROR)
+        except (FileNotFoundError, RuntimeError):
+            pass                    # run() explains a pattern that matches nothing or is unusable
         try:
             runner.run()
         except Exception as e:      # CLI boundary: any failure becomes an exit code
@@ -289,7 +322,12 @@ def _cmd_run(args, force_batch: bool = False):
         failure = e
         _print_error(_failure_message(e, verbose))
 
-    report = report_for(ex, failure)
+    given = ex.context["vars"].get(args.input_var)
+    report = enforce_required_checks(
+        report_for(ex, failure, input_path=given if isinstance(given, str) and given else None),
+        args.require_checks)
+    if failure is None and report.error:
+        _print_error(report.error)
     print()
     print(format_summary(report, Style()), end="")
     _write_reports(args.report, [report], batch=False)
@@ -322,7 +360,9 @@ def _cmd_test(args):
             golden=Path(args.golden) if args.golden else None,
             update_golden=args.update_golden, max_diff=args.max_diff,
             max_changed_pct=args.max_changed_pct,
-            artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat)
+            artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat,
+            follow_symlinks=args.follow_symlinks,
+            allow_no_checks=args.allow_no_checks)
     except DatasetError as exc:
         _error(str(exc), EXIT_ERROR)
     print(format_console(result, Style()), end="")
@@ -550,6 +590,8 @@ def _cmd_new(name: str):
     import cv2
     import numpy as np
 
+    from pixlang.commands.image import write_image
+
     S = Style()
     slug = name.lower().replace(" ", "_")
     root = Path(slug)
@@ -564,7 +606,7 @@ def _cmd_new(name: str):
     canvas = np.full((480, 640, 3), 30, np.uint8)
     cv2.circle(canvas, (180, 240), 90, (60, 180, 255), -1)
     cv2.rectangle(canvas, (360, 140), (560, 340), (255, 200, 60), -1)
-    cv2.imwrite(str(root / "images" / "input.png"), canvas)
+    write_image("new", str(root / "images" / "input.png"), canvas)
 
     safe_title = name.replace('"', "'")
     pipeline_content = f"""\
@@ -763,7 +805,7 @@ def _failure_message(exc: BaseException, verbose: bool = False) -> str:
 
 def _print_error(msg: str) -> None:
     S = Style(sys.stderr)
-    print(f"\n  {S.red}✗ Error:{S.reset} {msg}\n", file=sys.stderr)
+    print(f"\n  {S.red}✗ Error:{S.reset} {escape_controls(str(msg))}\n", file=sys.stderr)
 
 
 def _error(msg, code: int = 1):

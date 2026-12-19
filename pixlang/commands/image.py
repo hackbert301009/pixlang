@@ -6,8 +6,10 @@ convert between the two and are what plugin authors should use.
 """
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 import cv2
 import numpy as np
@@ -129,6 +131,52 @@ def merge_alpha(color: np.ndarray, alpha: Optional[np.ndarray]) -> np.ndarray:
     return np.dstack([color, alpha])
 
 
+def read_image(path: Union[str, os.PathLike[str]],
+               flags: int = cv2.IMREAD_UNCHANGED) -> Optional[np.ndarray]:
+    """Decode an image file, or ``None`` when it is missing or not an image.
+
+    Reads the bytes in Python and hands them to ``imdecode``: ``cv2.imread``
+    takes the path through a C string and crashes the process on a name that
+    is not valid UTF-8 (Python carries such bytes as lone surrogates). Callers
+    keep their ``check_image_file`` size check in front of this.
+    """
+    try:
+        data = np.fromfile(os.fspath(path), np.uint8)
+    except (OSError, ValueError):
+        return None
+    if data.size == 0:
+        return None
+    return cv2.imdecode(data, flags)
+
+
+def encode_image(ext: str, img: np.ndarray) -> Optional[bytes]:
+    """The bytes of *img* in the format of *ext* (``".png"``), or ``None`` if it cannot be encoded."""
+    try:
+        ok, buf = cv2.imencode(ext, img)
+    except cv2.error:
+        return None
+    return buf.tobytes() if ok else None
+
+
+def write_bytes_atomic(path: Union[str, os.PathLike[str]], data: bytes) -> Path:
+    """Write *data* so a reader never sees half a file: temp file in the same folder, then rename.
+
+    The rename replaces a symlink at *path* instead of writing through it.
+    """
+    target = Path(path)
+    handle, temp_name = tempfile.mkstemp(dir=target.parent, prefix=".pixlang.", suffix=".tmp")
+    done = False
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        os.replace(temp_name, target)
+        done = True
+    finally:
+        if not done:
+            Path(temp_name).unlink(missing_ok=True)
+    return target
+
+
 def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     """imwrite with parent-dir creation, depth adaptation and clear errors."""
     p = Path(path)
@@ -151,12 +199,16 @@ def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     if p.parent and not p.parent.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
     try:
-        ok = cv2.imwrite(str(p), out)
+        ok, buf = cv2.imencode(ext, out)
     except cv2.error as exc:
         raise OSError(f"[{cmd}] Cannot write {path!r}: unsupported format "
                       f"or data ({str(exc).strip().splitlines()[-1]})") from None
     if not ok:
         raise OSError(f"[{cmd}] Failed to write: {path!r}")
+    try:
+        buf.tofile(os.fspath(p))     # imwrite would take the name through a C string
+    except OSError as exc:
+        raise OSError(f"[{cmd}] Failed to write: {path!r} ({exc.strerror or exc})") from None
     return p
 
 

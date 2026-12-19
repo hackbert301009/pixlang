@@ -8,6 +8,9 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
+from pixlang.commands.errors import CommandError
+from pixlang.commands.image import encode_image, read_image, write_bytes_atomic
+from pixlang.commands.limits import check_image_file
 from pixlang.testing.dataset import Sample
 
 GOLDEN_SUFFIX = ".png"
@@ -43,6 +46,36 @@ def storable_problem(image: np.ndarray) -> Optional[str]:
     return None
 
 
+class UnsafeTarget(ValueError):
+    """A golden or artifact file would be written somewhere other than under its root."""
+
+
+def safe_target(root: Path, *parts: str) -> Path:
+    """``root/parts`` for writing, refusing symlinks below *root* and escapes from it.
+
+    A planted link (``gold/pass/a.png -> victim.txt``, ``gold/pass -> elsewhere``)
+    would otherwise let ``--update-golden`` overwrite any file the user can write.
+    The root itself may be a link: the person named it.
+    """
+    base = Path(root).resolve()
+    current = base
+    for part in parts:
+        current = current / part
+        if current.is_symlink():
+            raise UnsafeTarget(f"{str(current)!r} is a symbolic link; golden files are never written through links")
+    if not current.resolve().is_relative_to(base):
+        raise UnsafeTarget(f"{str(current)!r} is outside {str(base)!r}")
+    return current
+
+
+def write_png(path: Path, image: np.ndarray) -> bool:
+    data = encode_image(GOLDEN_SUFFIX, image)
+    if data is None:
+        return False
+    write_bytes_atomic(path, data)
+    return True
+
+
 @dataclass(frozen=True)
 class GoldenOutcome:
     status: str                 # created, updated, unchanged or matched
@@ -68,7 +101,17 @@ class GoldenStore:
             return GoldenOutcome("failed", "the pipeline left no image to compare with the golden")
         actual = as_stored(actual)
         path = self.path_for(sample)
-        expected = cv2.imread(str(path), cv2.IMREAD_UNCHANGED) if path.is_file() else None
+        if self.update:
+            try:
+                safe_target(self.root, sample.folder, path.name)
+            except UnsafeTarget as exc:
+                return GoldenOutcome("failed", f"cannot write golden: {exc}")
+        try:
+            if path.is_file():
+                check_image_file("golden", str(path))   # a tiny file can declare a huge image
+        except CommandError as exc:
+            return GoldenOutcome("failed", f"golden {str(path)!r} is not read: {exc.message}")
+        expected = read_image(path) if path.is_file() else None
         if self.update:
             return self._update(path, actual, expected)
         if expected is None:
@@ -77,8 +120,8 @@ class GoldenStore:
                                            f"create it with --update-golden")
         problem = self._difference(actual, expected, path)
         if problem is not None:
-            self._write_artifacts(sample, actual, expected)
-            return GoldenOutcome("failed", problem)
+            skipped = self._write_artifacts(sample, actual, expected)
+            return GoldenOutcome("failed", problem if skipped is None else f"{problem} ({skipped})")
         return GoldenOutcome(MATCHED)
 
     def _update(self, path: Path, actual: np.ndarray, expected: Optional[np.ndarray]) -> GoldenOutcome:
@@ -89,7 +132,7 @@ class GoldenStore:
                 and expected.dtype == actual.dtype and np.array_equal(expected, actual):
             return GoldenOutcome(UNCHANGED)
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not cv2.imwrite(str(path), actual):
+        if not write_png(path, actual):
             return GoldenOutcome("failed", f"cannot write golden {str(path)!r}")
         return GoldenOutcome(CREATED if expected is None else UPDATED)
 
@@ -108,16 +151,23 @@ class GoldenStore:
                 f"{self.max_diff} (allowed {self.max_changed_pct:g}%)")
 
     def _write_artifacts(self, sample: Sample, actual: np.ndarray,
-                         expected: np.ndarray) -> None:
+                         expected: np.ndarray) -> Optional[str]:
+        """Write the comparison pictures; the reason they were not written, or ``None``."""
         if self.artifacts is None:
-            return
-        folder = self.artifacts / sample.folder
-        folder.mkdir(parents=True, exist_ok=True)
+            return None
         stem = sample.path.stem
-        cv2.imwrite(str(folder / f"{stem}.actual.png"), viewable(actual))
-        cv2.imwrite(str(folder / f"{stem}.expected.png"), expected)
+        pictures = {f"{stem}.actual.png": viewable(actual), f"{stem}.expected.png": expected}
         if actual.shape == expected.shape and actual.dtype == expected.dtype:
-            cv2.imwrite(str(folder / f"{stem}.diff.png"), amplify(pixel_difference(actual, expected)))
+            pictures[f"{stem}.diff.png"] = amplify(pixel_difference(actual, expected))
+        try:
+            targets = {safe_target(self.artifacts, sample.folder, name): picture
+                       for name, picture in pictures.items()}
+            (self.artifacts / sample.folder).mkdir(parents=True, exist_ok=True)
+        except UnsafeTarget as exc:
+            return f"artifacts not written: {exc}"
+        for target, picture in targets.items():
+            write_png(target, picture)
+        return None
 
 
 def pixel_difference(actual: np.ndarray, expected: np.ndarray) -> np.ndarray:

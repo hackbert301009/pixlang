@@ -26,6 +26,7 @@ Arithmetic
 from __future__ import annotations
 
 import operator
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
@@ -82,6 +83,9 @@ class Ref:
     index: Tuple[Any, ...]
     base: np.ndarray = field(repr=False)
     line: int = 0                      # where the address was taken
+    # The slot array a pointer made from another pointer ultimately points into;
+    # `base` is then the parent's view, so liveness cannot be checked against it.
+    root: Optional[np.ndarray] = field(default=None, repr=False)
 
     def raw_view(self) -> np.ndarray:
         """View without validation (callers validate liveness first)."""
@@ -189,6 +193,29 @@ _COMPARE = {
 }
 _BITWISE = {"&", "|", "^", "<<", ">>"}
 
+# Python integers have no size limit and one multiplication of two huge ones
+# holds the interpreter for minutes, beyond reach of any timeout.
+MAX_INT_BITS = 4096
+MAX_STRING_CHARS = 16 * 1024 * 1024
+
+
+def _check_scalar_size(op: str, a: Any, b: Any) -> None:
+    """Refuse an integer or string result that is certain to exceed the limits, before computing it."""
+    if isinstance(a, str) or isinstance(b, str):
+        if op == "+" and len(_fmt(a)) + len(_fmt(b)) > MAX_STRING_CHARS:
+            raise ValueError(f"string longer than {MAX_STRING_CHARS:,} characters "
+                             f"(limit for '+'): {len(_fmt(a)) + len(_fmt(b)):,}")
+        return
+    if not (_is_int(a) and _is_int(b)):
+        return
+    a, b = int(a), int(b)
+    if op == "<<" and a != 0 and a.bit_length() + b > MAX_INT_BITS:
+        raise OverflowError(f"integer wider than {MAX_INT_BITS} bits (limit for '<<'): "
+                            f"{a.bit_length()} bits shifted by {b}")
+    if op == "*" and a.bit_length() + b.bit_length() - 1 > MAX_INT_BITS:
+        raise OverflowError(f"integer wider than {MAX_INT_BITS} bits (limit for '*'): "
+                            f"{a.bit_length()}-bit times {b.bit_length()}-bit")
+
 
 def type_name(v: Any) -> str:
     if isinstance(v, np.ndarray):
@@ -200,23 +227,28 @@ def type_name(v: Any) -> str:
     return type(v).__name__
 
 
+# Only plain ASCII decimal or float text counts as a number when compared with one;
+# int() and float() also take "1_0", "inf", "nan" and non-ASCII digits.
+_PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", re.ASCII)
+
+
 def coerce_for_compare(v: Any) -> Any:
-    """Legacy rule: make strings numeric when possible."""
-    if isinstance(v, (int, float, np.ndarray, np.generic)):
-        return v
-    if isinstance(v, str):
-        for conv in (int, float):
-            try:
-                return conv(v)
-            except ValueError:
-                pass
+    """Legacy rule: text that is a plain decimal number becomes that number."""
+    if isinstance(v, str) and _PLAIN_NUMBER.fullmatch(v.strip()):
+        text = v.strip()
+        try:
+            return int(text)
+        except ValueError:
+            return float(text)
     return v
 
 
 def compare(op: str, a: Any, b: Any) -> Any:
-    """Comparison with legacy string→number coercion; clear error on mismatch."""
+    """Comparison; a string against a number coerces plain decimal text, two strings compare as text."""
     fn = _COMPARE[op]
     if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        return fn(a, b)
+    if isinstance(a, str) and isinstance(b, str):
         return fn(a, b)
     ca, cb = coerce_for_compare(a), coerce_for_compare(b)
     if op in ("==", "!="):
@@ -235,6 +267,12 @@ def compare(op: str, a: Any, b: Any) -> Any:
         ) from None
 
 
+def _integral(v: Any) -> bool:
+    """True for integer and bool scalars and buffers: the result of // and % stays integer."""
+    dt = v.dtype if isinstance(v, (np.ndarray, np.generic)) else np.asarray(v).dtype
+    return bool(np.issubdtype(dt, np.integer) or dt == np.bool_)
+
+
 def binop(op: str, a: Any, b: Any) -> Any:
     """Arithmetic / bitwise operator with PixLang semantics."""
     if op in _COMPARE:
@@ -244,6 +282,7 @@ def binop(op: str, a: Any, b: Any) -> Any:
     a_arr, b_arr = isinstance(a, np.ndarray), isinstance(b, np.ndarray)
 
     if not a_arr and not b_arr:
+        _check_scalar_size(op, a, b)
         if op == "+" and (isinstance(a, str) or isinstance(b, str)):
             return _fmt(a) + _fmt(b)
         if isinstance(a, str) or isinstance(b, str):
@@ -269,6 +308,8 @@ def binop(op: str, a: Any, b: Any) -> Any:
             dt = v.dtype if isinstance(v, (np.ndarray, np.generic)) else np.asarray(v).dtype
             if not (np.issubdtype(dt, np.integer) or dt == np.bool_):
                 raise TypeError(f"bitwise '{op}' needs integer buffers, got {dtype_name(dt)}")
+    if op in ("//", "%") and _integral(a) and _integral(b) and np.any(np.asarray(b) == 0):
+        raise ZeroDivisionError("division by zero")
     with np.errstate(all="ignore"):
         try:
             return _ARITH[op](a, b)

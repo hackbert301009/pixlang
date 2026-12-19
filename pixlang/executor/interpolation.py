@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Tuple
 
+from pixlang.commands.templates import check_format_spec, check_length
+
 # A spec must end in a type letter, so "slot $i: empty" keeps its colon as text.
 _FORMAT_SPEC = r"[<>^]?[+-]?0?\d*[,_]?(?:\.\d+)?[bcdeEfFgGnosxX%]"
 _PLACEHOLDER = re.compile(
@@ -20,7 +22,9 @@ def interpolate(template: str, lookup: Callable[[str], Tuple[bool, Any]],
     """Replace ``$name``, ``${name}``, ``$name:.2f`` and ``$$`` in *template*.
 
     A name that is not defined is left as written so the original failure
-    stays visible; a spec the value cannot take falls back to *render*.
+    stays visible; a spec the value cannot take falls back to *render*. A
+    width or precision above the limit, or a result that is too long, raises
+    TemplateError.
     """
     if "$" not in template:
         return template
@@ -34,10 +38,11 @@ def interpolate(template: str, lookup: Callable[[str], Tuple[bool, Any]],
         if not found:
             return match.group(0)
         if spec:
+            check_format_spec(spec)
             try:
-                return format(value, spec)
+                return check_length(format(value, spec))
             except (TypeError, ValueError):
                 pass
         return render(value)
 
-    return _PLACEHOLDER.sub(substitute, template)
+    return check_length(_PLACEHOLDER.sub(substitute, template))

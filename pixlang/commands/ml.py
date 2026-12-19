@@ -12,6 +12,7 @@ from __future__ import annotations
 import colorsys
 import math
 import re
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,9 +22,10 @@ import cv2
 import numpy as np
 
 from .builtin import CATEGORIES, _color, _color_canvas, _command, _match_channels, _put_text
+from .cancel import RunCancelled, cancel_event, check_cancel
 from .errors import CommandError
 from .image import require_image, to_u8, unwrap, wrap
-from .limits import check_array
+from .limits import check_array, check_elements
 from .registry import CommandRegistry
 
 CATEGORIES.update({
@@ -50,6 +52,14 @@ COCO_CLASS_COUNT = 80
 YOLOV8_COCO_CHANNELS = 4 + COCO_CLASS_COUNT
 YOLOV5_COCO_CHANNELS = 5 + COCO_CLASS_COUNT
 VALUE_SCALE = 255.0
+MAX_LABEL_BYTES = 1024 * 1024
+MAX_LABEL_LINES = 10_000
+
+ONNX_ITEMSIZES = {
+    "float": 4, "float16": 2, "double": 8, "bfloat16": 2, "bool": 1,
+    "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "int32": 4, "uint32": 4,
+    "int64": 8, "uint64": 8,
+}
 
 ONNX_DTYPES = {
     "tensor(float)": np.float32, "tensor(float16)": np.float16,
@@ -130,6 +140,9 @@ def _session(ctx: dict, model: str):
         return cached[1], ort_errors
     options = ort.SessionOptions()
     options.log_severity_level = ORT_LOG_ERRORS_ONLY
+    # Folding runs at load time, before any output shape can be checked; older
+    # releases fold a ConstantOfShape of any size and exhaust memory right there.
+    options.add_session_config_entry("optimization.disable_specified_optimizers", "ConstantFolding")
     try:
         session = ort.InferenceSession(key, sess_options=options,
                                        providers=["CPUExecutionProvider"])
@@ -140,9 +153,62 @@ def _session(ctx: dict, model: str):
     return session, ort_errors
 
 
+WATCH_INTERVAL_S = 0.1       # how often the watcher looks at the run's cancel event
+
+
+def _run_model(ort, session, ort_errors, feed: dict, ctx: dict):
+    """``session.run`` that stops when the run is cancelled.
+
+    onnxruntime checks ``RunOptions.terminate`` between nodes and inside
+    ``Loop`` iterations, so a watcher thread can end a model that would
+    otherwise run for hours. A single huge node still finishes first.
+    """
+    check_cancel(ctx)
+    event = cancel_event(ctx)
+    options = ort.RunOptions()
+    finished = threading.Event()
+
+    def watch() -> None:
+        while not finished.is_set():
+            if event.wait(WATCH_INTERVAL_S):
+                options.terminate = True
+                return
+
+    watcher = None
+    if event is not None:
+        watcher = threading.Thread(target=watch, name="pixlang-infer-watch", daemon=True)
+        watcher.start()
+    try:
+        return session.run(None, feed, run_options=options)
+    except ort_errors:
+        if event is not None and event.is_set():
+            raise RunCancelled("Run cancelled (time limit reached)") from None
+        raise
+    finally:
+        finished.set()
+        if watcher is not None:
+            watcher.join()
+
+
 def _first_line(exc: BaseException) -> str:
     lines = str(exc).strip().splitlines()
     return lines[0] if lines else type(exc).__name__
+
+
+def _check_declared_outputs(session) -> None:
+    """Refuse a model whose declared output shapes already need more than the array limits.
+
+    Only fully static shapes can be judged before the run; see the INFER
+    documentation for what stays unbounded.
+    """
+    for declared in session.get_outputs():
+        kind = declared.type[len("tensor("):-1] if declared.type.startswith("tensor(") else ""
+        itemsize = ONNX_ITEMSIZES.get(kind)
+        shape = declared.shape
+        if itemsize is None or not shape or not all(isinstance(d, int) and d >= 0 for d in shape):
+            continue
+        check_elements("INFER", f"the model's output {declared.name!r} {list(shape)}",
+                       math.prod(shape), itemsize)
 
 
 def _input_spec(session) -> InputSpec:
@@ -214,10 +280,18 @@ def _preprocess(img: np.ndarray, spec: InputSpec) -> Tuple[np.ndarray, Letterbox
 
 def read_labels(path: str) -> List[str]:
     try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
-        raise CommandError("INFER", f"cannot read the labels file {path!r}") from None
-    names = [line.strip() for line in text.splitlines()]
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_LABEL_BYTES + 1)
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise CommandError("INFER", f"cannot read the labels file {path!r} as UTF-8 text") from None
+    if len(raw) > MAX_LABEL_BYTES:
+        raise CommandError("INFER", f"the labels file {path!r} is larger than "
+                                    f"{MAX_LABEL_BYTES // 1024} KiB; it should hold one class name per line")
+    lines = text.splitlines()
+    if len(lines) > MAX_LABEL_LINES:
+        raise CommandError("INFER", f"the labels file {path!r} has more than {MAX_LABEL_LINES} lines")
+    names = [line.strip() for line in lines]
     while names and not names[-1]:
         names.pop()
     return names
@@ -396,6 +470,10 @@ def register(r: CommandRegistry) -> None:
         top-5 "classification". With fewer candidates than channels the layout is
         guessed wrong: pass labels (one name per line) or use a model with more.
 
+        A model is code: run only models you trust. Declared output shapes above
+        the array limits are refused and the run stops when it is cancelled, but
+        memory a model allocates for undeclared sizes during the run is not bounded.
+
         The image is not changed. Metadata: detections (class_id, label,
         confidence, bbox [x, y, w, h] in image pixels), inference, outputs.
         """
@@ -403,14 +481,16 @@ def register(r: CommandRegistry) -> None:
         _check_probability("INFER", "conf", conf)
         _check_probability("INFER", "iou", iou)
         ctx = _ctx if _ctx is not None else {}
+        ort, _ = _import_onnxruntime()
         session, ort_errors = _session(ctx, model)
         names = read_labels(labels) if labels else []
         img, _ = unwrap(image)
         spec = _input_spec(session)
         tensor, placement = _preprocess(img, spec)
+        _check_declared_outputs(session)
         started = time.perf_counter()
         try:
-            outputs = session.run(None, {spec.name: tensor})
+            outputs = _run_model(ort, session, ort_errors, {spec.name: tensor}, ctx)
         except ort_errors as exc:
             raise CommandError("INFER", f"the model failed on a {list(tensor.shape)} input: "
                                         f"{_first_line(exc)}") from None

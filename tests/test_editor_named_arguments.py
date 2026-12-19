@@ -51,9 +51,17 @@ def test_call_context_helpers():
     assert done.returncode == 0, done.stderr or done.stdout
 
 
-def labels(page):
+def labels(page, expect=None):
+    """The offered completions; with *expect*, wait until the list has caught up with the typing.
+
+    The popup appears before it is filtered for the last typed character, so a read
+    right after it shows can still be the list for the previous prefix.
+    """
     page.wait_for_selector(".cm-tooltip-autocomplete")
-    return page.locator(".cm-tooltip-autocomplete .cm-completionLabel").all_inner_texts()
+    items = page.locator(".cm-tooltip-autocomplete .cm-completionLabel")
+    if expect is not None:
+        items.filter(has_text=expect).first.wait_for(timeout=10_000)
+    return items.all_inner_texts()
 
 
 def type_at_end(page, text):
@@ -65,7 +73,7 @@ def type_at_end(page, text):
 def test_parameters_still_free_are_offered_as_names(chromium, serve_editor):
     page = open_editor(chromium, serve_editor({"p.pxl": SOURCE}), "p.pxl")
     type_at_end(page, "CALIPER 1 2 3 4 pol")
-    offered = labels(page)
+    offered = labels(page, expect="polarity=")
     assert "polarity=" in offered
     assert "x=" not in offered and "w=" not in offered
     assert page.script_errors == []
@@ -75,7 +83,7 @@ def test_parameters_still_free_are_offered_as_names(chromium, serve_editor):
 def test_a_parameter_already_named_is_not_offered_again(chromium, serve_editor):
     page = open_editor(chromium, serve_editor({"p.pxl": SOURCE}), "p.pxl")
     type_at_end(page, "CALIPER 1 2 3 4 polarity=any min")
-    offered = labels(page)
+    offered = labels(page, expect="min_edges=")
     assert "min_edges=" in offered and "polarity=" not in offered
     page.close()
 

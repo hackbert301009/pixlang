@@ -34,6 +34,7 @@ from .builtin import (
     _get_buffer,
     _match_channels,
 )
+from .cancel import check_cancel
 from .errors import CommandError
 from .image import (
     cast,
@@ -46,7 +47,7 @@ from .image import (
     value_max,
     wrap,
 )
-from .limits import check_array
+from .limits import check_array, check_blob_count, check_kernel
 
 CATEGORIES.update({
     "CONVERT_DEPTH": "Depth", "CONVERT_SCALE": "Depth", "BYTESWAP": "Depth",
@@ -71,6 +72,8 @@ _DEPTHS = {
     "f64": np.float64, "float64": np.float64, "64f": np.float64, "double": np.float64,
 }
 
+COLOR_SPACES = ("hsv", "lab", "ycrcb", "rgb", "bgr", "gray")
+ENDIANS = ("le", "be")
 RAW_FORMATS = ("gray8", "rgb565", "rgb888", "bgr888", "rgba8888")
 _BPP = {"gray8": 1, "rgb565": 2, "rgb888": 3, "bgr888": 3, "rgba8888": 4}
 
@@ -252,7 +255,7 @@ def floyd_steinberg(img: np.ndarray, levels: int = 2) -> np.ndarray:
 def register_v05(r):
     """Register the hardware-near command set."""
 
-    @_command(r, "CONVERT_DEPTH")
+    @_command(r, "CONVERT_DEPTH", choices={"depth": tuple(_DEPTHS)})
     def cmd_convert_depth(image, depth: str, scale: float = None):
         """CONVERT_DEPTH <u8|u16|f32|f64> [scale]  — change the pixel depth.
 
@@ -534,7 +537,8 @@ def register_v05(r):
             raise CommandError("ADD_ALPHA", f"value must be in 0..{top}, got {value}")
         return np.dstack([color, np.full(color.shape[:2], v, dtype=color.dtype)])
 
-    @_command(r, "SAVE_RAW", paths={"path": "write"})
+    @_command(r, "SAVE_RAW", paths={"path": "write"},
+              choices={"fmt": RAW_FORMATS, "endian": ENDIANS})
     def cmd_save_raw(image, path: str, fmt: str = "rgb888", endian: str = "le"):
         """SAVE_RAW "file.bin" [gray8|rgb565|rgb888|bgr888|rgba8888] [le|be]  — headerless dump.
 
@@ -571,9 +575,10 @@ def register_v05(r):
                 "LOAD_RAW", f"{path!r} has {len(data)} bytes, but {w}x{h} {f} needs {need}"
             )
         return _decode_raw(data, w, h, f, _endian("LOAD_RAW", endian))
-    _command(r, "LOAD_RAW", fresh=True, paths={"path": "read"})(_load_raw)
+    _command(r, "LOAD_RAW", fresh=True, paths={"path": "read"},
+             choices={"fmt": RAW_FORMATS, "endian": ENDIANS})(_load_raw)
 
-    @_command(r, "EXPORT_C_ARRAY", paths={"path": "write"})
+    @_command(r, "EXPORT_C_ARRAY", paths={"path": "write"}, choices={"fmt": RAW_FORMATS})
     def cmd_export_c_array(image, path: str, name: str, fmt: str = None):
         """EXPORT_C_ARRAY "file.h" <name> [fmt]  — write a C header for microcontrollers.
 
@@ -658,7 +663,7 @@ def register_v05(r):
         return image
 
     @_command(r, "CONNECTED_COMPONENTS")
-    def cmd_connected_components(image, connectivity: int = 8):
+    def cmd_connected_components(image, connectivity: int = 8, _ctx: dict = None):
         """CONNECTED_COMPONENTS [4|8]  — label blobs of non-zero pixels.
 
         Passes the image through and stores metadata:
@@ -672,8 +677,11 @@ def register_v05(r):
         img, meta = unwrap(image)
         binary = (_ensure_gray_raw(img) != 0).astype(np.uint8)
         n, labels, stats, cents = cv2.connectedComponentsWithStats(binary, connectivity=connectivity)
+        check_blob_count("CONNECTED_COMPONENTS", n - 1)
         comps = []
         for i in range(1, n):
+            if i % 256 == 0:
+                check_cancel(_ctx)
             x, y, w, h, area = (int(v) for v in stats[i][:5])
             comps.append({"label": i, "x": x, "y": y, "w": w, "h": h, "area": area,
                           "cx": float(cents[i][0]), "cy": float(cents[i][1])})
@@ -703,7 +711,7 @@ def register_v05(r):
     _FROM_BGR = {"hsv": cv2.COLOR_BGR2HSV, "lab": cv2.COLOR_BGR2LAB,
                  "ycrcb": cv2.COLOR_BGR2YCrCb, "rgb": cv2.COLOR_BGR2RGB}
 
-    @_command(r, "CVT_COLOR")
+    @_command(r, "CVT_COLOR", choices={"space": COLOR_SPACES})
     def cmd_cvt_color(image, space: str):
         """CVT_COLOR <hsv|lab|ycrcb|rgb|bgr|gray>  — convert colour space.
 
@@ -714,9 +722,9 @@ def register_v05(r):
         require_image("CVT_COLOR", image)
         img, meta = unwrap(image)
         dst = str(space).lower()
-        if dst not in ("hsv", "lab", "ycrcb", "rgb", "bgr", "gray"):
+        if dst not in COLOR_SPACES:
             raise CommandError("CVT_COLOR", f"unknown space {space!r}. "
-                                            f"Valid: hsv, lab, ycrcb, rgb, bgr, gray")
+                                            f"Valid: {', '.join(COLOR_SPACES)}")
         src = str(meta.get("colorspace", "bgr")).lower()
         if img.dtype not in (np.uint8, np.uint16, np.float32):
             img = img.astype(np.float32)
@@ -803,6 +811,7 @@ def register_v05(r):
         n = int(round(len(vals) ** 0.5))
         if not vals or n * n != len(vals):
             raise CommandError("FILTER2D", f"kernel needs a square number of values, got {len(vals)}")
+        check_kernel("FILTER2D", n, img)
         k = np.array(vals, np.float32).reshape(n, n)
         if normalize:
             s = float(k.sum())
@@ -845,7 +854,7 @@ def register_v05(r):
                   "blackhat": cv2.MORPH_BLACKHAT}
     _SHAPES = {"rect": cv2.MORPH_RECT, "ellipse": cv2.MORPH_ELLIPSE, "cross": cv2.MORPH_CROSS}
 
-    @_command(r, "MORPH")
+    @_command(r, "MORPH", choices={"op": tuple(_MORPH_OPS), "shape": tuple(_SHAPES)})
     def cmd_morph(image, op: str, k: int = 3, shape: str = "rect"):
         """MORPH <open|close|gradient|tophat|blackhat> [k] [rect|ellipse|cross]  — morphology."""
         require_image("MORPH", image)
@@ -857,6 +866,7 @@ def register_v05(r):
         if k < 1:
             raise CommandError("MORPH", f"k must be ≥ 1, got {k}")
         img, _ = unwrap(image)
+        check_kernel("MORPH", k, img, "k")
         kernel = cv2.getStructuringElement(_SHAPES[s], (k, k))
         return _cv("MORPH", img, cv2.morphologyEx, img, _MORPH_OPS[o], kernel)
 
@@ -864,7 +874,7 @@ def register_v05(r):
                 "reflect101": cv2.BORDER_REFLECT_101, "replicate": cv2.BORDER_REPLICATE,
                 "wrap": cv2.BORDER_WRAP}
 
-    @_command(r, "PAD")
+    @_command(r, "PAD", choices={"mode": tuple(_BORDERS)})
     def cmd_pad(image, top: int, bottom: int, left: int, right: int,
                 mode: str = "constant", value: float = 0):
         """PAD top bottom left right [constant|reflect|reflect101|replicate|wrap] [value]  — add a border."""

@@ -54,6 +54,15 @@ from pixlang.parser.errors import PixLinkError, format_diagnostic
 
 ENTRY_KEY = "<input>"
 
+# Every unit is read, parsed and checked, so a tree of thousands of IMPORTs
+# costs minutes of CPU. Real projects stay far below both limits.
+MAX_LINKED_UNITS = 2000
+MAX_IMPORTS_PER_UNIT = 200
+
+# Imports and includes are followed recursively, so the chain length is bounded
+# well below Python's recursion limit rather than caught when it is hit.
+MAX_LINK_DEPTH = 100
+
 
 @dataclass
 class LinkDiagnostic:
@@ -204,6 +213,7 @@ class Linker:
         key = str(Path(path).resolve()) if path else ENTRY_KEY
         program = LinkedProgram(entry=key)
         self._diags = program.diagnostics
+        self._unit_limit_reported = False
         entry = self._compile(pipeline, key, Path(path).resolve() if path else None,
                               splice_includes, source)
         program.units[key] = entry
@@ -304,6 +314,10 @@ class Linker:
                     chain = " → ".join(Path(s).name for s in stack + [tkey])
                     self._error("LNK003", f"INCLUDE cycle: {chain}", stmt)
                     continue
+                if len(stack) >= MAX_LINK_DEPTH:
+                    self._error("LNK018", f"INCLUDE chain is nested too deeply "
+                                f"(limit {MAX_LINK_DEPTH})", stmt)
+                    continue
                 if not target.exists():
                     self._error("LNK004", f"[INCLUDE] File not found: '{target}'", stmt)
                     continue
@@ -363,7 +377,11 @@ class Linker:
         else:
             unit.globals = []
 
-        for imp in unit.imports:
+        if len(unit.imports) > MAX_IMPORTS_PER_UNIT:
+            extra = unit.imports[MAX_IMPORTS_PER_UNIT]
+            self._error("LNK016", f"more than {MAX_IMPORTS_PER_UNIT} IMPORT / FROM statements in "
+                                  f"one file; split the file or import fewer modules", extra)
+        for imp in unit.imports[:MAX_IMPORTS_PER_UNIT]:
             try:
                 target = self._resolve_module(imp, unit)
             except PathConfinementError as exc:
@@ -380,7 +398,17 @@ class Linker:
                 chain = " → ".join(Path(s).name for s in stack + [tkey])
                 self._error("LNK003", f"import cycle: {chain}", imp)
                 continue
+            if len(stack) >= MAX_LINK_DEPTH:
+                self._error("LNK018", f"import chain is nested too deeply "
+                            f"(limit {MAX_LINK_DEPTH})", imp)
+                continue
             if tkey not in program.units:
+                if len(program.units) >= MAX_LINKED_UNITS:
+                    if not self._unit_limit_reported:
+                        self._unit_limit_reported = True
+                        self._error("LNK017", f"the program links more than {MAX_LINKED_UNITS} "
+                                              f"files; linking stopped here", imp)
+                    continue
                 source = target.read_text(encoding="utf-8")
                 sub = self._compile(parse(source, filename=tkey), tkey, target, True, source)
                 program.units[tkey] = sub

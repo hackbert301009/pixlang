@@ -40,13 +40,16 @@ dev = [
     "pytest-cov>=4.1",
     "ruff==0.16.8",
     "onnxruntime>=1.17",    # so CI runs the ML tests; they skip without it
+    "onnxruntime>=1.24.1; python_version >= '3.11'",
     "onnx>=1.14",
+    "hypothesis>=6.100",     # property tests; 6.100 still installs on Python 3.9
 ]
 editor = [
     "flask>=3.0",
 ]
 ml = [
     "onnxruntime>=1.17",
+    "onnxruntime>=1.24.1; python_version >= '3.11'",     # first release that rejects external-data path escapes
 ]
 
 [project.scripts]

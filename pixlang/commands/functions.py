@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict
 
 import numpy as np
 
+from pixlang.display import short_repr
 from pixlang.memory import dtype_of, to_python
 
 from .limits import check_array
@@ -85,10 +86,19 @@ def _len(v):
     return len(v)
 
 
+# round(int, -n) builds 10**n, so an unbounded n hangs; no double has more
+# than 308 integer or 324 fractional digits, so 400 loses nothing real.
+ROUND_MAX_DIGITS = 400
+
+
 def _round(v, ndigits=0):
+    n = int(ndigits)
+    if abs(n) > ROUND_MAX_DIGITS:
+        raise ValueError(f"round(): ndigits must be between -{ROUND_MAX_DIGITS} and "
+                         f"{ROUND_MAX_DIGITS}, got {short_repr(n)}")
     if isinstance(v, np.ndarray):
-        return np.round(v, int(ndigits))
-    return round(_num(v, "round"), int(ndigits)) if ndigits else int(round(_num(v, "round")))
+        return np.round(v, n)
+    return round(_num(v, "round"), n) if ndigits else int(round(_num(v, "round")))
 
 
 def _floor(v):
@@ -124,7 +134,9 @@ def _sum(v):
 
 
 def _mean(v):
-    return float(_need_buffer(v, "mean").mean())
+    buf = _need_buffer(v, "mean")
+    # NumPy warns on stderr for an empty buffer; a mean of nothing is NaN by design
+    return float(buf.mean()) if buf.size else math.nan
 
 
 def _any(v):
@@ -158,6 +170,8 @@ def _sizeof(dt):
 
 def _zeros(w, h, c=1, dt="u8"):
     dtype = dtype_of(dt)
+    if min(int(w), int(h), int(c)) <= 0:
+        raise ValueError(f"ZEROS(): dimensions must be > 0, got {int(w)}x{int(h)}x{int(c)}")
     check_array("ZEROS", h, w, c, dtype.itemsize)
     shape = (int(h), int(w)) if int(c) == 1 else (int(h), int(w), int(c))
     return np.zeros(shape, dtype=dtype)

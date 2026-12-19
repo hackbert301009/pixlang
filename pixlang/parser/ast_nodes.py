@@ -37,6 +37,7 @@ Expressions
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 
@@ -66,14 +67,45 @@ class Expr(ASTNode):
 
 
 def expr_source(value: Any) -> str:
-    """Render an expression node or a plain literal back to PixLang text."""
+    """Render an expression node or a plain literal back to PixLang text.
+
+    ``parse_expression`` of the result gives the same tree.
+    """
     if isinstance(value, Expr):
         return value.to_source()
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
-        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        # a raw CR would be read back as a line break
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r")
+        return '"' + escaped + '"'
+    if isinstance(value, float) and math.isinf(value):
+        return "1e999" if value > 0 else "-1e999"     # inf has no spelling of its own
     return repr(value)
+
+
+def _operand(value: Any, first: bool = False) -> str:
+    """An operand of a binary or unary operator, parenthesised where the grammar needs it.
+
+    ``AS`` binds loosest and is not taken on the right of an operator, and ``not``
+    swallows a following comparison, so both are wrapped unless a leading ``AS``
+    already reads the same without.
+    """
+    text = expr_source(value)
+    if isinstance(value, AsType) and not first:
+        return f"({text})"
+    if isinstance(value, Unary) and value.op == "not":
+        return f"({text})"
+    return text
+
+
+def _target(value: Any) -> str:
+    """The thing an index or attribute applies to; only a primary needs no parentheses."""
+    text = expr_source(value)
+    if isinstance(value, (Unary, AsType)) or (
+            isinstance(value, Literal) and isinstance(value.value, (int, float))):
+        return f"({text})"
+    return text
 
 
 @dataclass
@@ -121,8 +153,12 @@ class Unary(Expr):
     operand: Any = None
 
     def to_source(self) -> str:
-        sep = " " if self.op == "not" else ""
-        return f"{self.op}{sep}{expr_source(self.operand)}"
+        operand = expr_source(self.operand)
+        # a nested ``not`` would swallow whatever follows this operator in a larger expression
+        if isinstance(self.operand, AsType) or (
+                self.op != "not" and isinstance(self.operand, Unary) and self.operand.op == "not"):
+            operand = f"({operand})"
+        return f"not {operand}" if self.op == "not" else f"{self.op}{operand}"
 
 
 @dataclass
@@ -133,7 +169,7 @@ class Binary(Expr):
     right: Any = None
 
     def to_source(self) -> str:
-        return f"({expr_source(self.left)} {self.op} {expr_source(self.right)})"
+        return f"({_operand(self.left, first=True)} {self.op} {_operand(self.right)})"
 
 
 @dataclass
@@ -143,9 +179,9 @@ class Chain(Expr):
     ops: List[str] = field(default_factory=list)
 
     def to_source(self) -> str:
-        parts = [expr_source(self.operands[0])]
+        parts = [_operand(self.operands[0], first=True)]
         for op, operand in zip(self.ops, self.operands[1:]):
-            parts += [op, expr_source(operand)]
+            parts += [op, _operand(operand)]
         return "(" + " ".join(parts) + ")"
 
 
@@ -171,7 +207,7 @@ class Index(Expr):
     indices: List[Any] = field(default_factory=list)
 
     def to_source(self) -> str:
-        return f"{expr_source(self.target)}[{', '.join(expr_source(i) for i in self.indices)}]"
+        return f"{_target(self.target)}[{', '.join(expr_source(i) for i in self.indices)}]"
 
 
 @dataclass
@@ -181,7 +217,7 @@ class Attr(Expr):
     name: str = ""
 
     def to_source(self) -> str:
-        return f"{expr_source(self.target)}.{self.name}"
+        return f"{_target(self.target)}.{self.name}"
 
 
 @dataclass

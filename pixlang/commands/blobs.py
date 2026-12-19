@@ -8,9 +8,10 @@ import cv2
 import numpy as np
 
 from .builtin import CATEGORIES, _color, _color_canvas, _command, _ensure_gray_raw, _put_text
+from .cancel import check_cancel
 from .errors import CommandError
 from .image import require_image, unwrap, wrap
-from .limits import check_array
+from .limits import check_array, check_blob_count
 from .registry import CommandRegistry
 
 BLOB_COLUMNS = ("x", "y", "w", "h", "cx", "cy", "area", "perimeter",
@@ -35,17 +36,20 @@ LABEL_THICKNESS = 1
 LABEL_GAP_PX = 4
 LABEL_BASELINE_PX = 12
 
+CANCEL_CHECK_EVERY = 256     # blobs between looks at the cancel event
+
 CATEGORIES.update({"BLOBS": "Analysis", "SORT_BLOBS": "Analysis", "DRAW_BLOBS": "Annotation"})
 
 
-def _foreground(img: np.ndarray, polarity: str) -> np.ndarray:
+def foreground(cmd: str, img: np.ndarray, polarity: str = "bright") -> np.ndarray:
+    """Boolean foreground of a binary mask; shared by every command that measures a mask."""
     gray = _ensure_gray_raw(img)
     lit = gray != 0
     levels = gray[lit]
     if levels.size and levels.min() != levels.max():
         raise CommandError(
-            "BLOBS", "the image is not a binary mask (it has more than one non-zero level). "
-                     "Apply THRESHOLD or THRESHOLD_OTSU first.")
+            cmd, "the image is not a binary mask (it has more than one non-zero level). "
+                 "Apply THRESHOLD or THRESHOLD_OTSU first.")
     return lit if polarity == "bright" else ~lit
 
 
@@ -108,7 +112,7 @@ def _check_window(min_area: int, max_area: int) -> None:
 
 def register_blobs(r: CommandRegistry) -> None:
 
-    @_command(r, "BLOBS", defines=("blobs_n", "blobs_total_area", "blobs_total_area_mm2"),
+    @_command(r, "BLOBS", choices={"polarity": POLARITIES}, defines=("blobs_n", "blobs_total_area", "blobs_total_area_mm2"),
               buffers=(BLOBS_BUFFER,))
     def cmd_blobs(image, min_area: int = 0, max_area: int = 0, polarity: str = "bright",
                   connectivity: int = 8, _ctx: dict = None):
@@ -146,7 +150,7 @@ def register_blobs(r: CommandRegistry) -> None:
         scale = _scale(_ctx)
         img, _ = unwrap(image)
         check_array("BLOBS", img.shape[0], img.shape[1], 1, LABEL_ITEMSIZE)
-        mask = _foreground(img, polarity).astype(np.uint8)
+        mask = foreground("BLOBS", img, polarity).astype(np.uint8)
         _, labels, stats, centroids = cv2.connectedComponentsWithStats(
             mask, connectivity=connectivity)
 
@@ -156,12 +160,15 @@ def register_blobs(r: CommandRegistry) -> None:
             keep &= areas <= max_area
         # stable, so equal areas stay in reading order
         order = (np.flatnonzero(keep) + 1)[np.argsort(-areas[keep], kind="stable")]
+        check_blob_count("BLOBS", len(order))
         columns = len(BLOB_COLUMNS) + (len(MM_COLUMNS) if scale else 0)
         check_array("BLOBS", len(order), columns, 1, TABLE_ITEMSIZE)
 
         table = np.zeros((len(order), columns), np.float64)
         contours = []
         for row, label in enumerate(order):
+            if row % CANCEL_CHECK_EVERY == 0:
+                check_cancel(_ctx)
             x, y, w, h, area = (int(v) for v in stats[label][:5])
             contour = _outline(labels, x, y, w, h, label)
             contours.append(contour)
@@ -181,7 +188,7 @@ def register_blobs(r: CommandRegistry) -> None:
         result["contours"] = contours
         return result
 
-    @_command(r, "SORT_BLOBS", buffers=(BLOBS_BUFFER,))
+    @_command(r, "SORT_BLOBS", choices={"column": BLOB_COLUMNS, "order": ORDERS}, buffers=(BLOBS_BUFFER,))
     def cmd_sort_blobs(image, column: str, order: str = "asc", _ctx: dict = None):
         """SORT_BLOBS <column> [asc|desc]  — reorder the "blobs" table and the image's contours by a column.
 

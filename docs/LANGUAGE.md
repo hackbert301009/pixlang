@@ -39,6 +39,15 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 * **Numbers**: `42`, `-7`, `1.5`, `-1.5`, `.5`, `1e3`, `2.5e-3`, `0xFF`,
   `0b1010`, underscores in hex/binary (`0x1_0`). A `-` glued to the previous
   value is binary minus: `5-3` is `2`, while `ROTATE -90` passes `-90`.
+* **Size limits.** Scalar integers are exact but stop at 4096 bits: `<<` and
+  `*` fail with an error naming the limit when the result is certain to be
+  wider. A string made with `+` stops at 16 MiB. Ordinary 64-bit arithmetic is
+  never affected.
+* **Number literals.** A number glued to a word (`1_000`, `3px`) is a syntax
+  error. Integer literals have at most 4000 digits (`MAX_INT_LITERAL_DIGITS`).
+* **Nesting**: blocks and parenthesised or prefixed expressions nest at most
+  100 deep (`MAX_NESTING`, counted together); deeper source is a syntax error
+  `nested too deeply (limit 100)`.
 * **Strings**: `"text"` with escapes `\"` `\\` `\n` `\t` `\r` `\0`. Unknown
   escapes are kept verbatim (so `"C:\data"` works). Strings may span lines.
 * **Variables**: `$name` reads a variable.
@@ -103,8 +112,11 @@ BLUR -1                      # bare literal; no expression parsing
 
 `and` / `or` short-circuit and return the deciding operand. `/` is true
 division, `//` floor division. `+` concatenates when either side is a string.
-Comparisons between a numeric string and a number coerce (`"120" > 100` is
-true, kept from v0.3); other mismatches raise an error. A bool and a number
+Two strings compare as text (`"10" < "9"` is true, `"1.0" == "1"` is false).
+A string against a number coerces when the text is plain ASCII decimal or
+float syntax (`"120" > 100` is true, kept from v0.3); text such as `"1_0"`,
+`"inf"` or non-ASCII digits is not a number, so `==` is false for it; other
+mismatches raise an error. A bool and a number
 can be compared with `==` / `!=` only; `true < 10` is an error so an
 accidental `(a < b) < c` can never pass silently.
 
@@ -136,6 +148,19 @@ Outside `ASSERT` a bare `contour_count` or `width` is just the string
 properties with `_.width`, `_.height`, `_.channels`, `_.depth`, `_.ndim`,
 `_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
 warns (PX013) when a `SET` value is a bare property or command name.
+
+**Fixed-choice parameters.** A parameter that accepts a closed set of words
+(`CALIPER` direction and polarity, `THRESHOLD` mode, `MORPH` op and shape,
+`CVT_COLOR` space, `PAD` / `ROTATE` / `BLEND` mode, `CONVERT_DEPTH` depth,
+`LOAD_RAW` / `SAVE_RAW` format and endian, `BLOBS` polarity, `SORT_BLOBS`
+column and order, `HEATMAP` colormap, `DRAW_TEXT` font) declares them with
+`registry.register(..., choices={"direction": ("h", "v")})`. A bare word that
+is one of the choices is that word even when a variable of the same name
+exists (`SET h 100` then `CALIPER 10 20 250 50 h` scans horizontally); `$h`
+still reads the variable. `/api/language` lists `choices` and the editor offers
+them after `name=`. For every other text parameter the old rule stays, and the
+linter warns (PX018) when a bare word there is also a variable: write `$name`
+or `"name"`.
 
 ## 4. Statements
 
@@ -171,7 +196,8 @@ STATS prefix=hole
 
 * The names are the parameter names `pixlang commands` shows (`CALIPER <x:int>
   <y:int> ... [min_edges:int=1]`). A FUNC called like a command takes its own
-  parameter names.
+  parameter names. Names are case-sensitive; a capital such as the `C` of
+  `ADAPTIVE_THRESHOLD 11 C=2` is a name when `=` follows it directly.
 * Positional arguments come first. A name may appear once and may not repeat a
   parameter that was already given by position; a positional argument after a
   named one is a syntax error. Required parameters are still required, named
@@ -251,6 +277,12 @@ image value (PX015). Details and the report schema: [RESULTS.md](RESULTS.md).
 `ROI` clamps to the image, converts gray/colour mismatches, resizes a body
 result back to the region, and merges metadata exactly as in v0.4.
 
+`BREAK`, `CONTINUE` and `RETURN` inside a `ROI` or `WITH` leave the block as
+if the body had ended there: the region the body produced so far is pasted
+back (metadata moved as at `ROI_RESET`), `_` is the whole image again, and
+only then does the loop or function end. An error inside a `ROI` also restores
+`_` to the whole image, so a debugger sees it, but pastes nothing back.
+
 ### FRAME
 
 `FRAME x y` ... `END` makes the positions in its body relative to an origin,
@@ -320,9 +352,10 @@ back, so a result can be used as the origin of the next frame.
 * **`BREAK`, `CONTINUE`, `RETURN` and errors** leave the block like any other
   and restore the origin.
 * The origin must be two finite numbers; `NaN`, infinity, text and booleans
-  are errors. A failed locate gives -1 -1 (`$tpl_found` is 0) and that is a
-  perfectly valid origin, so test `$tpl_found` before the block; the linter
-  warns (PX016) when the origin uses a result that can be -1 without that test.
+  are errors. A failed locate leaves `$tpl_x` and `$tpl_y` NaN, so the block
+  stops with an error that names the variable and says the template was not
+  found; test `$tpl_found` before the block to branch instead. The linter
+  warns (PX016) when the origin uses a result that can be NaN without that test.
 * The block does not follow geometry changes made inside it: after a `CROP`
   the picture has new coordinates, but the origin stays where it was.
 * **Rotation is not supported.** The origin only translates. `FRAME x y angle`
@@ -362,6 +395,12 @@ END
   loop ends and never clobbers an outer variable of the same name.
 * The `WHILE` / `FOR` cap is `[run] max_loop_iterations` in `pixlang.toml`
   or `Executor(max_loop_iterations=...)`; exceeding it raises an error.
+* `FOR` works out how many values it visits before the first pass and takes
+  each as `start + k * STEP`, so `FOR i = 0 TO 0.3 STEP 0.1` runs four times
+  (the stop value counts when it is reached within a relative 1e-9). Integer
+  bounds and step give integers. A step too small to change the start
+  (`FOR i = 1e16 TO 1e16 + 3`) is an error, and a count above the cap fails
+  before the body runs.
 * `BREAK` / `CONTINUE` outside a loop is a syntax error.
 
 ## 6. Functions
@@ -455,6 +494,9 @@ including file, as before.
 | LNK012 | warning  | FUNC shadows a registered command |
 | LNK013 | warning  | unused import |
 | LNK014 | warning  | global initialised by several modules |
+| LNK016 | error    | more than 200 `IMPORT` / `FROM` statements in one file |
+| LNK017 | error    | more than 2000 files linked in one program |
+| LNK018 | error    | import or INCLUDE chain nested more than 100 files deep |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
@@ -515,7 +557,10 @@ WITH *p                       # run the body on the region, in place
 END
 ```
 
-* Pointers carry `(slot, generation, index)`. `FREE`, re-`ALLOC`, and `BUF`
+* Pointers carry `(slot, generation, index)`; a pointer made from a pointer
+  inherits the parent's slot and generation, and `WITH *p` checks the pointer
+  again before writing the body's result back.
+* `FREE`, re-`ALLOC`, and `BUF`
   over an existing slot bump the slot's generation; using a stale pointer
   raises `use-after-free (line N)` (names the line of the `FREE` and where the
   pointer was taken) or `dangling pointer` (slot reallocated).
@@ -551,14 +596,16 @@ Python int operand is converted to the buffer dtype first, so `u8 250 + 10`
 is `4`, `i16 32767 + 1` is `-32768`, `u8 0x81 << 1` is `2`. Bitwise operators
 require integer buffers. Comparisons give boolean masks; a multi-element
 buffer has no truth value (use `any()` / `all()`). Shape mismatches raise a
-clear error.
+clear error. `//` and `%` of integer buffers by zero (a zero element of the
+divisor included) raise `division by zero` like the scalar operators; float
+buffers keep NumPy's `inf` / `nan`, and `/` is always a float division.
 
 ## 9. Builtin functions
 
 | Function | Notes |
 |----------|-------|
 | `min(a, b, ...)`, `max(...)` | scalars, buffers (element-wise), or one buffer (reduction) |
-| `abs(x)`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `round(x[, n])` | numbers or buffers |
+| `abs(x)`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `round(x[, n])` | numbers or buffers; `n` must be within -400 and 400 |
 | `clamp(v, lo, hi)` | numbers or buffers |
 | `int(x)`, `float(x)`, `str(x)`, `hex(n)`, `bin(n)` | conversions (`int("0x10")` works) |
 | `len(x)` | string length / buffer height |
@@ -591,6 +638,21 @@ Common syntax errors: `END without REPEAT, WHILE, FOR or WITH`,
 `unterminated IF block opened at line N (expected ENDIF)`, `INCLUDE cycle:
 a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 
+### Resource limits
+
+Commands refuse work that would run for minutes or exhaust memory, with an
+error that names the limit:
+
+| Limit | Value | Applies to |
+|---|---|---|
+| Image size | 64 Mpx / 512 MiB (lower in the editor) | `LOAD`, `RESIZE`, `PAD`, `ALLOC`, ... |
+| Kernel side | `min(255, 2*max(width, height)+1)` of the image | `BLUR`, `MEDIAN_BLUR`, `ADAPTIVE_THRESHOLD` (block size), `DILATE`, `ERODE`, `MORPH`, `FILTER2D` |
+| Morphology iterations | 1000 | `DILATE`, `ERODE` |
+| Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
+| Linked files | 2000, and 200 imports per file | `IMPORT`, `FROM` (LNK016, LNK017) |
+
+A value above a limit is an error, never silently clamped.
+
 ## 11. Linter
 
 | Rule | Severity | Checks |
@@ -601,18 +663,19 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
 | PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
 | PX005 | error | a variable is used before anything defines it (see below) |
-| PX006 | info | the same command twice in a row |
+| PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
 | PX009 | info | empty pipeline |
-| PX010 | warning | `THRESHOLD` before `GRAYSCALE` |
+| PX010 | info | `THRESHOLD` on an image that may still be colour (a `LOAD` cannot be known to be gray, so this is a hint; anything that makes the image gray ends it) |
 | PX011 | error | unknown command |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |
 | PX013 | warning | a `SET` value is a bare image property or command name |
 | PX014 | warning | the same `MEASURE` name twice in one block |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
-| PX016 | warning | a "nothing found" result (`-1`) is used without the test that says whether it is real |
-| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing |
+| PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
+| PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -624,10 +687,11 @@ Commands declare the variables they write (`CALIPER` writes `cal_n`,
 error before it. The same declarations feed the editor's autocomplete.
 
 PX016 covers three ways of reading a missing value as a real one. `CALIPER` with
-`min_edges 0` no longer stops when there is no edge and reports `cal_dist -1`,
-which passes `ASSERT $cal_dist < 6.1`; the rule asks for a read of `$cal_n`
-after the call. `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
-`$tpl_cy` are `-1` and `$tpl_score` is whatever scored best when nothing was
+`min_edges 0` does not stop when there is no edge and reports `cal_dist` as
+NaN, which `CHECK` and `ASSERT` refuse; the rule asks for a read of `$cal_n`
+after the call so that the pipeline decides what a missing edge means.
+`FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
+`$tpl_cy` are NaN and `$tpl_score` is whatever scored best when nothing was
 found, so using any of them needs a read of `$tpl_found` after the call.
 `DETECTIONS_TO_VARS` writes zeros and an empty label when nothing was found,
 so using `$det_best_x` and its siblings needs a read of `$det_count` (or of the
@@ -790,7 +854,11 @@ not touched by later geometry changes: its coordinates belong to the image
 ## 16. Metrology
 
 Commands in the `Metrology` category measure; none of them changes the
-image. Results land in variables (like `STATS`) and, for vectors, in typed
+image. **Scale warning:** `CALIPER` always works on the 0-255 scale, whatever
+the depth of the image (a 16-bit or float image is scaled first), so its
+`threshold` is in 8-bit gray levels. `THRESHOLD` works in the image's own
+units (0-65535 for uint16, 0-1 for normalised floats); do not copy a number
+from one to the other on a non-uint8 image. Results land in variables (like `STATS`) and, for vectors, in typed
 buffers. Read results with `$name` (`ASSERT $cal_dist_mm < 6.1`) or a bare
 name. Every command declares what it writes, so the linter (PX005) and the
 editor's autocomplete know `$cal_n` after `CALIPER` and not before.
@@ -810,12 +878,20 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   an error, never silently clamped. Coordinates are relative to the current
   image (inside `ROI` that is the cropped region) and, inside a `FRAME`, to the
   frame origin; results are always in image coordinates.
-* **Missing results** are never `NaN`: positions are `-1` (real edge
-  positions are at least 0.5) and scores `0`. `CALIPER` raises when it finds
-  fewer than `min_edges` edges (default 1), so a lost part stops the run;
-  use `min_edges 0` to branch on `cal_n` instead, and then test `cal_n`
-  before comparing a position (`cal_dist < 6.1` is true for a missing `-1`).
-  `FIND_TEMPLATE` reports `tpl_found = 0`.
+* **Missing results are `NaN`.** A value that could not be measured (an edge
+  position, a distance, an edge score, the position of a template that was not
+  found) is NaN, never a number such as `-1` that a limit could accept.
+  `CALIPER` raises when it finds fewer than `min_edges` edges (default 1), so
+  a lost part stops the run; use `min_edges 0` to branch on `cal_n` instead.
+  `FIND_TEMPLATE` reports `tpl_found = 0` and NaN positions. Every ordinary
+  comparison with NaN is false, but `!=` and `not (a > 6)` would be true, so a
+  `CHECK` or `ASSERT` whose evaluated operands include a NaN always fails with
+  `operand is not a number: cal_dist_mm (no edge pair was found)`. `MEASURE`
+  of a NaN records it (JSON `null`, CSV empty cell, `NaN` on the console with a
+  warning marker) and does not change the verdict by itself; `IF` with a NaN
+  is simply false. `FRAME` with a NaN origin is an error that names the
+  variable. `DETECTIONS_TO_VARS` is the exception: it keeps `0` and an empty
+  label, so test its `_count`.
 * **Calibration.** `CALIBRATE` / `CALIBRATE_FROM` define `mm_per_px` and
   `px_per_mm`. A command that measures a length (`CALIPER`) also writes a
   `..._mm` variable while `mm_per_px` is defined; blob analysis writes
@@ -842,11 +918,14 @@ the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
 stays below 0.01 and 0.03 px.
 
 **FIT_RECT** and **FIT_CIRCLE** use the largest 8-connected blob of nonzero
-pixels (threshold first). `rect_angle` is the direction of the long side; for
+pixels of a binary mask, exactly like `BLOBS`: a gray image (more than one
+non-zero level) is an error that points at `THRESHOLD` / `THRESHOLD_OTSU`
+(after a `ROTATE` threshold again, interpolation makes gray edges).
+`rect_angle` is the direction of the long side; for
 a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
 rotation that levels it. The circle radius is that of the pixel edge.
 
-**FIND_TEMPLATE** matches translation only, on gray, with normalised
+**FIND_TEMPLATE** (`min_score` must be between -1 and 1) matches translation only, on gray, with normalised
 cross-correlation (brightness and contrast changes do not matter).
 `tpl_x`, `tpl_y` are the centre of the template's top-left pixel and
 `tpl_cx`, `tpl_cy` the centre of the template, all sub-pixel. They are
@@ -953,10 +1032,13 @@ Plugins can read them with the registry (`image["detections"]`).
 (see the geometry notes in section 15). Commands that move pixels (`RESIZE`,
 `CROP`, `ROTATE`, `FLIP`, `PAD`, `CROP_DETECTION` ...) drop them and
 `_.detection_count` is 0 afterwards; commands that keep geometry (`BLUR`,
-`GRAYSCALE`, drawing ...) keep them. `DRAW_DETECTIONS` and `CROP_DETECTION`
-stop with a message when there are none, as do `FILTER_DETECTIONS` and
-`DETECTIONS_TO_VARS`, so run `INFER` after the last command that changes the
-size of the image.
+`GRAYSCALE`, drawing ...) keep them. `DRAW_DETECTIONS`, `FILTER_DETECTIONS`,
+`DETECTIONS_TO_VARS` and `CROP_DETECTION` stop with a message only when `INFER`
+never ran on this image (or its detections were dropped by a command that moves
+pixels), so run `INFER` after the last command that changes the size of the
+image. An `INFER` that found nothing is not an error for the first three (they
+draw nothing, keep nothing, write zeros); `CROP_DETECTION` stops, because
+there is nothing to crop to.
 
 Inside `ROI`, `INFER` sees only the region, and at `ROI_RESET` the boxes it
 found are moved by the region's offset, which is exact for boxes. Detections
@@ -972,3 +1054,21 @@ every image of a batch; it is loaded again when the file changes. No model is
 shipped with PixLang. `python scripts/make_demo_onnx.py models/demo.onnx`
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
+
+**A model is code, not data.** onnxruntime executes the graph, so run only
+models you trust. What PixLang bounds: the model path is confined to the
+workspace in the editor; a model whose *declared* output shape already needs
+more than the per-array limit (64 Mpx values / 512 MiB, lower in the editor)
+is refused before it runs; the labels file may hold at most 1 MiB and 10 000
+lines; the editor's time limit stops a model between nodes and inside `Loop`
+iterations (`RunOptions.terminate`). What it does not bound: memory that a
+model allocates *during* the run for tensors whose size depends on the input
+or is not declared (an `Expand`, `ConstantOfShape` or `Tile` feeding a
+reduction), and the time a single huge node takes before the stop is seen.
+onnxruntime offers no per-run memory limit, and `RLIMIT_AS` is process-wide, so
+a hostile model can still use a lot of memory. External weights
+(`external_data` locations) are resolved by onnxruntime: releases before 1.24.1
+follow `..` and absolute locations out of the model's folder (checked against
+1.19.2, 1.21.1, 1.22.1 and 1.23.2; 1.24.1 and later reject them). onnxruntime 1.24.1 and later need Python 3.11 or newer, so on
+Python 3.9 and 3.10 only the unpatched releases can be installed: do not
+load models from untrusted sources there.

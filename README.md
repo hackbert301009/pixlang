@@ -55,7 +55,7 @@ SAVE "output/result.png"
 | **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 17 rules, `pixlang lint`, integrated into watch mode |
+| **Linter** | 18 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
 | **86 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
@@ -239,6 +239,14 @@ Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}`
 image's metadata; the image itself is unchanged. It needs onnxruntime, which
 is not installed by default: `pip install "pixlang[ml]"`.
 
+A model is code, so run only models you trust (details and what is bounded in
+[docs/LANGUAGE.md](docs/LANGUAGE.md#models-and-files)). onnxruntime before
+1.24.1 lets a model's external-weights path leave its folder; 1.24.1 and later
+reject that but need Python 3.11+, so the `ml` extra installs the patched
+release there and an older, unpatched one on Python 3.9 and 3.10. Checked by
+loading a model with an escaping path: 1.19.2, 1.21.1, 1.22.1 and 1.23.2 load
+it, 1.24.1 and later refuse it; 1.24.0 was not tested.
+
 ```
 LOAD "frame.jpg"
 INFER "yolov8n.onnx" 0.30 0.45 "coco.names"   # model [conf] [iou] [labels file]
@@ -367,14 +375,15 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX007 | WARNING | RESIZE after filtering step |
 | PX008 | ERROR | REPEAT with count ≤ 0 |
 | PX009 | INFO | Empty pipeline |
-| PX010 | WARNING | THRESHOLD before GRAYSCALE |
+| PX010 | INFO | THRESHOLD on an image that may still be colour |
 | PX011 | ERROR | Unknown command name |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
 | PX014 | WARNING | Same `MEASURE` name twice in one block |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
 | PX016 | WARNING | `CALIPER` with `min_edges 0`, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
-| PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, or leaves a required one out |
+| PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, leaves a required one out, or a call has the wrong number of arguments |
+| PX018 | WARNING | A bare word in a text parameter that is also a variable name (write `$name` or `"name"`) |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 

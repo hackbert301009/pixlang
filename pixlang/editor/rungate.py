@@ -4,11 +4,18 @@ from __future__ import annotations
 import contextlib
 import sys
 import threading
-from typing import Any, Iterator, List, Optional
+import time
+from typing import Any, Callable, Iterator, List, Optional, Tuple
 
-# A worker stuck in a native call cannot be killed from Python. Up to this many
-# are abandoned so the editor stays usable; past it the process needs a restart.
+# A worker stuck in a native call cannot be killed from Python. This many may
+# be abandoned within STUCK_FORGIVE_S; more and new runs wait until the oldest
+# has aged out (the thread may well finish in the meantime).
 MAX_STUCK_RUNS = 3
+STUCK_FORGIVE_S = 300.0
+# Workers still alive after STUCK_FORGIVE_S no longer count against the budget
+# above, but each may hold a core and memory, so this many alive at once is
+# the point where only a restart helps.
+MAX_LIVE_ABANDONED = 12
 CANCEL_GRACE_S = 1.0     # how long a cancelled worker gets to unwind at its next statement
 MAX_STDOUT_CHARS = 256 * 1024
 
@@ -33,7 +40,7 @@ class RunTicket:
 
     def abandon(self, worker: threading.Thread) -> None:
         """Stop waiting for *worker*: free the gate and remember the thread."""
-        self._gate._stuck.append(worker)
+        self._gate._stuck.append((worker, self._gate._clock()))
         self.release()
 
 
@@ -45,23 +52,40 @@ class RunGate:
     leaving every later run waiting on a lock nobody will release.
     """
 
-    def __init__(self, max_stuck: int = MAX_STUCK_RUNS, grace: float = CANCEL_GRACE_S) -> None:
+    def __init__(self, max_stuck: int = MAX_STUCK_RUNS, grace: float = CANCEL_GRACE_S, *,
+                 forgive_after: float = STUCK_FORGIVE_S, max_alive: int = MAX_LIVE_ABANDONED,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.grace = grace
         self._lock = threading.Lock()
-        self._stuck: List[threading.Thread] = []
+        self._stuck: List[Tuple[threading.Thread, float]] = []     # worker, when abandoned
         self._max_stuck = max_stuck
+        self._forgive_after = forgive_after
+        self._max_alive = max_alive
+        self._clock = clock
 
     @property
     def stuck(self) -> int:
-        self._stuck = [t for t in self._stuck if t.is_alive()]
+        """Abandoned workers that are still running."""
+        self._stuck = [(t, at) for t, at in self._stuck if t.is_alive()]
         return len(self._stuck)
 
     def acquire(self, timeout: float) -> Optional[RunTicket]:
         """A ticket, or ``None`` when another run is still going."""
-        if self.stuck >= self._max_stuck:
+        alive = self.stuck
+        if alive >= self._max_alive:
             raise RunBlocked(
-                f"{self.stuck} earlier runs are stuck in a native call and cannot be stopped; "
+                f"{alive} earlier runs are stuck in a native call and cannot be stopped; "
                 "restart the editor to clear them")
+        now = self._clock()
+        ages = sorted((now - at for _, at in self._stuck), reverse=True)     # oldest first
+        recent = [age for age in ages if age < self._forgive_after]
+        if len(recent) >= self._max_stuck:
+            # the run that ages out first frees a place in the budget
+            frees_in = self._forgive_after - recent[len(recent) - self._max_stuck]
+            raise RunBlocked(
+                f"{len(recent)} earlier runs are stuck in a native call and cannot be stopped; "
+                f"new runs are accepted again in {max(1, round(frees_in))} s, or restart the "
+                "editor to clear them now")
         if not self._lock.acquire(timeout=timeout):
             return None
         return RunTicket(self)

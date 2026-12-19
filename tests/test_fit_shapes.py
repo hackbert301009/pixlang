@@ -103,6 +103,7 @@ LOAD "{path.as_posix()}"
 FIT_RECT
 SET measured $rect_angle
 ROTATE $rect_angle expand
+THRESHOLD 127
 FIT_RECT
 """
     ex = Executor(registry=registry)
@@ -121,3 +122,18 @@ def test_circle_centre_and_radius(radius):
     assert (v["circle_cx"], v["circle_cy"]) == pytest.approx((100.0, 90.0), abs=0.1)
     assert v["circle_r"] == pytest.approx(radius, abs=0.25)
     assert v["circle_err"] < 0.5
+
+
+@pytest.mark.parametrize("command", ["FIT_CIRCLE", "FIT_RECT"])
+def test_a_gray_image_is_not_a_mask(command):
+    gradient = np.tile(np.arange(1, 201, dtype=np.uint8), (150, 1))
+    with pytest.raises(ValueError, match=rf"\[{command}\] the image is not a binary mask.*THRESHOLD_OTSU"):
+        fit(command, gradient)
+
+
+@pytest.mark.parametrize("command", ["FIT_CIRCLE", "FIT_RECT"])
+def test_a_mask_with_any_one_level_is_accepted(command):
+    img = np.zeros((100, 100), np.uint8)
+    cv2.circle(img, (50, 50), 20, 7, -1)
+    v, _ = fit(command, img)
+    assert v

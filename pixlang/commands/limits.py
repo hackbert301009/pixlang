@@ -17,6 +17,11 @@ from .errors import CommandError
 MIB = 1024 * 1024
 
 
+MAX_KERNEL_SIDE = 255
+MAX_ITERATIONS = 1000
+MAX_BLOBS = 10_000      # the per-blob Python loop costs ~10 us each and builds one dict or array per blob
+
+
 @dataclass(frozen=True)
 class ArrayLimits:
     max_pixels: int = 64_000_000
@@ -51,6 +56,48 @@ def check_array(cmd: str, height: int, width: int, channels: int = 1, itemsize: 
             cmd, f"a {int(width)}x{int(height)} image ({pixels / 1e6:.1f} Mpx, "
                  f"{nbytes / MIB:.0f} MiB) exceeds the limit of {limits.max_pixels / 1e6:g} Mpx / "
                  f"{limits.max_bytes // MIB} MiB per image")
+
+
+def kernel_limit(image) -> int:
+    """Largest kernel side a filter may use on *image*: ``min(255, 2*max(height, width)+1)``.
+
+    A kernel twice the image already averages over everything; beyond it the
+    cost grows with the kernel while the result no longer changes, and the
+    native call cannot be interrupted.
+    """
+    height, width = image.shape[:2]
+    return min(MAX_KERNEL_SIDE, 2 * max(height, width) + 1)
+
+
+def check_kernel(cmd: str, side: int, image, what: str = "kernel size") -> None:
+    limit = kernel_limit(image)
+    if side > limit:
+        height, width = image.shape[:2]
+        raise CommandError(
+            cmd, f"{what} {side} is too large for a {width}x{height} image (limit {limit} = "
+                 f"min({MAX_KERNEL_SIDE}, 2*max(width, height)+1)); use a smaller value")
+
+
+def check_iterations(cmd: str, iterations: int) -> None:
+    if iterations > MAX_ITERATIONS:
+        raise CommandError(cmd, f"iterations {iterations} is more than the limit of {MAX_ITERATIONS}")
+
+
+def check_blob_count(cmd: str, count: int) -> None:
+    if count > MAX_BLOBS:
+        raise CommandError(
+            cmd, f"{count} blobs is more than the limit of {MAX_BLOBS}; threshold the image "
+                 f"first or raise min_area so noise is not counted as blobs")
+
+
+def check_elements(cmd: str, what: str, count: int, itemsize: int) -> None:
+    """Raise when *count* elements of *itemsize* bytes would exceed the per-array limits."""
+    limits = _current.get()
+    nbytes = int(count) * int(itemsize)
+    if count > limits.max_pixels or nbytes > limits.max_bytes:
+        raise CommandError(
+            cmd, f"{what} would hold {int(count):,} values ({nbytes / MIB:,.0f} MiB), more than the "
+                 f"limit of {limits.max_pixels:,} values / {limits.max_bytes // MIB} MiB per array")
 
 
 def check_image_file(cmd: str, path: str) -> None:

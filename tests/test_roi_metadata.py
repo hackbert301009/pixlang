@@ -98,3 +98,8 @@ def test_with_block_does_not_leak_region_coordinates_into_the_image(image_path):
               "SET p &tray[10:60, 20:80]\nWITH *p\n  FIND_CONTOURS\nEND")
     ex = run(image_path, source)
     assert boxes(ex) == [RECT]
+
+
+def test_contours_found_before_a_break_line_up_with_the_full_image(image_path):
+    ex = run(image_path, f"REPEAT 1\n{ROI_BOX}\nFIND_CONTOURS\nBREAK\nROI_RESET\nEND")
+    assert boxes(ex) == [RECT]

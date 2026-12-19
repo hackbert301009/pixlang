@@ -21,7 +21,8 @@ Conventions shared by all built-ins:
   drawing commands draw with alpha = opaque.
 * **Kernel sizes** — BLUR / MEDIAN_BLUR / ADAPTIVE_THRESHOLD need odd
   kernels. Even sizes are rounded *up* to the next odd number (4 -> 5);
-  sizes below the minimum raise an error.
+  sizes below the minimum raise an error, and sizes above ``kernel_limit``
+  (``pixlang.commands.limits``) too, since a huge kernel cannot be interrupted.
 """
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ from .image import (
     float_max,
     from_float01,
     merge_alpha,
+    read_image,
     require_image,
     split_alpha,
     to_float01,
@@ -49,7 +51,7 @@ from .image import (
     wrap,
     write_image,
 )
-from .limits import check_array, check_image_file
+from .limits import check_array, check_image_file, check_iterations, check_kernel
 from .registry import CHANGES_GEOMETRY, PRESERVES_GEOMETRY, CommandRegistry, _carry_meta
 
 # Plugins in the wild do ``from pixlang.commands.builtin import _unwrap, _wrap``
@@ -86,7 +88,7 @@ GEOMETRY_CHANGING = {
 
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
              paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = (),
-             points: Optional[tuple] = None):
+             points: Optional[tuple] = None, choices: Optional[dict] = None):
     """Register a built-in, preserving input metadata on bare-array results.
 
     ``fresh=True`` marks loaders whose result must not inherit metadata.
@@ -102,7 +104,7 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
         geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
         r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
                    geometry=geometry, defines=defines, buffers=buffers,
-                   points=points)(target)
+                   points=points, choices=choices)(target)
         return target
     return deco
 
@@ -114,7 +116,7 @@ def register_all(r: CommandRegistry):
     def cmd_load(image, path: str):
         """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
         check_image_file("LOAD", str(path))
-        img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+        img = read_image(path)
         if img is None:
             hint = "" if Path(path).exists() else " (file does not exist)"
             raise FileNotFoundError(f"[LOAD] Could not read image: {path!r}{hint}")
@@ -166,7 +168,7 @@ def register_all(r: CommandRegistry):
             )
         return img[y1:y2, x1:x2].copy()
 
-    @_command(r, "ROTATE")
+    @_command(r, "ROTATE", choices={"mode": ("crop", "expand")})
     def cmd_rotate(image, angle: float, mode: str = "crop"):
         """ROTATE angle [expand]  — rotate counter-clockwise by angle degrees.
 
@@ -267,13 +269,16 @@ def register_all(r: CommandRegistry):
             out = cast(f, color.dtype)
         return merge_alpha(out, alpha)
 
-    @_command(r, "THRESHOLD")
+    @_command(r, "THRESHOLD", choices={"mode": tuple(_THRESH_MODES)})
     def cmd_threshold(image, value: float, mode: str = "binary"):
         """THRESHOLD value [mode]  — threshold at value (mode: binary|inv|trunc|tozero|tozero_inv).
 
         The value is in the image's own units (0-255 for uint8, 0-65535 for
         uint16, 0-1 for normalised floats). Output keeps the input depth;
         "on" pixels get the depth's maximum.
+
+        Note: CALIPER's threshold is always on the 0-255 scale, whatever the
+        depth, so the two numbers differ on 16-bit and float images.
 
         Examples:
             THRESHOLD 120
@@ -316,6 +321,7 @@ def register_all(r: CommandRegistry):
         """ADAPTIVE_THRESHOLD 11 2  — local adaptive binarisation (block odd ≥ 3, output uint8)."""
         require_image("ADAPTIVE_THRESHOLD", image)
         k = _odd_kernel("ADAPTIVE_THRESHOLD", block_size, minimum=3)
+        check_kernel("ADAPTIVE_THRESHOLD", k, unwrap(image)[0], "block size")
         gray = to_u8(_ensure_gray(image))
         return cv2.adaptiveThreshold(
             gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, k, C
@@ -327,6 +333,7 @@ def register_all(r: CommandRegistry):
         require_image("BLUR", image)
         img, _ = unwrap(image)
         k = _odd_kernel("BLUR", ksize)
+        check_kernel("BLUR", k, img)
         return _cv("BLUR", img, cv2.GaussianBlur, img, (k, k), 0)
 
     @_command(r, "MEDIAN_BLUR")
@@ -338,6 +345,7 @@ def register_all(r: CommandRegistry):
         require_image("MEDIAN_BLUR", image)
         img, _ = unwrap(image)
         k = _odd_kernel("MEDIAN_BLUR", ksize)
+        check_kernel("MEDIAN_BLUR", k, img)
         if img.dtype == np.float64:
             img = img.astype(np.float32)
         if img.dtype != np.uint8:
@@ -371,7 +379,7 @@ def register_all(r: CommandRegistry):
         """DILATE 3 1  — morphological dilation (ksize ≥ 1, iterations ≥ 1)."""
         require_image("DILATE", image)
         img, _ = unwrap(image)
-        kernel = _morph_kernel("DILATE", ksize, iterations)
+        kernel = _morph_kernel("DILATE", ksize, iterations, img)
         return _cv("DILATE", img, cv2.dilate, img, kernel, iterations=iterations)
 
     @_command(r, "ERODE")
@@ -379,7 +387,7 @@ def register_all(r: CommandRegistry):
         """ERODE 3 1  — morphological erosion (ksize ≥ 1, iterations ≥ 1)."""
         require_image("ERODE", image)
         img, _ = unwrap(image)
-        kernel = _morph_kernel("ERODE", ksize, iterations)
+        kernel = _morph_kernel("ERODE", ksize, iterations, img)
         return _cv("ERODE", img, cv2.erode, img, kernel, iterations=iterations)
 
     @_command(r, "EQUALIZE_HIST")
@@ -443,7 +451,7 @@ def register_all(r: CommandRegistry):
         "bone":    cv2.COLORMAP_BONE,
     }
 
-    @_command(r, "HEATMAP")
+    @_command(r, "HEATMAP", choices={"colormap": tuple(_COLORMAPS)})
     def cmd_heatmap(image, colormap: str = "inferno"):
         """HEATMAP [colormap]  — apply a false-color heatmap to a grayscale image.
 
@@ -481,7 +489,7 @@ def register_all(r: CommandRegistry):
         "script":     cv2.FONT_HERSHEY_SCRIPT_SIMPLEX,
     }
 
-    @_command(r, "DRAW_TEXT", points=(("x", "y"),))
+    @_command(r, "DRAW_TEXT", points=(("x", "y"),), choices={"font": tuple(_FONT_MAP)})
     def cmd_draw_text(
         image,
         text:       str,
@@ -578,6 +586,7 @@ def register_all(r: CommandRegistry):
         return wrap(merge_alpha(out, base_alpha), merged)
 
 
+BLEND_MODES = ("normal", "difference", "multiply", "screen", "add", "lighten", "darken")
 _THRESH_MODES = {
     "binary": cv2.THRESH_BINARY, "inv": cv2.THRESH_BINARY_INV,
     "binary_inv": cv2.THRESH_BINARY_INV, "trunc": cv2.THRESH_TRUNC,
@@ -663,11 +672,13 @@ def _odd_kernel(cmd: str, k: int, minimum: int = 1) -> int:
     return k if k % 2 == 1 else k + 1
 
 
-def _morph_kernel(cmd: str, ksize: int, iterations: int):
+def _morph_kernel(cmd: str, ksize: int, iterations: int, img: np.ndarray):
     if ksize < 1:
         raise CommandError(cmd, f"ksize must be ≥ 1, got {ksize}")
     if iterations < 1:
         raise CommandError(cmd, f"iterations must be ≥ 1, got {iterations}")
+    check_iterations(cmd, iterations)
+    check_kernel(cmd, ksize, img)
     return cv2.getStructuringElement(cv2.MORPH_RECT, (ksize, ksize))
 
 
@@ -945,7 +956,7 @@ def register_v04(r):
         x2 = min(iw, int(cols[-1]) + 1 + padding)
         return wrap(img[y1:y2, x1:x2].copy(), meta)
 
-    @_command(r, "BLEND")
+    @_command(r, "BLEND", choices={"mode": BLEND_MODES})
     def cmd_blend(image, checkpoint_name: str, alpha: float = 0.5,
                   mode: str = "normal", _ctx: dict = None):
         """BLEND "checkpoint" [alpha] [mode]  — blend two images with a compositing mode.
@@ -994,8 +1005,7 @@ def register_v04(r):
         elif mode == "darken":
             result_f = al * np.minimum(a, b) + (1.0 - al) * a
         else:
-            valid = "normal, difference, multiply, screen, add, lighten, darken"
-            raise CommandError("BLEND", f"Unknown mode '{mode}'. Valid: {valid}")
+            raise CommandError("BLEND", f"Unknown mode '{mode}'. Valid: {', '.join(BLEND_MODES)}")
 
         out = merge_alpha(from_float01(result_f, like), base_alpha)
         return wrap(out, current_meta)

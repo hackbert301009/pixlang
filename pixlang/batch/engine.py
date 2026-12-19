@@ -12,11 +12,19 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Iterator, List, Optional
+from typing import Any, Iterator, List, Optional, Sequence
 
-from pixlang.commands.batchio import expand_pattern, update_batch_ctx
+from pixlang.commands.batchio import BATCH_OUTPUTS_KEY, expand_pattern, update_batch_ctx
+from pixlang.commands.templates import (
+    TemplateError,
+    common_base,
+    input_fields,
+    refuse_collisions,
+    render_template,
+)
+from pixlang.display import escape_controls
 from pixlang.executor.reports import format_operands, report_for
-from pixlang.executor.results import RunReport, Verdict, exit_code
+from pixlang.executor.results import RunReport, Verdict, enforce_required_checks, exit_code
 
 
 def iter_commands(nodes: Any) -> Iterator[Any]:
@@ -48,6 +56,16 @@ def iter_commands(nodes: Any) -> Iterator[Any]:
 def find_glob_commands(pipeline: Any) -> list:
     root = getattr(pipeline, "commands", pipeline)
     return [c for c in iter_commands(root) if c.name.upper() == "LOAD_GLOB"]
+
+
+def _literal_template(cmd: Any) -> Optional[str]:
+    """The template of a SAVE_EACH call written as a string literal, else ``None``."""
+    from pixlang.parser.ast_nodes import Literal
+    if cmd.name.upper() != "SAVE_EACH":
+        return None
+    arg = cmd.args[0] if cmd.args else cmd.named.get("template")
+    arg = arg.value if isinstance(arg, Literal) else arg
+    return arg if isinstance(arg, str) else None
 
 
 def _literal_vars(pipeline: Any, variables: Optional[dict]) -> dict:
@@ -99,7 +117,8 @@ class BatchRunner:
     """
 
     def __init__(self, pipeline, registry, verbose=False, plugin_loader=None,
-                 pipeline_path=None, variables: Optional[dict] = None, stream=None):
+                 pipeline_path=None, variables: Optional[dict] = None, stream=None,
+                 require_checks: int = 0):
         self.pipeline       = pipeline
         self.registry       = registry
         self.verbose        = verbose
@@ -107,8 +126,10 @@ class BatchRunner:
         self.pipeline_path  = Path(pipeline_path) if pipeline_path else None
         self.variables      = dict(variables or {})
         self.stream         = stream
+        self.require_checks = require_checks
         self.reports: List[RunReport] = []
         self.model_sessions: dict = {}   # shared, so a model is loaded once per batch
+        self.outputs: dict = {}          # SAVE_EACH target -> input that wrote it, for the whole batch
 
     @property
     def exit_code(self) -> int:
@@ -125,6 +146,31 @@ class BatchRunner:
             return []
         return expand_pattern(pattern, self.pipeline_dir)
 
+    def check_outputs(self, report_specs: Sequence[str] = ()) -> None:
+        """Refuse a batch whose output templates give two inputs one file, before it runs.
+
+        Covers the ``--report`` templates and every SAVE_EACH whose template is
+        a literal; templates that read variables are checked while the batch runs.
+        """
+        from pixlang.executor.reports import check_report_templates
+        files = [str(f) for f in self.discover()]
+        check_report_templates(report_specs, files)
+        base = common_base(files)
+        known = _literal_vars(self.pipeline, self.variables)
+        for cmd in iter_commands(getattr(self.pipeline, "commands", self.pipeline)):
+            template = _literal_template(cmd)
+            if template is None:
+                continue
+            targets = []
+            for index, source in enumerate(files):
+                fields = {**known, **input_fields(source, index, base)}
+                try:
+                    targets.append(render_template(template, fields))
+                except TemplateError:
+                    break                    # reads a variable only the run knows
+            else:
+                refuse_collisions(targets, files, template, "SAVE_EACH")
+
     def _executor(self):
         from pixlang.commands.ml import SESSIONS_KEY
         from pixlang.executor import Executor
@@ -136,6 +182,7 @@ class BatchRunner:
         ex.context["verbose"] = self.verbose
         ex.context["vars"].update(self.variables)
         ex.context[SESSIONS_KEY] = self.model_sessions
+        ex.context[BATCH_OUTPUTS_KEY] = self.outputs
         return ex
 
     def run(self) -> dict:
@@ -155,7 +202,7 @@ class BatchRunner:
         if not find_glob_commands(self.pipeline):
             ex = self._executor()
             ex.run(self.pipeline)
-            self.reports.append(ex.report())
+            self.reports.append(enforce_required_checks(ex.report(), self.require_checks))
             return {"total": 1, "ok": 1, "failed": 0, "files": []}
 
         batch_files = self.discover()
@@ -184,7 +231,8 @@ class BatchRunner:
                 failure = e
                 results["failed"] += 1
                 results["files"].append({"path": str(file_path), "ok": False, "error": str(e)})
-            report = report_for(ex, failure, input_path=str(file_path))
+            report = enforce_required_checks(report_for(ex, failure, input_path=str(file_path)),
+                                    self.require_checks)
             self.reports.append(report)
             print(self._file_line(report, label, st), file=out)
 
@@ -195,13 +243,15 @@ class BatchRunner:
 
     @staticmethod
     def _file_line(report: RunReport, label: str, st) -> str:
+        label = escape_controls(label)
         if report.verdict is Verdict.PASS:
-            return f"  {st.green}✓{st.reset}  PASS   {label}"
+            note = "" if report.checks_evaluated else f"  {st.yellow}(no check evaluated){st.reset}"
+            return f"  {st.green}✓{st.reset}  PASS   {label}{note}"
         if report.verdict is Verdict.ERROR:
-            first = (report.error or "").splitlines()[0] if report.error else ""
+            first = escape_controls((report.error or "").splitlines()[0]) if report.error else ""
             return f"  {st.yellow}✗{st.reset}  ERROR  {label}  → {first}"
         failed = report.failed_checks
-        why = failed[0].message or failed[0].text
+        why = escape_controls(failed[0].message or failed[0].text)
         more = f" (+{len(failed) - 1} more)" if len(failed) > 1 else ""
         values = (f"  [{format_operands(failed[0])}]"
                   if failed[0].operands and not failed[0].message else "")
