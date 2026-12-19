@@ -109,3 +109,19 @@ def test_confine_refuses_a_non_utf8_path(tmp_path):
     bad = odd_named_file(tmp_path)
     with pytest.raises(PathConfinementError, match="not valid UTF-8"):
         confine(bad, [tmp_path])
+
+
+def test_an_image_that_does_not_decode_is_an_error_for_that_image(tmp_path):
+    from inspection_data import BAR_PIPELINE, make_bars
+
+    from pixlang.executor.results import Verdict
+    from pixlang.testing import run_dataset
+    bars = make_bars(tmp_path / "bars", good=(60,), bad=())
+    (bars / "pass" / "broken.png").write_bytes(b"not a png at all")
+    (bars / "pass" / "empty.png").write_bytes(b"")
+    result = run_dataset(BAR_PIPELINE, bars)
+    by_name = {i.sample.name: i for i in result.images}
+    assert by_name["broken.png"].report.verdict is Verdict.ERROR
+    assert by_name["empty.png"].report.verdict is Verdict.ERROR
+    assert by_name["bar_00_w60.png"].matched
+    assert result.exit_code == 2
