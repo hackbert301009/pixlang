@@ -109,9 +109,7 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
     return deco
 
 
-def register_all(r: CommandRegistry):
-    """Wire all built-ins into the given registry."""
-
+def _register_io(r: CommandRegistry):
     @_command(r, "LOAD", fresh=True, paths={"path": "read"})
     def cmd_load(image, path: str):
         """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
@@ -136,6 +134,8 @@ def register_all(r: CommandRegistry):
         write_image("SAVE", str(path), img)
         return image  # pass through unchanged
 
+
+def _register_geometry(r: CommandRegistry):
     @_command(r, "RESIZE")
     def cmd_resize(image, width: int, height: int):
         """RESIZE 640 480  — resize to width × height pixels (both > 0)."""
@@ -217,6 +217,8 @@ def register_all(r: CommandRegistry):
             )
         return cv2.flip(img, axis)
 
+
+def _register_color(r: CommandRegistry):
     @_command(r, "GRAYSCALE")
     def cmd_grayscale(image):
         """GRAYSCALE  — converts to single-channel grayscale."""
@@ -269,6 +271,8 @@ def register_all(r: CommandRegistry):
             out = cast(f, color.dtype)
         return merge_alpha(out, alpha)
 
+
+def _register_threshold(r: CommandRegistry):
     @_command(r, "THRESHOLD", choices={"mode": tuple(_THRESH_MODES)})
     def cmd_threshold(image, value: float, mode: str = "binary"):
         """THRESHOLD value [mode]  — threshold at value (mode: binary|inv|trunc|tozero|tozero_inv).
@@ -327,6 +331,8 @@ def register_all(r: CommandRegistry):
             gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, k, C
         )
 
+
+def _register_filters(r: CommandRegistry):
     @_command(r, "BLUR")
     def cmd_blur(image, ksize: int = 5):
         """BLUR 5  — Gaussian blur with kernel size ksize×ksize (even sizes round up)."""
@@ -397,6 +403,8 @@ def register_all(r: CommandRegistry):
         gray = to_u8(_ensure_gray(image))
         return cv2.equalizeHist(gray)
 
+
+def _register_drawing(r: CommandRegistry):
     @_command(r, "FIND_CONTOURS")
     def cmd_find_contours(image):
         """FIND_CONTOURS  — detects contours; stores them in pipeline context."""
@@ -535,6 +543,8 @@ def register_all(r: CommandRegistry):
                            float(scale), colour, max(1, int(thickness)))
         return wrap(canvas, meta)
 
+
+def _register_composition(r: CommandRegistry):
     @_command(r, "CHECKPOINT", buffers=("{name}",))
     def cmd_checkpoint(image, name: str = "default", _ctx: dict = None):
         """CHECKPOINT [name]  — save a named snapshot of the current image state.
@@ -761,9 +771,7 @@ def _put_text(canvas: np.ndarray, text: str, origin: tuple, font: int, scale: fl
     return cast(canvas.astype(np.float64) * (1 - cov) + col * cov, canvas.dtype)
 
 
-def register_v03(r):
-    """Register HISTOGRAM_SAVE, PIPELINE_STATS and RESIZE_PERCENT into an existing registry."""
-
+def _register_resize_percent(r: CommandRegistry):
     @_command(r, "RESIZE_PERCENT")
     def cmd_resize_percent(image, pct: float):
         """RESIZE_PERCENT 50  — resize to a percentage of current dimensions.
@@ -790,6 +798,8 @@ def register_v03(r):
                       interpolation=interp)
         return wrap(resized, meta)
 
+
+def _register_reports(r: CommandRegistry):
     @_command(r, "HISTOGRAM_SAVE", paths={"path": "write"})
     def cmd_histogram_save(image, path: str = "histogram.png"):
         """HISTOGRAM_SAVE ["output.png"]  — save a histogram plot of the current image.
@@ -879,10 +889,6 @@ def register_v03(r):
 
         return image
 
-
-def register_v04(r):
-    """Register AUTO_CROP, BLEND and COMPARE into an existing registry."""
-
     @_command(r, "COMPARE", buffers=("diff",))
     def cmd_compare(image, checkpoint_name: str = "default", _ctx: dict = None):
         """COMPARE ["checkpoint"]  — compute diff metrics vs a named checkpoint.
@@ -925,6 +931,8 @@ def register_v04(r):
 
         return image  # passthrough
 
+
+def _register_auto_crop(r: CommandRegistry):
     @_command(r, "AUTO_CROP")
     def cmd_auto_crop(image, padding: int = 5):
         """AUTO_CROP [padding]  — automatically crop to the bounding box of non-zero content.
@@ -956,6 +964,8 @@ def register_v04(r):
         x2 = min(iw, int(cols[-1]) + 1 + padding)
         return wrap(img[y1:y2, x1:x2].copy(), meta)
 
+
+def _register_blend(r: CommandRegistry):
     @_command(r, "BLEND", choices={"mode": BLEND_MODES})
     def cmd_blend(image, checkpoint_name: str, alpha: float = 0.5,
                   mode: str = "normal", _ctx: dict = None):
@@ -1009,3 +1019,21 @@ def register_v04(r):
 
         out = merge_alpha(from_float01(result_f, like), base_alpha)
         return wrap(out, current_meta)
+
+
+def register_all(r: CommandRegistry):
+    """Register the built-in commands.
+
+    The order is the order `pixlang commands` lists them within a category.
+    """
+    _register_io(r)
+    _register_geometry(r)
+    _register_color(r)
+    _register_threshold(r)
+    _register_filters(r)
+    _register_drawing(r)
+    _register_composition(r)
+    _register_resize_percent(r)
+    _register_reports(r)
+    _register_auto_crop(r)
+    _register_blend(r)

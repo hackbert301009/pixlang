@@ -6,9 +6,7 @@ from .registry import CommandInfo, CommandRegistry, ConflictError, UnknownComman
 
 registry = CommandRegistry()
 builtin.register_all(registry)
-builtin.register_v03(registry)
-builtin.register_v04(registry)
-lowlevel.register_v05(registry)
+lowlevel.register_all(registry)
 blobs.register_blobs(registry)
 metrology.register(registry)
 ml.register(registry)

@@ -678,7 +678,10 @@ function dialog({ title, body, input, actions, validate }) {
 }
 
 // ── Menu ─────────────────────────────────────────────────────────────────────
+// The toolbar's debug group is hidden on phones, so the menu is the only way in there.
+const PHONE_QUERY = "(max-width: 639px)";
 function menuItems() {
+  const debugItems = window.matchMedia(PHONE_QUERY).matches ? ["-", ...dbg.controlItems().map(it => ({ ...it, label: it.title }))] : [];
   return [
     { label: "New file…", icon: "plus", run: newFile },
     { label: "Open file…", icon: "file-code", keys: "mod+k", run: () => palette.open("") },
@@ -688,6 +691,7 @@ function menuItems() {
     { label: "Find", icon: "search", keys: "mod+f", run: () => { view.focus(); openSearchPanel(view); } },
     { label: "Toggle theme", icon: "theme", run: toggleTheme },
     { label: "Keyboard shortcuts", icon: "command", run: showShortcuts },
+    ...debugItems,
   ];
 }
 function openMenu() {

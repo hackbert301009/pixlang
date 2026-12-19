@@ -47,6 +47,11 @@
   --accent: #7c5cff;
   --accent-hover: #8d72ff;
   --accent-press: #6c4cf0;
+  /* Fill behind white text; --accent itself is 4.35:1 against white, and the
+     lighter hover shade would be worse, so hover darkens here. */
+  --accent-solid: #7252f5;
+  --accent-solid-hover: #6a48f0;
+  --accent-solid-press: #5c3be0;
   --accent-text: #b4a3ff;
   --accent-soft: rgba(124, 92, 255, .14);
   --accent-ring: rgba(124, 92, 255, .55);
@@ -106,13 +111,16 @@
   --accent: #6a48f5;
   --accent-hover: #5c39ee;
   --accent-press: #4f2de0;
+  --accent-solid: #6a48f5;
+  --accent-solid-hover: #5c39ee;
+  --accent-solid-press: #4f2de0;
   --accent-text: #5530e6;
   --accent-soft: rgba(106, 72, 245, .10);
   --accent-ring: rgba(106, 72, 245, .45);
 
-  --success: #12935a; --success-soft: rgba(18, 147, 90, .10);
-  --warn: #b26a00;    --warn-soft: rgba(214, 140, 20, .13);
-  --danger: #d33a3a;  --danger-soft: rgba(211, 58, 58, .10);
+  --success: #0c7345; --success-soft: rgba(18, 147, 90, .10);
+  --warn: #935700;    --warn-soft: rgba(214, 140, 20, .13);
+  --danger: #b92f2f;  --danger-soft: rgba(185, 47, 47, .10);
   --info: #1f6fc5;    --info-soft: rgba(31, 111, 197, .10);
 
   --shadow-1: 0 1px 2px rgba(20, 20, 40, .06);
@@ -251,18 +259,18 @@ kbd {
 }
 .btn-sm { height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-12); gap: 4px; }
 .btn-primary {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #fff;
   box-shadow: 0 0 0 1px rgba(255,255,255,.06) inset, 0 1px 2px rgba(0,0,0,.3), 0 4px 14px -4px rgba(124, 92, 255, .6);
   padding: 0 6px 0 var(--sp-3);
 }
-.btn-primary:hover { background: var(--accent-hover); }
-.btn-primary:active { background: var(--accent-press); transform: translateY(.5px); }
+.btn-primary:hover { background: var(--accent-solid-hover); }
+.btn-primary:active { background: var(--accent-solid-press); transform: translateY(.5px); }
 .btn-primary .icon { fill: currentColor; stroke-width: 1; }
 .btn-primary .spin-icon { display: none; fill: none; stroke-width: 2; animation: spin .8s linear infinite; }
 .btn-primary.running .run-icon { display: none; }
 .btn-primary.running .spin-icon { display: block; }
-.kbd-on-primary { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.12); color: rgba(255,255,255,.92); border-bottom-width: 1px; margin-left: 2px; height: 20px; }
+.kbd-on-primary { background: rgba(0,0,0,.2); border-color: rgba(255,255,255,.14); color: #fff; border-bottom-width: 1px; margin-left: 2px; height: 20px; }
 .btn-secondary { background: var(--bg-3); border: 1px solid var(--border-2); }
 .btn-secondary:hover { background: var(--bg-4); }
 .btn-ghost { color: var(--text-2); }
@@ -809,7 +817,7 @@ button.check-row:hover { background: var(--bg-3); }
   box-shadow: var(--shadow-3);
   animation: pop 160ms var(--ease);
 }
-.dialog h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-15); font-weight: 600; }
+.dialog h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-15); font-weight: 600; }
 .dialog p { margin: 0 0 var(--sp-4); color: var(--text-2); font-size: var(--fs-13); }
 .dialog input { width: 100%; height: 34px; padding: 0 var(--sp-3); margin-bottom: var(--sp-4); border-radius: var(--r-2); border: 1px solid var(--border-2); background: var(--bg-inset); font: 400 var(--fs-13) var(--font-mono); outline: none; }
 .dialog input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -881,7 +889,7 @@ button.check-row:hover { background: var(--bg-3); }
 .debug-group[data-state="paused"] .dbg-controls { border-color: color-mix(in srgb, var(--warn) 60%, var(--border-2)); box-shadow: 0 0 0 3px var(--warn-soft); }
 .debug-group[data-state="running"] .dbg-controls, .debug-group[data-state="starting"] .dbg-controls { border-color: var(--accent-ring); }
 .btn-primary.blocked { opacity: .45; cursor: not-allowed; box-shadow: none; }
-.btn-primary.blocked:hover { background: var(--accent); }
+.btn-primary.blocked:hover { background: var(--accent-solid); }
 
 /* Editor: breakpoint gutter, current line, read-only banner */
 .cm-debug-gutter { width: 22px; cursor: pointer; }
@@ -922,7 +930,7 @@ button.check-row:hover { background: var(--bg-3); }
 .fn-cursor { fill: var(--debug-edge); pointer-events: none; }
 
 /* Status bar */
-.sb-run.dbg { color: var(--debug-edge); }
+.sb-run.dbg { color: var(--warn); }
 
 /* Side view */
 .dbg-status {
@@ -983,7 +991,7 @@ button.check-row:hover { background: var(--bg-3); }
 .dbg-frame.selected { background: var(--accent-soft); color: var(--text-1); }
 .dbg-frame.selected::before { content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 2px; border-radius: 2px; background: var(--accent); }
 .dbg-frame-name { font: 500 var(--fs-12)/1.3 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dbg-frame-loc { font: 400 var(--fs-11)/1 var(--font-mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.dbg-frame-loc { font: 400 var(--fs-11)/1 var(--font-mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 .dbg-tree { display: flex; flex-direction: column; }
 .dbg-group { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) 2px; font-size: var(--fs-11); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
@@ -1057,7 +1065,7 @@ button.check-row:hover { background: var(--bg-3); }
 .dbg-buf-noimg { display: flex; align-items: center; justify-content: center; color: var(--text-3); }
 .dbg-buf-name { padding: 4px 6px 0; font: 500 var(--fs-11)/1.3 var(--font-mono); color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dbg-buf-meta { padding: 0 6px 5px; font: 400 10px/1.3 var(--font-mono); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dbg-buf-flag { position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: 3px; font: 600 9px/1.4 var(--font-ui); letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--accent); }
+.dbg-buf-flag { position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: 3px; font: 600 9px/1.4 var(--font-ui); letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--accent-solid); }
 
 .dbg-bp { display: flex; align-items: center; gap: 2px; border-radius: var(--r-1); }
 .dbg-bp:hover { background: var(--bg-3); }

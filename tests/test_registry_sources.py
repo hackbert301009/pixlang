@@ -62,7 +62,7 @@ class TestRegistrySources:
             fresh_registry.get("GRAYSCAL")
 
     def test_len(self, fresh_registry):
-        assert len(fresh_registry) == 27  # update when a builtin is added
+        assert len(fresh_registry) == 33  # update when a builtin is added
 
     def test_contains(self, fresh_registry):
         assert "HEATMAP" in fresh_registry

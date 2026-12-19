@@ -79,3 +79,37 @@ def test_guards_name_real_variables_and_parameters():
         assert guard.variable in info.defines
         if guard.parameter:
             assert guard.parameter in [name for name, _, _ in info.params]
+
+
+@pytest.mark.parametrize("setup, spelling", [
+    ("SET n 0\n", "$n"),
+    ("SET n 0\nSET n 2\n", "$n"),
+    ("SET n 0\nSET m $n\n", "$m"),
+    ("", "($ITER - 1)"),
+    ("SET n ($k + 1)\n", "$n"),
+])
+def test_caliper_with_a_min_edges_that_can_be_zero_warns(setup, spelling):
+    found = px016(setup + CALIPER.format(spelling) + "ASSERT $cal_dist < 6.1\n")
+    assert len(found) == 1 and "cal_n" in found[0].message and "can be 0" in found[0].message
+
+
+def test_named_min_edges_from_a_variable_warns():
+    found = px016("SET n 0\nCALIPER 0 0 50 20 min_edges=$n\nASSERT $cal_dist < 6.1\n")
+    assert len(found) == 1
+
+
+def test_min_edges_from_a_variable_that_is_never_zero_is_fine():
+    assert px016("SET n 2\nSET m $n\n" + CALIPER.format("$m") + "ASSERT $cal_dist < 6.1\n") == []
+
+
+def test_min_edges_from_outside_the_pipeline_is_not_guessed():
+    assert px016(CALIPER.format("$wanted") + "ASSERT $cal_dist < 6.1\n") == []
+
+
+def test_variable_min_edges_with_cal_n_read_is_fine():
+    source = "SET n 0\n" + CALIPER.format("$n") + "IF $cal_n == 2\n  ASSERT $cal_dist < 6.1\nENDIF\n"
+    assert px016(source) == []
+
+
+def test_self_referencing_assignment_does_not_loop():
+    assert len(px016("SET n 0\nSET n ($n)\n" + CALIPER.format("$n") + "ASSERT $cal_dist < 1\n")) == 1

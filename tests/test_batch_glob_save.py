@@ -5,7 +5,7 @@ import pytest
 from helpers import bgr
 
 from pixlang.batch import register_batch_commands
-from pixlang.commands.builtin import register_all, register_v03, register_v04
+from pixlang.commands.builtin import register_all
 from pixlang.commands.registry import CommandRegistry
 from pixlang.parser import parse
 
@@ -14,8 +14,6 @@ from pixlang.parser import parse
 def reg():
     r = CommandRegistry()
     register_all(r)
-    register_v03(r)
-    register_v04(r)
     register_batch_commands(r)
     return r
 

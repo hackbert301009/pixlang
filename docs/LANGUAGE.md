@@ -662,7 +662,7 @@ A value above a limit is an error, never silently clamped.
 | PX002 | warning | no `SAVE` / `SAVE_EACH` |
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
 | PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
-| PX005 | error | a variable is used before anything defines it (see below) |
+| PX005 | error / warning | a variable is used before anything defines it, or is set on only some paths (see below) |
 | PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
@@ -671,11 +671,13 @@ A value above a limit is an error, never silently clamped.
 | PX011 | error | unknown command |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |
 | PX013 | warning | a `SET` value is a bare image property or command name |
-| PX014 | warning | the same `MEASURE` name twice in one block |
+| PX014 | warning | the same `MEASURE` name twice on one path: in one block, or again inside a loop, `IF` or `ROI` below an earlier one (sibling branches are fine) |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
 | PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |
 | PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
+| PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
+| PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -686,8 +688,21 @@ Commands declare the variables they write (`CALIPER` writes `cal_n`,
 `STATS img` writes `img_mean`, ...), so `$cal_n` is fine after `CALIPER` and an
 error before it. The same declarations feed the editor's autocomplete.
 
+A variable that only some paths set is a warning ("may be undefined"): written in
+one branch of an `IF` (or in an `IF` without `ELSE`, or in all but one `ELIF`
+arm), in a loop that can run zero times (`REPEAT $n`, `WHILE`, a `FOR` with
+variable bounds) or that `BREAK`s before the write, or in a `FUNC` that writes it
+on only one path. Writing it in every branch, or before the `IF` or loop, ends
+the doubt. A branch that ends in `BREAK`, `CONTINUE` or `RETURN` does not count
+as a path, `IF 1` / `IF 0` and loops with literal bounds that surely run are
+taken at their word, and a read that sits under the same `IF` condition as the
+write is accepted. A name used in a loop before the statement that sets it later
+in the body is accepted (it comes from the previous iteration).
+
 PX016 covers three ways of reading a missing value as a real one. `CALIPER` with
-`min_edges 0` does not stop when there is no edge and reports `cal_dist` as
+`min_edges 0` (or a `min_edges` variable or expression that can be 0: a variable
+the pipeline sets to 0 somewhere, or to something computed; a variable nothing in
+the pipeline sets is not guessed at) does not stop when there is no edge and reports `cal_dist` as
 NaN, which `CHECK` and `ASSERT` refuse; the rule asks for a read of `$cal_n`
 after the call so that the pipeline decides what a missing edge means.
 `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
