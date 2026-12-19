@@ -579,7 +579,7 @@ buffers keep NumPy's `inf` / `nan`, and `/` is always a float division.
 | Function | Notes |
 |----------|-------|
 | `min(a, b, ...)`, `max(...)` | scalars, buffers (element-wise), or one buffer (reduction) |
-| `abs(x)`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `round(x[, n])` | numbers or buffers |
+| `abs(x)`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `round(x[, n])` | numbers or buffers; `n` must be within -400 and 400 |
 | `clamp(v, lo, hi)` | numbers or buffers |
 | `int(x)`, `float(x)`, `str(x)`, `hex(n)`, `bin(n)` | conversions (`int("0x10")` works) |
 | `len(x)` | string length / buffer height |
