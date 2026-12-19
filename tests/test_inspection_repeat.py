@@ -108,3 +108,20 @@ def test_every_run_starts_with_a_fresh_context(tmp_path, registry):
 def test_repeat_must_be_positive(bars):
     with pytest.raises(DatasetError, match="--repeat"):
         run_dataset(BAR_PIPELINE, bars, repeat=0)
+
+
+def test_repeats_do_not_keep_every_final_image(tmp_path):
+    import tracemalloc
+    bars = make_bars(tmp_path / "bars", good=(60,), bad=())
+    pipeline = write_pipeline(tmp_path, "LOAD $input\nRESIZE 1500 1500\n")
+
+    def peak(repeat):
+        tracemalloc.start()
+        try:
+            run_dataset(pipeline, bars, repeat=repeat)
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    assert peak(8) < peak(1) * 3          # keeping every image would be 8 times
+
