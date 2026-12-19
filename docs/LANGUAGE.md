@@ -103,8 +103,11 @@ BLUR -1                      # bare literal; no expression parsing
 
 `and` / `or` short-circuit and return the deciding operand. `/` is true
 division, `//` floor division. `+` concatenates when either side is a string.
-Comparisons between a numeric string and a number coerce (`"120" > 100` is
-true, kept from v0.3); other mismatches raise an error. A bool and a number
+Two strings compare as text (`"10" < "9"` is true, `"1.0" == "1"` is false).
+A string against a number coerces when the text is plain ASCII decimal or
+float syntax (`"120" > 100` is true, kept from v0.3); text such as `"1_0"`,
+`"inf"` or non-ASCII digits is not a number, so `==` is false for it; other
+mismatches raise an error. A bool and a number
 can be compared with `==` / `!=` only; `true < 10` is an error so an
 accidental `(a < b) < c` can never pass silently.
 
