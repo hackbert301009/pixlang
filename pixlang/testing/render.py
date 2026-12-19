@@ -149,7 +149,8 @@ def _render_csv(result: DatasetResult) -> str:
         names.extend(n for n in image.measures if n not in names)
     header = [f"measure_{n}" if n in CSV_FIXED_COLUMNS else n for n in names]
     out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\n")
+    # CRLF (RFC 4180): with a bare "\n" older Pythons leave a lone CR in a cell unquoted
+    writer = csv.writer(out, lineterminator="\r\n")
     writer.writerow([*CSV_FIXED_COLUMNS[:-1], *header, CSV_FIXED_COLUMNS[-1]])
     for image in result.images:
         measures = image.measures

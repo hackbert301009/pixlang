@@ -35,6 +35,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- **CSV reports end rows with CRLF (RFC 4180).** Before, a bare carriage return inside a text cell was written unquoted on older Python versions (3.9) and split the row when read back; with CRLF row ends the csv module always quotes such a cell.
 - **Editor Output tab no longer says "Finished" for a rejected part.** A run that ends with verdict FAIL or ERROR prints `Finished with verdict FAIL` in red instead of the green check mark.
 - **Documentation corrections.** `MEASURE` inside a `FUNC` is local like `SET` (RESULTS.md); `DRAW_DETECTIONS`, `FILTER_DETECTIONS` and `DETECTIONS_TO_VARS` stop only when `INFER` never ran, and `CROP_DETECTION` stops when there is no detection (LANGUAGE.md section 17); `CALIPER` always uses the 0-255 scale while `THRESHOLD` uses the image's own units, now noted in the `THRESHOLD` help and the Metrology section.
 - **`pixlang test --expect` with a broken CSV exits 2 with a message.** A field over the CSV size limit or a file that is not UTF-8 ended in a Python traceback and exit 1; both are now an expectations error naming the file (exit 2).

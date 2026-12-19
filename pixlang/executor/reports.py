@@ -264,7 +264,8 @@ def _csv_header(name: str) -> str:
 def _render_csv(reports: Sequence[RunReport], as_list: bool) -> str:
     names = _csv_columns(reports)
     out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\n")
+    # CRLF (RFC 4180): with a bare "\n" older Pythons leave a lone CR in a cell unquoted
+    writer = csv.writer(out, lineterminator="\r\n")
     writer.writerow(["input", "verdict", "checks_evaluated", *map(_csv_header, names),
                      "failed_checks", "error"])
     for report in reports:
