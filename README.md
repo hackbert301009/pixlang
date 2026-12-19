@@ -55,7 +55,7 @@ SAVE "output/result.png"
 | **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 18 rules, `pixlang lint`, integrated into watch mode |
+| **Linter** | 20 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
 | **86 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
@@ -370,7 +370,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX002 | WARNING | No SAVE — output never written |
 | PX003 | WARNING | FIND_CONTOURS without a draw command |
 | PX004 | ERROR | OVERLAY references undefined CHECKPOINT |
-| PX005 | ERROR | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it) |
+| PX005 | ERROR / WARNING | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it); a warning when it is set on only some paths (one `IF` branch, a loop that may run zero times or stop early) |
 | PX006 | INFO | Identical consecutive commands |
 | PX007 | WARNING | RESIZE after filtering step |
 | PX008 | ERROR | REPEAT with count ≤ 0 |
@@ -379,11 +379,13 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX011 | ERROR | Unknown command name |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
-| PX014 | WARNING | Same `MEASURE` name twice in one block |
+| PX014 | WARNING | Same `MEASURE` name twice on one path (in one block, or again inside a nested block / `ROI`) |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
-| PX016 | WARNING | `CALIPER` with `min_edges 0`, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
+| PX016 | WARNING | `CALIPER` with a `min_edges` that is or can be 0, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
 | PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, leaves a required one out, or a call has the wrong number of arguments |
 | PX018 | WARNING | A bare word in a text parameter that is also a variable name (write `$name` or `"name"`) |
+| PX019 | WARNING | Statement after `BREAK` / `CONTINUE` / `RETURN` (or after an `IF` whose every arm leaves) that no path reaches |
+| PX020 | WARNING | `WHILE` whose condition nothing in the body can change, with no `BREAK` / `RETURN` (it runs into the iteration limit) |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 
