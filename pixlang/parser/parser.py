@@ -909,11 +909,13 @@ class _Parser:
             value: Any = float(v)
         else:
             digits = v.lstrip("-").replace("_", "")
-            if len(digits) > MAX_INT_LITERAL_DIGITS:
+            radix_prefixed = digits[:2].lower() in ("0x", "0b")
+            counted = len(digits) - 2 if radix_prefixed else len(digits)
+            if counted > MAX_INT_LITERAL_DIGITS:
                 raise self._error(
-                    f"integer literal has {len(digits)} digits (limit "
+                    f"integer literal has {counted} digits (limit "
                     f"{MAX_INT_LITERAL_DIGITS})", tok)
-            value = int(v, 0) if digits[:2].lower() in ("0x", "0b") \
+            value = int(v, 0) if radix_prefixed \
                 else int(digits, 10) * (-1 if v.startswith("-") else 1)
         return Literal(value=value, **self._loc(tok))
 
