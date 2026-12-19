@@ -4,6 +4,7 @@
 import { h, icon } from "./util.js";
 
 const VALUE_DIGITS = 6;
+const NO_CHECKS_WARNING = "No CHECK or ASSERT was evaluated — this PASS proves nothing.";
 
 const VERDICTS = {
   PASS:  { cls: "pass", icon: "check-circle", label: "Pass" },
@@ -26,12 +27,13 @@ function summary(run) {
   const parts = [];
   if (run.results.length) parts.push(plural(run.results.length, "measurement"));
   if (run.checks.length) parts.push(failed ? `${failed} of ${plural(run.checks.length, "check")} failed` : `${plural(run.checks.length, "check")} passed`);
+  parts.push(`${plural(run.checks_evaluated || 0, "check")} evaluated`);
   return parts.join(" · ");
 }
 
 /** True when the run recorded anything worth a tab badge. */
 export function hasResults(run) {
-  return !!run && Array.isArray(run.results) && (run.results.length > 0 || run.checks.length > 0 || run.verdict === "ERROR");
+  return !!run && Array.isArray(run.results) && (run.results.length > 0 || run.checks.length > 0 || run.verdict === "ERROR" || !run.checks_evaluated);
 }
 
 export function verdictBadge(run) {
@@ -88,9 +90,11 @@ export function renderResults(host, run, { jump, errorMessage }) {
     return;
   }
   const v = VERDICTS[run.verdict] || VERDICTS.ERROR;
+  const vacuous = run.verdict === "PASS" && !run.checks_evaluated;
   const head = h("div", { class: `results-head ${v.cls}`, role: "status" },
     h("span", { class: `verdict ${v.cls}` }, icon(v.icon, "icon-sm"), run.verdict),
     h("span", { class: "results-sub" }, summary(run)),
+    vacuous ? h("span", { class: "results-why" }, NO_CHECKS_WARNING) : null,
     run.verdict === "ERROR" && errorMessage ? h("span", { class: "results-why" }, errorMessage) : null);
   const measures = run.results.length ? h("table", { class: "res-table" },
     h("caption", { class: "res-cap" }, "Measurements"),

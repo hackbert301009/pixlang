@@ -88,7 +88,7 @@ GEOMETRY_CHANGING = {
 
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
              paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = (),
-             points: Optional[tuple] = None):
+             points: Optional[tuple] = None, choices: Optional[dict] = None):
     """Register a built-in, preserving input metadata on bare-array results.
 
     ``fresh=True`` marks loaders whose result must not inherit metadata.
@@ -104,7 +104,7 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
         geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
         r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
                    geometry=geometry, defines=defines, buffers=buffers,
-                   points=points)(target)
+                   points=points, choices=choices)(target)
         return target
     return deco
 
@@ -168,7 +168,7 @@ def register_all(r: CommandRegistry):
             )
         return img[y1:y2, x1:x2].copy()
 
-    @_command(r, "ROTATE")
+    @_command(r, "ROTATE", choices={"mode": ("crop", "expand")})
     def cmd_rotate(image, angle: float, mode: str = "crop"):
         """ROTATE angle [expand]  — rotate counter-clockwise by angle degrees.
 
@@ -269,13 +269,16 @@ def register_all(r: CommandRegistry):
             out = cast(f, color.dtype)
         return merge_alpha(out, alpha)
 
-    @_command(r, "THRESHOLD")
+    @_command(r, "THRESHOLD", choices={"mode": tuple(_THRESH_MODES)})
     def cmd_threshold(image, value: float, mode: str = "binary"):
         """THRESHOLD value [mode]  — threshold at value (mode: binary|inv|trunc|tozero|tozero_inv).
 
         The value is in the image's own units (0-255 for uint8, 0-65535 for
         uint16, 0-1 for normalised floats). Output keeps the input depth;
         "on" pixels get the depth's maximum.
+
+        Note: CALIPER's threshold is always on the 0-255 scale, whatever the
+        depth, so the two numbers differ on 16-bit and float images.
 
         Examples:
             THRESHOLD 120
@@ -448,7 +451,7 @@ def register_all(r: CommandRegistry):
         "bone":    cv2.COLORMAP_BONE,
     }
 
-    @_command(r, "HEATMAP")
+    @_command(r, "HEATMAP", choices={"colormap": tuple(_COLORMAPS)})
     def cmd_heatmap(image, colormap: str = "inferno"):
         """HEATMAP [colormap]  — apply a false-color heatmap to a grayscale image.
 
@@ -486,7 +489,7 @@ def register_all(r: CommandRegistry):
         "script":     cv2.FONT_HERSHEY_SCRIPT_SIMPLEX,
     }
 
-    @_command(r, "DRAW_TEXT", points=(("x", "y"),))
+    @_command(r, "DRAW_TEXT", points=(("x", "y"),), choices={"font": tuple(_FONT_MAP)})
     def cmd_draw_text(
         image,
         text:       str,
@@ -583,6 +586,7 @@ def register_all(r: CommandRegistry):
         return wrap(merge_alpha(out, base_alpha), merged)
 
 
+BLEND_MODES = ("normal", "difference", "multiply", "screen", "add", "lighten", "darken")
 _THRESH_MODES = {
     "binary": cv2.THRESH_BINARY, "inv": cv2.THRESH_BINARY_INV,
     "binary_inv": cv2.THRESH_BINARY_INV, "trunc": cv2.THRESH_TRUNC,
@@ -952,7 +956,7 @@ def register_v04(r):
         x2 = min(iw, int(cols[-1]) + 1 + padding)
         return wrap(img[y1:y2, x1:x2].copy(), meta)
 
-    @_command(r, "BLEND")
+    @_command(r, "BLEND", choices={"mode": BLEND_MODES})
     def cmd_blend(image, checkpoint_name: str, alpha: float = 0.5,
                   mode: str = "normal", _ctx: dict = None):
         """BLEND "checkpoint" [alpha] [mode]  — blend two images with a compositing mode.
@@ -1001,8 +1005,7 @@ def register_v04(r):
         elif mode == "darken":
             result_f = al * np.minimum(a, b) + (1.0 - al) * a
         else:
-            valid = "normal, difference, multiply, screen, add, lighten, darken"
-            raise CommandError("BLEND", f"Unknown mode '{mode}'. Valid: {valid}")
+            raise CommandError("BLEND", f"Unknown mode '{mode}'. Valid: {', '.join(BLEND_MODES)}")
 
         out = merge_alpha(from_float01(result_f, like), base_alpha)
         return wrap(out, current_meta)

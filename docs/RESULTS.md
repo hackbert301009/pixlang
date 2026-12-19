@@ -26,7 +26,7 @@ $ pixlang run inspection.pxl
 
 | Statement | Effect |
 |-----------|--------|
-| `MEASURE name <expr> [unit]` | records `{name, value, unit}` and sets `$name` (like `SET`) |
+| `MEASURE name <expr> [unit]` | records `{name, value, unit}` and sets `$name` (like `SET`). Inside a `FUNC` the variable is local to the call, exactly as with `SET`; the caller cannot read it, but the measurement is still recorded in the report |
 | `CHECK <condition> ["message"]` | records pass or fail; the run continues |
 | `VERDICT` | marks the end of the checks; does nothing |
 | `VERDICT FAIL "reason"` | records a failed check from logic, for example inside an `IF` |
@@ -95,8 +95,18 @@ never sees half a report. A pipeline cannot name a report path; only the
 command line can.
 
 In a batch, `{stem}`, `{name}` (the input file name without extension),
-`{ext}`, `{dir}`, `{index}` (zero-based) and `{index1}` in the path write one
-file per input. Without a field, the batch writes one file: a JSON array of
+`{ext}`, `{dir}`, `{parent}` (the name of the input's directory), `{path}` (the
+input's path below the common folder of the batch with separators written as
+`__`, so `in/a/x.png` is `a__x.png`), `{hash}` (the first 8 hex digits of the
+SHA-256 of the resolved input path), `{index}` (zero-based) and `{index1}` in
+the path write one file per input. Two inputs that would be written to the same
+file (`rep/{stem}.json` for `in/a/x.png` and `in/b/x.png`) are refused before
+anything runs, with exit 2 and the inputs and the shared target listed; use
+`{parent}`, `{path}` or `{hash}`. `SAVE_EACH` templates follow the same rules
+and fields. Templates are filled in by a restricted formatter: no attribute or
+index access (`{stem.__class__}`, `{x[0]}`), and a width or precision above
+1000 or a result above 64 KiB is an error. Message formats (`$x:>10d` in a
+`CHECK` or `ASSERT` message) have the same limits. `pixlang test` writes one file per `--report` and takes no fields. Without a field, the batch writes one file: a JSON array of
 runs, one CSV with a row per input, one text file with every summary. For
 `run`, the fields refer to the pipeline file.
 
@@ -109,6 +119,7 @@ runs, one CSV with a row per input, one text file with every summary. For
   "input": null,
   "verdict": "PASS",
   "duration_ms": 12.3,
+  "checks_evaluated": 1,
   "results": [
     {"name": "width_mm", "value": 15.01, "unit": "mm", "line": 12, "file": null}
   ],
@@ -124,9 +135,10 @@ runs, one CSV with a row per input, one text file with every summary. For
 |-------|---------|
 | `schema` | integer; incremented only when a field changes meaning or is removed |
 | `pipeline` | the pipeline path as given on the command line |
-| `input` | the batch input file, `null` for `run` |
+| `input` | the batch input file; for `run` the value of the variable `input` (`--var input=part.png`, or another name with `--input-var NAME`), `null` when it is not set |
 | `verdict` | `"PASS"`, `"FAIL"` or `"ERROR"` |
 | `duration_ms` | wall time of the run, one decimal |
+| `checks_evaluated` | how many `CHECK` and `ASSERT` statements were reached (a passed `ASSERT` is counted although it leaves no entry in `checks[]`); 0 means the PASS rests on no evidence |
 | `results[]` | every `MEASURE` in execution order: `name`, `value` (number, bool or string; `null` for NaN or infinity), `unit` (`null` when none), `line` |
 | `checks[]` | every `CHECK`, failed `ASSERT` and `VERDICT FAIL` in execution order: `text` (the condition as written, `VERDICT FAIL` for a forced reject), `passed`, `message` (interpolated; `null` when the check passed or has none), `operands` (the evaluated comparison operands, `[]` for a condition that is not a comparison), `line` |
 | `error` | the error message of an `ERROR` run, otherwise `null` |
@@ -139,13 +151,15 @@ of these objects.
 ### CSV
 
 One row per run (a batch has one row per input). Columns:
-`input,verdict,<measure names...>,failed_checks,error`. The measure columns are
+`input,verdict,checks_evaluated,<measure names...>,failed_checks,error`. The measure columns are
 the union of the measure names over all rows, in the order they first appear;
 a run that did not record a name leaves the cell empty. A name that equals a
 fixed column is written as `measure_<name>`. `failed_checks` joins the message
 (or the text when there is no message) of every failed check with `; `; `error`
 holds the first line of the error message. Values are written in full
-precision, bools as `true` / `false`.
+precision, bools as `true` / `false`. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return
+(an input name, a message, a string measurement) gets a leading `'` so that
+a spreadsheet does not evaluate it; numbers are never changed.
 
 ### Text
 
@@ -155,7 +169,16 @@ The console summary, one block per input.
 
 Every `run` ends with the same summary the text report contains: one line per
 measurement (`width_mm  15.0123 mm`, six significant digits) and per check
-(`✓` or `✗` with message and values), then `Verdict: PASS|FAIL|ERROR`. Colours
+(`✓` or `✗` with message and values), then `Verdict: PASS|FAIL|ERROR (N checks)`.
+When the verdict is PASS and no `CHECK` or `ASSERT` was evaluated (none in the
+program, or all of them inside branches that did not run) a second line says
+`warning: no CHECK or ASSERT was evaluated — this PASS proves nothing`.
+`--require-checks N` on `run` and `batch` turns a PASS with fewer than N
+evaluated checks into an ERROR (exit 2, the message names both numbers); a
+rejected part stays FAIL. A measurement that is NaN is printed as `NaN` with a
+`!` note, written as `null` in JSON and as an empty CSV cell. Control characters in values and messages (other than tab
+and newline) are shown as `\x1b`-style text on the console, never sent to the terminal;
+the JSON report keeps them. Colours
 are used only on a terminal and never when `NO_COLOR` is set. Errors are
 explained on stderr as before.
 

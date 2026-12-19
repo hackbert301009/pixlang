@@ -4,6 +4,7 @@ from inspection_data import BAR_PIPELINE, LENIENT_PIPELINE, make_bars, write_pip
 
 from pixlang.executor.results import Verdict
 from pixlang.testing import DatasetError, Outcome, assert_inspection, format_console, run_dataset
+from pixlang.testing.results import KIND_NO_CHECKS
 
 
 @pytest.fixture
@@ -176,3 +177,15 @@ def test_cli_follow_symlinks_flag(tmp_path, capsys):
         main(["test", str(BAR_PIPELINE), "--dataset", str(bars)])
     assert refused.value.code == 2
     assert main(["test", str(BAR_PIPELINE), "--dataset", str(bars), "--follow-symlinks"]) is None
+
+
+def test_an_image_whose_run_evaluated_no_check_is_a_mismatch(bars, tmp_path):
+    pipeline = write_pipeline(tmp_path, "LOAD $input\nIF 0 == 1\n  CHECK 1 == 1\nENDIF\n")
+    result = run_dataset(pipeline, bars)
+    assert result.exit_code == 1
+    accepted = [i for i in result.images if i.verdict is Verdict.PASS]
+    assert accepted and all(KIND_NO_CHECKS in [m.kind for m in i.mismatches] for i in accepted)
+    assert not any(m.kind == KIND_NO_CHECKS for i in result.images
+                   if i.verdict is not Verdict.PASS for m in i.mismatches)
+    allowed = run_dataset(pipeline, bars, allow_no_checks=True)
+    assert not any(m.kind == KIND_NO_CHECKS for i in allowed.images for m in i.mismatches)

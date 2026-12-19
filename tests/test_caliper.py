@@ -193,8 +193,8 @@ def test_no_edge_is_an_error_by_default_and_reported_with_min_edges_zero():
         caliper(img, *full_region(img))
     ctx, _ = caliper(img, *full_region(img, "h", "any", 20, 1.0, 0))
     v = ctx["vars"]
-    assert (v["cal_n"], v["cal_pos1"], v["cal_pos2"], v["cal_dist"]) == (0, -1.0, -1.0, -1.0)
-    assert v["cal_score1"] == 0.0
+    assert v["cal_n"] == 0
+    assert all(math.isnan(v[k]) for k in ("cal_pos1", "cal_pos2", "cal_dist", "cal_score1", "cal_score2"))
     assert "cal_edges" not in ctx["checkpoints"]
 
 

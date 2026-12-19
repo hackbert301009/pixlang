@@ -16,6 +16,9 @@ from .confine import is_utf8_path
 from .errors import CommandError
 from .image import read_image, require_image, unwrap, write_image
 from .limits import check_image_file
+from .templates import TemplateError, common_base, input_fields, render_template
+
+BATCH_OUTPUTS_KEY = "batch_outputs"     # shared by the runs of one batch: target -> input that wrote it
 
 if TYPE_CHECKING:
     from .registry import CommandRegistry
@@ -93,6 +96,10 @@ def register_batch_commands(registry: CommandRegistry) -> None:
             {index}          — zero-based batch index
             {index1}         — one-based batch index (supports {index1:03d})
             {dir}            — original file's parent directory
+            {parent}         — name of the original file's directory
+            {path}           — the file's path below the common folder of the batch,
+                               separators written as "__" (a/x.png -> a__x.png)
+            {hash}           — first 8 hex digits of the SHA-256 of the resolved path
             {<var>}          — any pipeline variable
 
         The output directory is created automatically if it does not exist.
@@ -110,14 +117,12 @@ def register_batch_commands(registry: CommandRegistry) -> None:
         current = Path(_ctx.get("batch_current") or "unknown.jpg")
         idx = int(_ctx.get("batch_index", 0))
         fields: Dict[str, Any] = dict(_ctx.get("vars", {}))
-        fields.update({
-            "name": current.stem, "stem": current.stem, "ext": current.suffix,
-            "index": idx, "index1": idx + 1, "dir": str(current.parent),
-        })
+        fields.update(input_fields(current, idx, common_base(_ctx.get("batch_files") or [current])))
         try:
-            out_path = template.format(**fields)
-        except (KeyError, ValueError, IndexError) as e:
-            raise RuntimeError(f"[SAVE_EACH] Template error in '{template}': {e}") from None
+            out_path = render_template(template, fields)
+        except TemplateError as e:
+            raise RuntimeError(f"[SAVE_EACH] {e}") from None
+        _claim_output(_ctx, out_path, str(current), template)
 
         guard = _ctx.get("path_guard")
         if guard is not None:       # variables can turn a harmless template into any path
@@ -126,6 +131,19 @@ def register_batch_commands(registry: CommandRegistry) -> None:
         if _ctx.get("verbose"):
             print(f"       → {written}")
         return image
+
+
+def _claim_output(ctx: dict, target: str, source: str, template: str) -> None:
+    """Refuse a target another input of this batch already wrote: the earlier result would be lost."""
+    outputs = ctx.get(BATCH_OUTPUTS_KEY)
+    if outputs is None:
+        return
+    key = str(Path(target).resolve())
+    earlier = outputs.setdefault(key, source)
+    if earlier != source:
+        raise RuntimeError(
+            f"[SAVE_EACH] {source} and {earlier} would both be written to {target!r}; add "
+            f"{{parent}}, {{path}} or {{hash}} to the template {template!r}")
 
 
 def update_batch_ctx(ctx: dict, file_path: Path, index: int) -> None:

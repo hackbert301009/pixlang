@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 import cv2
 import numpy as np
 
 from pixlang.memory import make_slot_entry
 
+from .blobs import foreground
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
 from .cancel import check_cancel
 from .errors import CommandError
@@ -34,7 +35,8 @@ CATEGORIES.update({
 })
 
 GRAY_FULL_SCALE = 255.0
-MISSING = -1.0                   # edge positions are >= 0.5, so a negative value is never a measurement
+MISSING = math.nan               # not measured; every ordinary comparison with it is false, and CHECK/ASSERT reject it outright
+MISSING_REASONS_KEY = "missing_reasons"
 GAUSSIAN_RADIUS_SIGMAS = 3
 MAX_SUBPIXEL_OFFSET = 0.5
 SQUARE_TOLERANCE_PX = 0.5        # sides this close are a square: the long side is then arbitrary
@@ -47,6 +49,13 @@ def _vars(cmd: str, ctx: Optional[dict]) -> dict:
     if ctx is None:
         raise RuntimeError(f"[{cmd}] Requires executor context.")
     return ctx.setdefault("vars", {})
+
+
+def _mark_missing(ctx: dict, names: Iterable[str], reason: str) -> None:
+    """Remember why *names* are NaN, so a failing CHECK can say so."""
+    reasons = ctx.setdefault(MISSING_REASONS_KEY, {})
+    for name in names:
+        reasons[name] = reason
 
 
 def _store_buffer(ctx: dict, name: str, arr: Optional[np.ndarray]) -> None:
@@ -115,10 +124,11 @@ def _largest_blob(cmd: str, image: Any):
     """Contour and pixel-edge corner hull of the largest connected foreground (nonzero) blob."""
     require_image(cmd, image)
     img, _ = unwrap(image)
-    mask = (_ensure_gray_raw(img) != 0).astype(np.uint8)
+    mask = foreground(cmd, img).astype(np.uint8)
     count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count < 2:
-        raise CommandError(cmd, "No foreground (nonzero) pixels in the image. Threshold it first.")
+        raise CommandError(cmd, "No foreground (nonzero) pixels in the image. Apply THRESHOLD "
+                                "or THRESHOLD_OTSU first.")
     biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     contours, _ = cv2.findContours((labels == biggest).astype(np.uint8),
                                    cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -167,7 +177,8 @@ def register(r):
             raise CommandError("CALIBRATE_FROM", f"known_mm must be > 0, got {known_mm!r}")
         return cmd_calibrate(image, known_mm / length, _ctx=_ctx)
 
-    @_command(r, "CALIPER", buffers=("cal_edges",), points=(("x", "y"),),
+    @_command(r, "CALIPER", choices={"direction": SCAN_DIRECTIONS, "polarity": EDGE_POLARITIES},
+              buffers=("cal_edges",), points=(("x", "y"),),
               defines=("cal_n", "cal_pos1", "cal_pos2", "cal_dist", "cal_dist_mm",
                        "cal_score1", "cal_score2"))
     def cmd_caliper(image, x: int, y: int, w: int, h: int, direction: str = "h",
@@ -184,8 +195,10 @@ def register(r):
         Writes $cal_n, $cal_pos1 / $cal_pos2 (the two strongest edges in scan
         order, image pixels), $cal_dist, $cal_dist_mm (only while $mm_per_px
         is set), $cal_score1 / $cal_score2 and the buffer cal_edges (rows of
-        position, strength, polarity +1 for dark_to_bright). Missing values
-        are -1 (0 for scores) and cal_edges is removed when nothing is found.
+        position, strength, polarity +1 for dark_to_bright). A value that
+        could not be measured (a missing edge, the distance of fewer than two
+        edges) is NaN, so `CHECK $cal_dist < 6.1` fails instead of passing;
+        cal_edges is removed when nothing is found.
         Fewer than `min_edges` edges is an error; use min_edges 0 to branch
         on $cal_n instead. A rectangle not inside the image is an error.
         """
@@ -216,7 +229,7 @@ def register(r):
         strongest = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
         strongest = strongest[np.argsort(strongest[:, 0])]
         pos = [float(e[0]) for e in strongest] + [MISSING] * (2 - len(strongest))
-        score = [float(e[1]) for e in strongest] + [0.0] * (2 - len(strongest))
+        score = [float(e[1]) for e in strongest] + [MISSING] * (2 - len(strongest))
         both = len(strongest) == 2
         dist = pos[1] - pos[0] if both else MISSING
         v.update(cal_n=len(edges), cal_pos1=pos[0], cal_pos2=pos[1], cal_dist=dist,
@@ -226,6 +239,10 @@ def register(r):
             v["cal_dist_mm"] = dist * scale if both else MISSING
         else:
             v.pop("cal_dist_mm", None)
+        if not both:
+            reason = "no edge was found" if not len(strongest) else "only one edge was found"
+            _mark_missing(_ctx, ("cal_pos2", "cal_dist", "cal_dist_mm", "cal_score2")
+                          + (("cal_pos1", "cal_score1") if not len(strongest) else ()), reason)
         _store_buffer(_ctx, "cal_edges", edges if len(edges) else None)
         return image
 
@@ -273,7 +290,8 @@ def register(r):
     def cmd_fit_rect(image, _ctx: dict = None):
         """FIT_RECT — minimum-area rectangle around the largest foreground blob.
 
-        Foreground is every nonzero pixel of the (gray converted) image; the
+        The image must be a binary mask (THRESHOLD or THRESHOLD_OTSU first);
+        foreground is its nonzero pixels. The
         rectangle includes the full extent of the boundary pixels. Writes
         $rect_cx, $rect_cy (centre), $rect_w >= $rect_h and $rect_angle: the
         direction of the long side in degrees in (-90, 90], measured from the
@@ -303,6 +321,8 @@ def register(r):
               defines=("circle_cx", "circle_cy", "circle_r", "circle_err"))
     def cmd_fit_circle(image, _ctx: dict = None):
         """FIT_CIRCLE — least-squares circle through the outline of the largest foreground blob.
+
+        The image must be a binary mask (THRESHOLD or THRESHOLD_OTSU first).
 
         Writes $circle_cx, $circle_cy, $circle_r and $circle_err (RMS distance
         of the outline from the circle, px). The outline is shifted half a
@@ -338,8 +358,8 @@ def register(r):
         Writes $tpl_found (1 when the best score >= min_score), $tpl_score,
         $tpl_x / $tpl_y (centre of the template's top-left pixel) and
         $tpl_cx / $tpl_cy (centre of the template). Not found is no error:
-        $tpl_x, $tpl_y, $tpl_cx and $tpl_cy are then -1 and $tpl_score is
-        still the best score, so test $tpl_found before placing a ROI.
+        $tpl_x, $tpl_y, $tpl_cx and $tpl_cy are then NaN (so a FRAME or a
+        CHECK using them fails) and $tpl_score is still the best score.
         """
         require_image("FIND_TEMPLATE", image)
         v = _vars("FIND_TEMPLATE", _ctx)
@@ -347,6 +367,8 @@ def register(r):
         rect = (search_x, search_y, search_w, search_h)
         if any(p is not None for p in rect) and any(p is None for p in rect):
             raise CommandError("FIND_TEMPLATE", "give all four of search_x search_y search_w search_h or none")
+        if not -1.0 <= min_score <= 1.0:
+            raise CommandError("FIND_TEMPLATE", f"min_score must be between -1 and 1, got {min_score:g}")
         check_image_file("FIND_TEMPLATE", str(path))
         tpl_img = read_image(path)
         if tpl_img is None:
@@ -378,6 +400,9 @@ def register(r):
             dy, _ = _parabolic_peak(scores[py - 1, px], best, scores[py + 1, px])
         found = best >= min_score
         left, top = sx + px + dx, sy + py + dy
+        if not found:
+            _mark_missing(_ctx, ("tpl_x", "tpl_y", "tpl_cx", "tpl_cy"),
+                          f"the template was not found (best score {best:.2f}, wanted {min_score:g})")
         v.update(tpl_found=int(found), tpl_score=min(best, 1.0),
                  tpl_x=left if found else MISSING, tpl_y=top if found else MISSING,
                  tpl_cx=left + (tw - 1) / 2.0 if found else MISSING,

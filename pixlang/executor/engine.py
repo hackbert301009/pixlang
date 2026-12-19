@@ -34,7 +34,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -52,6 +52,7 @@ from pixlang.commands.registry import (
     UnknownCommandError,
     translate_geometry,
 )
+from pixlang.commands.templates import TemplateError
 from pixlang.display import short_repr
 from pixlang.executor.interpolation import interpolate
 from pixlang.memory import Ref
@@ -195,6 +196,7 @@ class Executor:
             "buffer_gen":  {},   # slot -> generation counter
             "buffer_freed": {},  # slot -> line where it was FREEd
             "results":     [],   # MEASURE / CHECK records, in execution order
+            "checks_evaluated": 0,   # CHECK and ASSERT statements reached, passed or not
         }
         self.context["buffers"] = self.context["checkpoints"]
         if path_guard is not None:
@@ -207,6 +209,7 @@ class Executor:
         self.origins = OriginStack()
         self._include_stack: List[str] = []
         self._current: Any = None          # statement being executed
+        self._nan_reads: Optional[List[str]] = None   # NaN variables read by the condition being judged
         self.error: Optional[BaseException] = None   # why the last run did not finish
         self.duration_ms = 0.0
 
@@ -267,7 +270,8 @@ class Executor:
             pipeline=entry or "<memory>", input=input_path,
             verdict=verdict_of(self.context["results"], error),
             duration_ms=self.duration_ms, results=self.results,
-            error=None if error is None else str(error))
+            error=None if error is None else str(error),
+            checks_evaluated=self.context["checks_evaluated"])
 
     def _record(self, result: Result) -> None:
         self.context["results"].append(result)
@@ -638,12 +642,16 @@ class Executor:
             raise self._error(f"Unknown command '{cmd.name}' (no such module function)", cmd)
 
         cmd = self.before_command(cmd)
-        resolved_args = [self._resolve(a) for a in cmd.args]
+        info = self.registry.get_info(cmd.name) if cmd.name.upper() in self.registry else None
+        positional = ([p.name for p in info.arguments if p.kind is not p.VAR_POSITIONAL]
+                      if info is not None else [])
+        resolved_args = [self._resolve(a, self._words_at(info, positional, i))
+                         for i, a in enumerate(cmd.args)]
         t0 = time.perf_counter()
         try:
             if cmd.named:
                 resolved_args = self._bind_named(
-                    cmd, lambda named: self.registry.bind(cmd.name, resolved_args, named))
+                    cmd, lambda named: self.registry.bind(cmd.name, resolved_args, named), info)
             resolved_args = self._confine_args(cmd.name, resolved_args)
             resolved_args = self._shift_positions(cmd.name, resolved_args)
             self.image = self.registry.invoke(cmd.name, self.image, resolved_args, self.context)
@@ -670,12 +678,19 @@ class Executor:
             print(f"  {'✓':2} {cmd.name:<24} {args_str:<20} "
                   f"{shape_str:<18} {elapsed_ms:6.1f} ms")
 
-    def _bind_named(self, cmd: Command, bind) -> List[Any]:
+    @staticmethod
+    def _words_at(info: Any, positional: List[str], index: int) -> Tuple[str, ...]:
+        if info is None or index >= len(positional):
+            return ()
+        return info.choices.get(positional[index], ())
+
+    def _bind_named(self, cmd: Command, bind, info: Any = None) -> List[Any]:
         """Resolve the named values of *cmd* and place them with ``bind(named)``.
 
         A binding error points at the offending name when there is one.
         """
-        named = {key: self._resolve(value) for key, value in cmd.named.items()}
+        named = {key: self._resolve(value, info.choices.get(key, ()) if info is not None else ())
+                 for key, value in cmd.named.items()}
         try:
             return bind(named)
         except ArgumentError as exc:
@@ -725,10 +740,18 @@ class Executor:
                f"({cmd.name} {' '.join(short_repr(a) for a in args)}): {exc}")
         return self._error(msg, cmd, raw=True)
 
-    def _resolve(self, value: Any) -> Any:
-        """Resolve a command argument (legacy: bare word = variable or string)."""
+    def _resolve(self, value: Any, words: Tuple[str, ...] = ()) -> Any:
+        """Resolve a command argument (legacy: bare word = variable or string).
+
+        *words* are the choices of the parameter the value goes to: a bare word
+        among them is that word even when a variable is called the same.
+        """
         if isinstance(value, BareIdent):
+            if value.name.lower() in words:
+                return value.name
             found, v = self._lookup(value.name)
+            if found:
+                self._note_nan(value.name, v)
             return v if found else value.name
         if isinstance(value, Expr):
             v = self._eval(value)
@@ -854,16 +877,39 @@ class Executor:
             f"[{label}] Unknown subject '{name}'. "
             f"Valid: {', '.join(IMAGE_SUBJECTS)} (or a variable)", node)
 
-    def _judge(self, cond: Any, node: Any) -> Tuple[bool, List[Any]]:
+    def _judge(self, cond: Any, node: Any) -> Tuple[bool, List[Any], Optional[str]]:
         """Evaluate an ASSERT / CHECK condition once.
 
         Returns the verdict and the comparison operands, every one evaluated
-        so a report can show the actual value next to its limits.
+        so a report can show the actual value next to its limits. The third
+        item says why the condition cannot be trusted when a NaN took part:
+        `!=` and `not (a > 6)` are true for NaN, so such a condition fails
+        whatever it evaluates to.
         """
+        outer, self._nan_reads = self._nan_reads, []
+        try:
+            passed, operands, nodes = self._evaluate_condition(cond)
+        finally:
+            reads, self._nan_reads = self._nan_reads, outer
+        names = list(dict.fromkeys(reads))
+        for value, operand in zip(operands, nodes):
+            if _is_nan(value) and not isinstance(operand, (VarRef, BareIdent)):
+                names.append(expr_source(operand))
+        if not names:
+            return passed, operands, None
+        return False, operands, self._not_a_number(dict.fromkeys(names))
+
+    def _not_a_number(self, names: Iterable[str]) -> str:
+        reasons = self.context.get("missing_reasons", {})
+        parts = [f"{name} ({reasons[name]})" if name in reasons else name for name in names]
+        return "operand is not a number: " + ", ".join(parts)
+
+    def _evaluate_condition(self, cond: Any) -> Tuple[bool, List[Any], List[Any]]:
         if isinstance(cond, Binary) and cond.op in memory._COMPARE:
             left = self._eval(cond.left)
             right = self._eval(cond.right)
-            return self._truth(memory.compare(cond.op, left, right), cond), [left, right]
+            return (self._truth(memory.compare(cond.op, left, right), cond), [left, right],
+                    [cond.left, cond.right])
         if isinstance(cond, Chain):
             values = [self._plain(self._eval(o), allow_ref=True) for o in cond.operands]
             for op, a, b in zip(cond.ops, values, values[1:]):
@@ -872,9 +918,15 @@ class Executor:
                 except (TypeError, ValueError) as exc:
                     raise self._error(f"{exc} (in '{expr_source(cond)}')", cond)
                 if not self._truth(result, cond):
-                    return False, values
-            return True, values
-        return self._truth(self._eval(cond), cond), []
+                    return False, values, list(cond.operands)
+            return True, values, list(cond.operands)
+        return self._truth(self._eval(cond), cond), [], []
+
+    def _interpolate(self, text: str, node: Any) -> str:
+        try:
+            return interpolate(text, self._lookup, lambda v: short_repr(v, escape=False))
+        except TemplateError as exc:
+            raise self._error(f"message cannot be formatted: {exc}", node) from None
 
     def _recorded_operands(self, operands: List[Any]) -> Tuple[Any, ...]:
         out = []
@@ -890,7 +942,8 @@ class Executor:
                           left=BareIdent(name=stmt.subject, strict="assert",
                                          line=stmt.line, file=stmt.file),
                           right=stmt.expected, line=stmt.line, col=stmt.col, file=stmt.file)
-        passed, operands = self._judge(cond, stmt)
+        passed, operands, unusable = self._judge(cond, stmt)
+        self.context["checks_evaluated"] += 1
         comparison = isinstance(cond, Binary) and cond.op in memory._COMPARE
         actual = operands[0] if comparison else None
         if comparison:
@@ -904,12 +957,15 @@ class Executor:
             print(f"  {tick}  ASSERT {desc}{got}  {'OK' if passed else 'FAIL'}")
 
         if not passed:
-            message = interpolate(stmt.message, self._lookup, short_repr)
+            message = self._interpolate(stmt.message, stmt)
             custom = f" — {message}" if message else ""
             got = f", but got {display_value(actual, operands)}" if actual is not None else ""
+            if unusable:
+                got = f", but {unusable}"
             self._record(Check(
                 text=stmt.cond_text or desc, passed=False,
-                message=message or f"{desc}{got}",
+                message=(f"{unusable} — {message}" if unusable and message
+                         else message or unusable or f"{desc}{got}"),
                 operands=self._recorded_operands(operands),
                 line=stmt.line, file=stmt.file))
             raise PixAssertionError(
@@ -932,10 +988,13 @@ class Executor:
             print(f"  {'≡':2} MEASURE {stmt.name:<20} = {short_repr(value)} {stmt.unit}".rstrip())
 
     def _do_check(self, stmt: CheckStmt) -> None:
-        passed, operands = self._judge(stmt.cond, stmt)
+        passed, operands, unusable = self._judge(stmt.cond, stmt)
+        self.context["checks_evaluated"] += 1
         message = None
         if not passed:
-            message = interpolate(stmt.message, self._lookup, short_repr) or None
+            message = self._interpolate(stmt.message, stmt) or None
+            if unusable:
+                message = f"{unusable} — {message}" if message else unusable
         text = stmt.cond_text or expr_source(stmt.cond)
         self._record(Check(text, passed, message, self._recorded_operands(operands),
                            stmt.line, stmt.file))
@@ -945,7 +1004,7 @@ class Executor:
     def _do_verdict(self, stmt: VerdictStmt) -> None:
         if not stmt.reject:
             return
-        message = interpolate(stmt.message, self._lookup, short_repr) or None
+        message = self._interpolate(stmt.message, stmt) or None
         self._record(Check("VERDICT FAIL", False, message, (), stmt.line, stmt.file))
         if self.verbose:
             print(f"  ✗  VERDICT FAIL  {message or ''}".rstrip())
@@ -1003,11 +1062,16 @@ class Executor:
         self.image = result
 
     def _do_frame(self, stmt: FrameBlock) -> None:
-        x, y = (memory.to_python(self._resolve(v)) for v in (stmt.x, stmt.y))
+        outer, self._nan_reads = self._nan_reads, []
+        try:
+            x, y = (memory.to_python(self._resolve(v)) for v in (stmt.x, stmt.y))
+        finally:
+            reads, self._nan_reads = self._nan_reads, outer
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
                    for v in (x, y)):
+            why = f"; {self._not_a_number(dict.fromkeys(reads))}" if reads else ""
             raise self._error(f"[FRAME] the origin must be two finite numbers, got "
-                              f"x={short_repr(x)} y={short_repr(y)}", stmt)
+                              f"x={short_repr(x)} y={short_repr(y)}{why}", stmt)
         with self.origins.frame(x, y, stmt.line, stmt.file):
             self._exec_block(stmt.body)
 
@@ -1200,12 +1264,18 @@ class Executor:
         if not found:
             avail = ", ".join("$" + k for k in self._visible_names()) or "(none)"
             raise self._error(f"Undefined variable '${node.var_name}'. Available: {avail}", node)
+        self._note_nan(node.var_name, value)
         return value
+
+    def _note_nan(self, name: str, value: Any) -> None:
+        if self._nan_reads is not None and _is_nan(value):
+            self._nan_reads.append(name)
 
     def _ev_bare(self, node: BareIdent) -> Any:
         name = node.name
         found, value = self._lookup(name)
         if found:
+            self._note_nan(name, value)
             return value
         if name == "_":
             if self.image is None:
@@ -1405,6 +1475,10 @@ class Executor:
         Unary: _ev_unary, Binary: _ev_binary, Chain: _ev_chain, Index: _ev_index, Attr: _ev_attr,
         Call: _ev_call, AsType: _ev_astype, Slice: _ev_slice,
     }
+
+
+def _is_nan(value: Any) -> bool:
+    return isinstance(value, (float, np.floating)) and value != value
 
 
 def _cond_text(node: Any) -> str:

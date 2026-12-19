@@ -29,42 +29,42 @@ def messages(result):
 
 def test_update_writes_a_png_per_image_and_then_matches(bars, pipeline, tmp_path):
     golden = tmp_path / "golden"
-    created = run_dataset(pipeline, bars, golden=golden, update_golden=True)
+    created = run_dataset(pipeline, bars, golden=golden, update_golden=True, allow_no_checks=True)
     assert sorted(p.relative_to(golden).as_posix() for p in golden.rglob("*.png")) == [
         "pass/bar_00_w60.png", "pass/bar_01_w62.png"]
     assert len(created.golden_written) == 2 and created.ok
-    again = run_dataset(pipeline, bars, golden=golden)
+    again = run_dataset(pipeline, bars, golden=golden, allow_no_checks=True)
     assert again.ok and {i.golden for i in again.images} == {"matched"}
 
 
 def test_second_update_of_unchanged_output_writes_nothing(bars, pipeline, tmp_path):
     golden = tmp_path / "golden"
-    run_dataset(pipeline, bars, golden=golden, update_golden=True)
-    again = run_dataset(pipeline, bars, golden=golden, update_golden=True)
+    run_dataset(pipeline, bars, golden=golden, update_golden=True, allow_no_checks=True)
+    again = run_dataset(pipeline, bars, golden=golden, update_golden=True, allow_no_checks=True)
     assert again.golden_written == () and {i.golden for i in again.images} == {"unchanged"}
 
 
 def test_update_overwrites_a_stale_golden(bars, pipeline, tmp_path):
     golden = tmp_path / "golden"
-    run_dataset(pipeline, bars, golden=golden, update_golden=True)
+    run_dataset(pipeline, bars, golden=golden, update_golden=True, allow_no_checks=True)
     stale = golden / "pass" / "bar_00_w60.png"
     cv2.imwrite(str(stale), np.zeros((120, 160), np.uint8))
-    result = run_dataset(pipeline, bars, golden=golden, update_golden=True)
+    result = run_dataset(pipeline, bars, golden=golden, update_golden=True, allow_no_checks=True)
     assert result.golden_written == (str(stale),)
-    assert run_dataset(pipeline, bars, golden=golden).ok
+    assert run_dataset(pipeline, bars, golden=golden, allow_no_checks=True).ok
 
 
 def test_missing_golden_fails_and_says_how_to_create_it(bars, pipeline, tmp_path):
-    result = run_dataset(pipeline, bars, golden=tmp_path / "golden")
+    result = run_dataset(pipeline, bars, golden=tmp_path / "golden", allow_no_checks=True)
     assert result.exit_code == 1
     assert all("--update-golden" in m for m in messages(result))
 
 
 def test_changed_output_fails_with_the_size_of_the_difference(bars, tmp_path):
     golden = tmp_path / "golden"
-    run_dataset(write_pipeline(tmp_path, FINAL_MASK), bars, golden=golden, update_golden=True)
+    run_dataset(write_pipeline(tmp_path, FINAL_MASK), bars, golden=golden, update_golden=True, allow_no_checks=True)
     shifted = write_pipeline(tmp_path, FINAL_MASK + "INVERT\n", "other.pxl")
-    result = run_dataset(shifted, bars, golden=golden)
+    result = run_dataset(shifted, bars, golden=golden, allow_no_checks=True)
     assert result.exit_code == 1
     assert any("largest difference 255" in m and "differ by more than 0" in m
                for m in messages(result))
@@ -73,17 +73,17 @@ def test_changed_output_fails_with_the_size_of_the_difference(bars, tmp_path):
 def test_tolerances_allow_small_and_few_differences(bars, tmp_path):
     golden = tmp_path / "golden"
     base = write_pipeline(tmp_path, "LOAD $input\n")
-    run_dataset(base, bars, golden=golden, update_golden=True)
+    run_dataset(base, bars, golden=golden, update_golden=True, allow_no_checks=True)
     brighter = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 3\n", "bright.pxl")
-    assert run_dataset(brighter, bars, golden=golden).exit_code == 1
-    assert run_dataset(brighter, bars, golden=golden, max_diff=3).ok
-    assert run_dataset(brighter, bars, golden=golden, max_diff=2, max_changed_pct=100).ok
-    assert run_dataset(brighter, bars, golden=golden, max_diff=2, max_changed_pct=50).exit_code == 1
+    assert run_dataset(brighter, bars, golden=golden, allow_no_checks=True).exit_code == 1
+    assert run_dataset(brighter, bars, golden=golden, max_diff=3, allow_no_checks=True).ok
+    assert run_dataset(brighter, bars, golden=golden, max_diff=2, max_changed_pct=100, allow_no_checks=True).ok
+    assert run_dataset(brighter, bars, golden=golden, max_diff=2, max_changed_pct=50, allow_no_checks=True).exit_code == 1
 
 
 def test_shape_and_depth_mismatches_are_named(bars, tmp_path):
     golden = tmp_path / "golden"
-    run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True)
+    run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True, allow_no_checks=True)
     smaller = run_dataset(write_pipeline(tmp_path, "LOAD $input\nRESIZE 80 60\n", "s.pxl"),
                           bars, golden=golden)
     assert any("shape (60, 80)" in m and "(120, 160)" in m for m in messages(smaller))
@@ -94,9 +94,9 @@ def test_shape_and_depth_mismatches_are_named(bars, tmp_path):
 
 def test_failure_writes_actual_expected_and_amplified_diff(bars, tmp_path):
     golden, artifacts = tmp_path / "golden", tmp_path / "artifacts"
-    run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True)
+    run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True, allow_no_checks=True)
     dim = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 2\n", "dim.pxl")
-    run_dataset(dim, bars, golden=golden, artifacts=artifacts)
+    run_dataset(dim, bars, golden=golden, artifacts=artifacts, allow_no_checks=True)
     files = sorted(p.relative_to(artifacts).as_posix() for p in artifacts.rglob("*.png"))
     assert "pass/bar_00_w60.diff.png" in files
     assert {f.split(".")[-2] for f in files} == {"actual", "expected", "diff"}
@@ -106,14 +106,14 @@ def test_failure_writes_actual_expected_and_amplified_diff(bars, tmp_path):
 
 def test_matching_images_leave_no_artifacts(bars, pipeline, tmp_path):
     golden, artifacts = tmp_path / "golden", tmp_path / "artifacts"
-    run_dataset(pipeline, bars, golden=golden, update_golden=True)
-    run_dataset(pipeline, bars, golden=golden, artifacts=artifacts)
+    run_dataset(pipeline, bars, golden=golden, update_golden=True, allow_no_checks=True)
+    run_dataset(pipeline, bars, golden=golden, artifacts=artifacts, allow_no_checks=True)
     assert not artifacts.exists()
 
 
 def test_float_results_cannot_become_golden_images(bars, tmp_path):
     floaty = write_pipeline(tmp_path, "LOAD $input\nCONVERT_DEPTH f32\n")
-    result = run_dataset(floaty, bars, golden=tmp_path / "golden", update_golden=True)
+    result = run_dataset(floaty, bars, golden=tmp_path / "golden", update_golden=True, allow_no_checks=True)
     assert any("CONVERT_DEPTH u8" in m for m in messages(result))
     assert not (tmp_path / "golden").exists()
 
@@ -121,14 +121,14 @@ def test_float_results_cannot_become_golden_images(bars, tmp_path):
 def test_golden_composes_with_the_verdict(tmp_path):
     bars = make_bars(tmp_path / "bars", good=(60,), bad=(48,))
     golden = tmp_path / "golden"
-    run_dataset(BAR_PIPELINE, bars, golden=golden, update_golden=True)
-    result = run_dataset(BAR_PIPELINE, bars, golden=golden)
+    run_dataset(BAR_PIPELINE, bars, golden=golden, update_golden=True, allow_no_checks=True)
+    result = run_dataset(BAR_PIPELINE, bars, golden=golden, allow_no_checks=True)
     assert result.ok and result.summary["true_rejects"] == 1
 
 
 def test_a_golden_is_checked_only_for_runs_that_finished(bars, tmp_path):
     stops = write_pipeline(tmp_path, 'LOAD $input\nASSERT height == 1 "stops here"\n')
-    result = run_dataset(stops, bars, golden=tmp_path / "golden")
+    result = run_dataset(stops, bars, golden=tmp_path / "golden", allow_no_checks=True)
     assert all(i.golden is None for i in result.images)
 
 
@@ -136,7 +136,7 @@ def test_two_inputs_with_one_name_would_share_a_golden(tmp_path):
     bars = make_bars(tmp_path / "bars", good=(60,), bad=(48,))
     cv2.imwrite(str(bars / "pass" / "bar_00_w60.jpg"), np.zeros((20, 20), np.uint8))
     with pytest.raises(DatasetError, match="share the name"):
-        run_dataset(BAR_PIPELINE, bars, golden=tmp_path / "golden")
+        run_dataset(BAR_PIPELINE, bars, golden=tmp_path / "golden", allow_no_checks=True)
 
 
 @pytest.fixture

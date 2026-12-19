@@ -107,8 +107,8 @@ def test_report_files_are_chosen_by_extension_and_repeatable(workdir):
     assert [c["passed"] for c in data["checks"]] == [False, True]
     with (workdir / "out" / "r.csv").open() as f:
         rows = list(csv.reader(f))
-    assert rows[0] == ["input", "verdict", "w", "failed_checks", "error"]
-    assert rows[1][1:3] == ["FAIL", "30"]
+    assert rows[0] == ["input", "verdict", "checks_evaluated", "w", "failed_checks", "error"]
+    assert rows[1][1:4] == ["FAIL", "2", "30"]
     assert "Verdict: FAIL" in (workdir / "out" / "r.txt").read_text()
 
 
@@ -188,9 +188,9 @@ def test_batch_csv_aggregates_one_row_per_input(batch_dir):
     invoke("batch", "p.pxl", "--report", "rep.csv")
     with (batch_dir / "rep.csv").open() as f:
         rows = list(csv.reader(f))
-    assert rows[0] == ["input", "verdict", "w", "failed_checks", "error"]
-    assert [(r[1], r[2]) for r in rows[1:]] == [("PASS", "4"), ("FAIL", "5"), ("PASS", "4")]
-    assert rows[2][0].endswith("b.png") and rows[2][3] == "b is 5 wide"
+    assert rows[0] == ["input", "verdict", "checks_evaluated", "w", "failed_checks", "error"]
+    assert [(r[1], r[3]) for r in rows[1:]] == [("PASS", "4"), ("FAIL", "5"), ("PASS", "4")]
+    assert rows[2][0].endswith("b.png") and rows[2][4] == "b is 5 wide"
 
 
 def test_batch_report_templates_write_one_file_per_input(batch_dir):

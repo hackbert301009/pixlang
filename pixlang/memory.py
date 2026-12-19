@@ -189,6 +189,29 @@ _COMPARE = {
 }
 _BITWISE = {"&", "|", "^", "<<", ">>"}
 
+# Python integers have no size limit and one multiplication of two huge ones
+# holds the interpreter for minutes, beyond reach of any timeout.
+MAX_INT_BITS = 4096
+MAX_STRING_CHARS = 16 * 1024 * 1024
+
+
+def _check_scalar_size(op: str, a: Any, b: Any) -> None:
+    """Refuse an integer or string result that is certain to exceed the limits, before computing it."""
+    if isinstance(a, str) or isinstance(b, str):
+        if op == "+" and len(_fmt(a)) + len(_fmt(b)) > MAX_STRING_CHARS:
+            raise ValueError(f"string longer than {MAX_STRING_CHARS:,} characters "
+                             f"(limit for '+'): {len(_fmt(a)) + len(_fmt(b)):,}")
+        return
+    if not (_is_int(a) and _is_int(b)):
+        return
+    a, b = int(a), int(b)
+    if op == "<<" and a != 0 and a.bit_length() + b > MAX_INT_BITS:
+        raise OverflowError(f"integer wider than {MAX_INT_BITS} bits (limit for '<<'): "
+                            f"{a.bit_length()} bits shifted by {b}")
+    if op == "*" and a.bit_length() + b.bit_length() - 1 > MAX_INT_BITS:
+        raise OverflowError(f"integer wider than {MAX_INT_BITS} bits (limit for '*'): "
+                            f"{a.bit_length()}-bit times {b.bit_length()}-bit")
+
 
 def type_name(v: Any) -> str:
     if isinstance(v, np.ndarray):
@@ -244,6 +267,7 @@ def binop(op: str, a: Any, b: Any) -> Any:
     a_arr, b_arr = isinstance(a, np.ndarray), isinstance(b, np.ndarray)
 
     if not a_arr and not b_arr:
+        _check_scalar_size(op, a, b)
         if op == "+" and (isinstance(a, str) or isinstance(b, str)):
             return _fmt(a) + _fmt(b)
         if isinstance(a, str) or isinstance(b, str):

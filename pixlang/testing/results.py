@@ -14,6 +14,7 @@ KIND_MEASURE = "measure"
 KIND_UNKNOWN_MEASURE = "unknown_measure"
 KIND_GOLDEN = "golden"
 KIND_REPEAT = "repeat"
+KIND_NO_CHECKS = "no_checks"
 PASS_RATE_DIGITS = 4
 
 

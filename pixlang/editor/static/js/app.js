@@ -579,6 +579,7 @@ function presentResult(r, code, { quiet = false, auto = false, started = new Dat
   if (r.stdout && !debug) out.push(r.stdout.endsWith("\n") ? r.stdout : r.stdout + "\n");
   for (const pe of r.plugin_errors || []) out.push(h("span", { class: "o-err" }, `plugin: ${pe}\n`));
   if (ei) out.push(h("span", { class: "o-err" }, `✗ ${ei.line ? `Line ${ei.line}${ei.col ? ":" + ei.col : ""} ` : ""}${ei.raw || ei.message}\n`));
+  else if (r.verdict === "FAIL" || r.verdict === "ERROR") out.push(h("span", { class: "o-err" }, `✗ Finished with verdict ${r.verdict} in ${fmtMs(r.stats.total_ms)} · ${r.stats.commands_executed} commands\n`));
   else out.push(h("span", { class: "o-ok" }, `✓ Finished in ${fmtMs(r.stats.total_ms)} · ${r.stats.commands_executed} commands\n`));
   appendOutput(out);
   renderTiming();

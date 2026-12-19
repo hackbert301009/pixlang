@@ -16,7 +16,7 @@ Built-in rules:
   PX008  ERROR   — REPEAT with a negative / non-integer literal count
          WARNING — REPEAT 0 (body never runs)
   PX009  INFO    — pipeline has no commands
-  PX010  WARNING — THRESHOLD used before GRAYSCALE
+  PX010  INFO    — THRESHOLD on an image that may still be colour
   PX011  ERROR   — command name is not a FUNC and not in the registry
   PX012  WARNING — bare word silently becomes a string but looks like a
                    typo of a defined variable
@@ -25,11 +25,13 @@ Built-in rules:
   PX014  WARNING — the same MEASURE name twice in one block
   PX015  WARNING — CHECK condition has no variable or image value, so it
                    gives the same result on every run
-  PX016  WARNING — a result that reads -1 (or 0, or empty) when nothing was
+  PX016  WARNING — a result that reads NaN (or 0, or empty) when nothing was
                    found is used without testing the variable that says
                    whether it was
   PX017  ERROR   — a name=value argument names no parameter, repeats a positional
-                   one, or a required parameter is missing
+                   one, or a required parameter is missing; wrong number of
+                   positional arguments
+  PX018  WARNING — a bare word in a text parameter is also a variable name
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
@@ -403,6 +405,40 @@ def _declared_variables(cmd: Command, registry) -> tuple:
     return exact, [_template_pattern(n) for n in names if "{" in n]
 
 
+def _declared_buffers(stmts: List[Any], registry) -> Set[str]:
+    """Buffer slots the commands in *stmts* declare they write."""
+    names: Set[str] = set()
+    if registry is None:
+        return names
+    for stmt in walk_statements(stmts):
+        if isinstance(stmt, Command) and stmt.name in registry:
+            _, slots = registry.get_info(stmt.name).written_names(
+                [_literal_name(a) for a in stmt.args],
+                {key: _literal_name(value) for key, value in stmt.named.items()})
+            names.update(n for n in slots if "{" not in n)
+    return names
+
+
+def _func_written_variables(ctx, registry, name: str, seen: Optional[Set[str]] = None) -> Set[str]:
+    """Variables the commands in FUNC *name* write, followed through the FUNCs it calls.
+
+    Command results live in the global variables, unlike SET and MEASURE inside a FUNC.
+    """
+    seen = set() if seen is None else seen
+    fn = ctx.funcs.get(name)
+    if fn is None or name in seen:
+        return set()
+    seen.add(name)
+    names: Set[str] = set()
+    for stmt in walk_statements(fn.body):
+        if isinstance(stmt, Command):
+            if stmt.name in ctx.funcs:
+                names |= _func_written_variables(ctx, registry, stmt.name, seen)
+            else:
+                names.update(_declared_variables(stmt, registry)[0])
+    return names
+
+
 def _defs_in(stmts: List[Any], registry=None) -> Set[str]:
     """Names any statement in *stmts* (recursively) defines."""
     names: Set[str] = set()
@@ -463,6 +499,12 @@ def rule_px005_undefined_variable(ctx, flat, registry):
             defined.add(stmt.name)
         elif isinstance(stmt, Command):
             defined.update(_declared_variables(stmt, registry)[0])
+            if stmt.name in ctx.funcs:
+                defined.update(_func_written_variables(ctx, registry, stmt.name))
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if isinstance(node, Call) and node.func in ctx.funcs:
+                    defined.update(_func_written_variables(ctx, registry, node.func))
 
     def is_defined(name: str, defined: Set[str], known_patterns: List[Any]) -> bool:
         return name in defined or any(p.fullmatch(name) for p in known_patterns)
@@ -508,17 +550,35 @@ def rule_px005_undefined_variable(ctx, flat, registry):
 
 @_rule
 def rule_px006_duplicate_commands(ctx, flat, registry):
-    """PX006 — identical consecutive commands (possible copy-paste error)."""
+    """PX006 — identical consecutive commands in one block (possible copy-paste error).
+
+    Neighbours across a block boundary (ROI, loops, branches) are not
+    consecutive, and commands that only measure into variables are skipped.
+    """
     diags = []
-    for i in range(1, len(flat)):
-        a, b = flat[i-1], flat[i]
-        if a.name == b.name and a.args == b.args and a.named == b.named and a.name not in (
-            "SAVE", "CHECKPOINT", "PRINT_INFO", "ERODE", "DILATE"
-        ):
-            diags.append(_diag(
-                "PX006", Severity.INFO,
-                f"'{a.name}' appears twice in a row with the same arguments. "
-                "This may be a copy-paste mistake.", b))
+
+    def measures(cmd: Command) -> bool:
+        if registry is None or cmd.name not in registry:
+            return False
+        info = registry.get_info(cmd.name)
+        return bool(info.defines or info.buffers)
+
+    def scan(stmts: List[Any]) -> None:
+        for a, b in zip(stmts, stmts[1:]):
+            if (isinstance(a, Command) and isinstance(b, Command) and a.name == b.name
+                    and a.args == b.args and a.named == b.named and not measures(a)
+                    and a.name not in ("SAVE", "CHECKPOINT", "PRINT_INFO", "ERODE", "DILATE")):
+                diags.append(_diag(
+                    "PX006", Severity.INFO,
+                    f"'{a.name}' appears twice in a row with the same arguments. "
+                    "This may be a copy-paste mistake.", b))
+        for stmt in stmts:
+            for body in iter_child_bodies(stmt):
+                scan(body)
+
+    scan(ctx.main_body)
+    for fn in ctx.funcs.values():
+        scan(fn.body)
     return diags
 
 
@@ -573,20 +633,42 @@ def rule_px009_empty_pipeline(ctx, flat, registry):
     return []
 
 
+GRAY_RESULT_COMMANDS = {"GRAYSCALE", "EXTRACT_CHANNEL", "CANNY", "IN_RANGE", "THRESHOLD",
+                        "THRESHOLD_OTSU", "ADAPTIVE_THRESHOLD"}
+COLOUR_SPACE_PARAM = "space"
+
+
+def _makes_gray(cmd: Command, registry) -> bool:
+    if cmd.name in GRAY_RESULT_COMMANDS:
+        return True
+    if cmd.name == "CVT_COLOR":
+        space = _passed(cmd, registry, COLOUR_SPACE_PARAM)
+        return space is not _ABSENT and _arg_text(space).lower() == "gray"
+    return False
+
+
 @_rule
 def rule_px010_threshold_before_gray(ctx, flat, registry):
-    """PX010 — threshold applied before GRAYSCALE."""
+    """PX010 — a threshold on an image that may still be colour.
+
+    A LOAD may or may not give a gray image, so this can only be a hint, and
+    THRESHOLD converts to gray itself. Anything that makes the image gray
+    (GRAYSCALE, a threshold, EXTRACT_CHANNEL, CVT_COLOR gray, ...) ends it.
+    """
     threshold_cmds = {"THRESHOLD", "THRESHOLD_OTSU", "ADAPTIVE_THRESHOLD"}
     diags = []
-    gray_seen = False
+    gray = False
     for cmd in flat:
-        if cmd.name == "GRAYSCALE":
-            gray_seen = True
-        elif cmd.name in threshold_cmds and not gray_seen:
+        if cmd.name in threshold_cmds and not gray:
             diags.append(_diag(
-                "PX010", Severity.WARNING,
-                f"{cmd.name} applied before GRAYSCALE. "
-                "Thresholding a colour image may give unexpected results.", cmd))
+                "PX010", Severity.INFO,
+                f"{cmd.name} is applied to an image that may still be colour (LOAD keeps "
+                "its channels); it converts to gray itself, add GRAYSCALE to choose how.", cmd))
+        if _makes_gray(cmd, registry):
+            gray = True
+        elif cmd.name in ("LOAD", "LOAD_GLOB") or (
+                cmd.name == "CVT_COLOR" and not _makes_gray(cmd, registry)):
+            gray = False
     return diags
 
 
@@ -617,6 +699,9 @@ def rule_px012_bare_word_typo(ctx, flat, registry):
     for fn in ctx.funcs.values():
         defined |= set(fn.params) | _defs_in(fn.body, registry)
     buffers = {s.name for s in walk_statements(ctx.main) if isinstance(s, (BufStmt, AllocStmt))}
+    buffers |= _declared_buffers(ctx.main, registry)
+    for fn in ctx.funcs.values():
+        buffers |= _declared_buffers(fn.body, registry)
     known = defined | buffers | set(DTYPE_NAMES) | {"_"}
     diags = []
     seen: Set[tuple] = set()
@@ -716,13 +801,13 @@ class MissingValueGuard:
 
     ``variable`` is what a pipeline has to test. With a ``parameter``, only a
     call that passes it the literal 0 needs the guard (the parameter is the
-    switch that turns "nothing found" from an error into a -1 result). Without
+    switch that turns "nothing found" from an error into a NaN result). Without
     one, the command never raises, so the guard is needed as soon as one of its
     other results is used.
     """
     variable: str
     parameter: Optional[str] = None
-    reads_as: str = "-1 or a poor score"    # what the other results hold when nothing was found
+    reads_as: str = "NaN or a poor score"    # what the other results hold when nothing was found
 
 
 MISSING_VALUE_GUARDS = {
@@ -773,7 +858,7 @@ def _opts_out_of_errors(registry, cmd: Command, guard: MissingValueGuard) -> boo
 
 @_rule
 def rule_px016_unguarded_missing_value(ctx, flat, registry):
-    """PX016 — -1 results used without testing whether anything was found."""
+    """PX016 — NaN results used without testing whether anything was found."""
     if registry is None:
         return []
     diags: List[Diagnostic] = []
@@ -800,7 +885,8 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
                         "PX016", Severity.WARNING,
                         f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
                         f"found, but ${variable} is never read afterwards. Missing "
-                        "positions are -1, which passes a test like `< 6.1`; test "
+                        "positions are NaN, so a CHECK on them fails with "
+                        f"\"operand is not a number\" instead of measuring; test "
                         f"${variable} first.", stmt))
                 continue
             unreliable = sorted((set(written) - {variable}) & read)
@@ -819,6 +905,25 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
     return diags
 
 
+def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:
+    """A call with the wrong number of positional arguments, which would fail at run time."""
+    if cmd.name in ctx.funcs:
+        fn = ctx.funcs[cmd.name]
+        low = high = len(fn.params)
+        usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+    elif cmd.name in registry:
+        info = registry.get_info(cmd.name)
+        (low, high), usage = info.arity, info.usage
+    else:
+        return None
+    given = len(cmd.args)
+    if given >= low and (high is None or given <= high):
+        return None
+    want = f"{low}" if low == high else (f"at least {low}" if high is None else f"{low}-{high}")
+    return _diag("PX017", Severity.ERROR,
+                 f"{cmd.name} expects {want} argument(s), got {given}. Usage: {usage}", cmd)
+
+
 @_rule
 def rule_px017_named_arguments(ctx, flat, registry):
     """PX017 — a name=value argument that cannot be bound to a parameter."""
@@ -830,6 +935,9 @@ def rule_px017_named_arguments(ctx, flat, registry):
         cmds.extend(_flatten(fn.body))
     for cmd in cmds:
         if not cmd.named:
+            diag = _arity_diagnostic(ctx, registry, cmd)
+            if diag is not None:
+                diags.append(diag)
             continue
         if cmd.name in ctx.funcs:
             fn = ctx.funcs[cmd.name]
@@ -847,4 +955,35 @@ def rule_px017_named_arguments(ctx, flat, registry):
             line, col = cmd.name_locs.get(exc.argument, (cmd.line, cmd.col))
             diags.append(Diagnostic("PX017", Severity.ERROR, " ".join(str(exc).split()),
                                     line=line, col=col, file=cmd.file))
+    return diags
+
+
+@_rule
+def rule_px018_bare_word_is_a_variable(ctx, flat, registry):
+    """PX018 — a bare word for a text parameter that is also a variable reads the variable."""
+    if registry is None:
+        return []
+    defined = _defs_in(ctx.main_body, registry) | ctx.config_vars
+    for fn in ctx.funcs.values():
+        defined |= set(fn.params) | _defs_in(fn.body, registry)
+    cmds = list(flat)
+    for fn in ctx.funcs.values():
+        cmds.extend(_flatten(fn.body))
+    diags: List[Diagnostic] = []
+    for cmd in cmds:
+        if cmd.name in ctx.funcs or cmd.name not in registry:
+            continue
+        info = registry.get_info(cmd.name)
+        types = {name.lstrip("*"): kind for name, kind, _ in info.params}
+        order = [p.name for p in info.arguments]
+        given = list(zip(order, cmd.args)) + list(cmd.named.items())
+        for pname, arg in given:
+            if not isinstance(arg, BareIdent) or arg.strict or arg.name not in defined:
+                continue
+            if types.get(pname) != "str" or arg.name.lower() in info.choices.get(pname, ()):
+                continue
+            diags.append(_diag(
+                "PX018", Severity.WARNING,
+                f"bare word {arg.name} is also a variable, so {cmd.name} reads its value; "
+                f"write ${arg.name} for the variable or \"{arg.name}\" for the text.", arg))
     return diags

@@ -214,7 +214,7 @@ def empty_run_payload(run_id: str) -> dict:
             "stats": {"commands_executed": 0, "total_ms": 0.0, "command_times": {},
                       "line_times": {}},
             "visited_lines": [], "error": None, "error_info": None,
-            "verdict": "ERROR", "results": [], "checks": []}
+            "verdict": "ERROR", "results": [], "checks": [], "checks_evaluated": 0}
 
 
 def _inspection(executor: CapturingExecutor, err: str | None, exc: BaseException | None,
@@ -225,12 +225,14 @@ def _inspection(executor: CapturingExecutor, err: str | None, exc: BaseException
         failure = exc if exc is not None else RuntimeError(err)
     report = RunReport(pipeline=str(executor.pipeline_path or ""), input=None,
                        verdict=verdict_of(executor.results, failure),
-                       duration_ms=0.0, results=executor.results)
+                       duration_ms=0.0, results=executor.results,
+                       checks_evaluated=executor.context["checks_evaluated"])
     doc = report_dict(report)
     for entry in doc["results"] + doc["checks"]:
         if entry["file"]:
             entry["file"] = _display_path(entry["file"], root)
-    return {"verdict": doc["verdict"], "results": doc["results"], "checks": doc["checks"]}
+    return {"verdict": doc["verdict"], "results": doc["results"], "checks": doc["checks"],
+            "checks_evaluated": doc["checks_evaluated"]}
 
 
 def build_run_payload(*, run_id: str, executor: CapturingExecutor, code: str,
