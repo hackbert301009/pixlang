@@ -29,8 +29,8 @@ import secrets
 import threading
 import time
 import uuid
+from dataclasses import dataclass, is_dataclass
 from dataclasses import fields as dc_fields
-from dataclasses import is_dataclass
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import urlsplit
@@ -605,45 +605,97 @@ class _StrictJsonProvider(DefaultJSONProvider):
         return super().dumps(_finite(obj), **kwargs)
 
 
-def create_app(workspace: str | os.PathLike | None = None, *,
-               token: str | None = None,
-               run_timeout: float = DEFAULT_TIMEOUT_S,
-               plugins: bool = True,
-               registry: CommandRegistry | None = None,
-               examples_dir: Path | None = None,
-               debug_idle_timeout: float | None = None) -> Flask:
-    """Build an editor app.
+def _err(msg: str, status: int) -> Any:
+    return jsonify({"error": msg}), status
 
-    workspace    — root directory for file browsing / saving (default: CWD)
-    token        — API token (default: random per process)
-    run_timeout  — seconds before a pipeline run is reported as timed out
-    plugins      — load local/entry-point plugins for runs (into a private
-                   copy of the registry, never the global one)
-    debug_idle_timeout — seconds a paused debug session may sit untouched
-                   before it is stopped (default: 10 minutes)
-    """
-    root = Path(workspace or os.getcwd()).resolve()
-    ex_dir = (examples_dir or EXAMPLES_DIR).resolve()
-    api_token = token or secrets.token_urlsafe(32)
-    reg = (registry or pxl_registry).copy() if plugins else (registry or pxl_registry)
 
-    app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
-    app.json = _StrictJsonProvider(app)
-    app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
-    app.config["PIXLANG_TOKEN"] = api_token
-    app.config["PIXLANG_WORKSPACE"] = root
-    app.config["PIXLANG_RUN_TIMEOUT"] = float(run_timeout)
+def _body() -> dict:
+    raw = request.get_data()                 # raises 413 for an oversized or chunked body
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        abort(make_response(*_err("Request body is not valid JSON", 400)))
+    if not isinstance(data, dict):
+        abort(make_response(*_err("Request body must be a JSON object", 400)))
+    return data
 
-    results = ResultStore()
-    gate = RunGate()
-    app.config["PIXLANG_GATE"] = gate
+def _code(data: dict) -> str:
+    code = data.get("code", "")
+    if not isinstance(code, str):
+        abort(400)
+    if len(code) > MAX_CODE_CHARS:
+        abort(413)
+    return code
 
-    dbg = DebugManager(
-        registry=reg, root=root, gate=gate, results=results, plugins=plugins,
-        timeout_fn=lambda: app.config["PIXLANG_RUN_TIMEOUT"],
-        idle_timeout=DEFAULT_IDLE_TIMEOUT_S if debug_idle_timeout is None
-        else float(debug_idle_timeout))
-    app.config["PIXLANG_DEBUG"] = dbg
+
+class _Workspace:
+    """The workspace root and the examples directory, and the paths a request may name in them."""
+
+    def __init__(self, root: Path, ex_dir: Path) -> None:
+        self.root = root
+        self.ex_dir = ex_dir
+
+    def ws_path(self, rel: Any, must_exist: bool = False) -> Path | None:
+        """Resolve a workspace-relative .pxl path, or None when invalid."""
+        if not isinstance(rel, str) or not rel.strip():
+            return None
+        rel = rel.strip().replace("\\", "/")
+        if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or "\x00" in rel:
+            return None
+        p = (self.root / rel).resolve()
+        if not is_within(p, self.root) or p.suffix.lower() != ".pxl":
+            return None
+        if must_exist and not p.is_file():
+            return None
+        return p
+
+    def example_path(self, name: Any) -> Path | None:
+        if not isinstance(name, str):
+            return None
+        safe = "".join(c for c in name if c.isalnum() or c in "_-")
+        if not safe or safe != name:
+            return None
+        p = self.ex_dir / f"{safe}.pxl"
+        return p if p.is_file() else None
+
+    def rel(self, p: Path) -> str:
+        return p.resolve().relative_to(self.root).as_posix()
+
+    def listed(self, p: Path) -> bool:
+        """A symlink that leads out of the workspace (or nowhere) is not a workspace file."""
+        return p.is_file() and is_within(p, self.root)
+
+    def locate(self, data: dict) -> tuple[Path | None, PathGuard]:
+        """Where does a request's pipeline "live", and what may it touch?"""
+        example = self.example_path(data.get("example")) if data.get("example") else None
+        if example is not None:
+            # examples name their inputs from the repo root but must write into the workspace
+            return example, PathGuard(self.ex_dir.parent, [self.root, self.ex_dir], [self.root],
+                                      write_base=self.root, fallback_dir=self.root)
+        p = self.ws_path(data.get("path") or data.get("filename"))
+        base = p.parent if p is not None else self.root
+        return p, PathGuard(base, [self.root, self.ex_dir], [self.root], fallback_dir=self.root)
+
+
+@dataclass
+class _EditorState:
+    """What the route groups of one editor app share."""
+
+    root: Path
+    ex_dir: Path
+    token: str
+    reg: CommandRegistry
+    plugins: bool
+    results: ResultStore
+    gate: RunGate
+    dbg: DebugManager
+    ws: _Workspace
+
+
+def _add_request_guards(app: Flask, st: _EditorState) -> None:
+    api_token = st.token
 
     def _host_ok(host: str | None) -> bool:
         if not host:
@@ -687,69 +739,9 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             resp.headers.setdefault("Cache-Control", "no-store")
         return resp
 
-    def _err(msg: str, status: int) -> Any:
-        return jsonify({"error": msg}), status
 
-    def _body() -> dict:
-        raw = request.get_data()                 # raises 413 for an oversized or chunked body
-        if not raw.strip():
-            return {}
-        try:
-            data = json.loads(raw)
-        except (ValueError, RecursionError):
-            abort(make_response(*_err("Request body is not valid JSON", 400)))
-        if not isinstance(data, dict):
-            abort(make_response(*_err("Request body must be a JSON object", 400)))
-        return data
-
-    def _code(data: dict) -> str:
-        code = data.get("code", "")
-        if not isinstance(code, str):
-            abort(400)
-        if len(code) > MAX_CODE_CHARS:
-            abort(413)
-        return code
-
-    def _ws_path(rel: Any, must_exist: bool = False) -> Path | None:
-        """Resolve a workspace-relative .pxl path, or None when invalid."""
-        if not isinstance(rel, str) or not rel.strip():
-            return None
-        rel = rel.strip().replace("\\", "/")
-        if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or "\x00" in rel:
-            return None
-        p = (root / rel).resolve()
-        if not is_within(p, root) or p.suffix.lower() != ".pxl":
-            return None
-        if must_exist and not p.is_file():
-            return None
-        return p
-
-    def _example_path(name: Any) -> Path | None:
-        if not isinstance(name, str):
-            return None
-        safe = "".join(c for c in name if c.isalnum() or c in "_-")
-        if not safe or safe != name:
-            return None
-        p = ex_dir / f"{safe}.pxl"
-        return p if p.is_file() else None
-
-    def _rel(p: Path) -> str:
-        return p.resolve().relative_to(root).as_posix()
-
-    def _listed(p: Path) -> bool:
-        """A symlink that leads out of the workspace (or nowhere) is not a workspace file."""
-        return p.is_file() and is_within(p, root)
-
-    def _locate(data: dict) -> tuple[Path | None, PathGuard]:
-        """Where does a request's pipeline "live", and what may it touch?"""
-        example = _example_path(data.get("example")) if data.get("example") else None
-        if example is not None:
-            # examples name their inputs from the repo root but must write into the workspace
-            return example, PathGuard(ex_dir.parent, [root, ex_dir], [root],
-                                      write_base=root, fallback_dir=root)
-        p = _ws_path(data.get("path") or data.get("filename"))
-        base = p.parent if p is not None else root
-        return p, PathGuard(base, [root, ex_dir], [root], fallback_dir=root)
+def _add_index_route(app: Flask, st: _EditorState) -> None:
+    api_token = st.token
 
     @app.route("/")
     def index() -> Any:
@@ -758,6 +750,10 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         resp = Response(html, mimetype="text/html")
         resp.headers["Cache-Control"] = "no-store"
         return resp
+
+
+def _add_language_routes(app: Flask, st: _EditorState) -> None:
+    root, ex_dir, reg = st.root, st.ex_dir, st.reg
 
     @app.route("/api/info")
     def api_info() -> Any:
@@ -789,6 +785,10 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                            "doc": meta["summary"], "example": meta["usage"],
                            "usage": meta["usage"], "params": meta["params"]})
         return jsonify({"commands": result})
+
+
+def _add_analysis_routes(app: Flask, st: _EditorState) -> None:
+    reg = st.reg
 
     @app.route("/api/lint", methods=["POST"])
     def api_lint() -> Any:
@@ -826,13 +826,17 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         nodes, edges, _, _ = _flatten(tree, FlowBuilder())
         return jsonify({"nodes": nodes, "edges": edges, "tree": tree})
 
+
+def _add_run_routes(app: Flask, st: _EditorState) -> None:
+    root, reg, plugins, results, gate, dbg, ws = st.root, st.reg, st.plugins, st.results, st.gate, st.dbg, st.ws
+
     @app.route("/api/run", methods=["POST"])
     def api_run() -> Any:
         data = _body()
         code = _code(data)
         run_id = uuid.uuid4().hex
 
-        pipeline_path, guard = _locate(data)
+        pipeline_path, guard = ws.locate(data)
         empty = empty_run_payload(run_id)
 
         try:
@@ -916,6 +920,10 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         resp.headers["Cache-Control"] = "private, max-age=3600, immutable"
         return resp
 
+
+def _add_debug_routes(app: Flask, st: _EditorState) -> None:
+    dbg, ws = st.dbg, st.ws
+
     def _session(sid: str) -> Any:
         s = dbg.get(sid) if re.fullmatch(r"[0-9a-f]{32}", sid) else None
         if s is None:
@@ -934,7 +942,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         entry = data.get("stop_on_entry")
         if entry is not None and not isinstance(entry, bool):
             return _err("stop_on_entry must be a boolean", 400)
-        pipeline_path, guard = _locate(data)
+        pipeline_path, guard = ws.locate(data)
         try:
             pipeline = pxl_parse(code)
         except SyntaxError as exc:
@@ -1011,6 +1019,10 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             return _err("expr must be a string", 400)
         return jsonify(s.evaluate_paused(expr))
 
+
+def _add_file_routes(app: Flask, st: _EditorState) -> None:
+    root, ws = st.root, st.ws
+
     @app.route("/api/files")
     def api_files() -> Any:
         files: list[dict] = []
@@ -1024,7 +1036,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                         st = p.stat()
                     except OSError:
                         continue
-                    if not _listed(p):
+                    if not ws.listed(p):
                         continue
                     files.append({"path": p.relative_to(root).as_posix(), "name": fn, "size": st.st_size,
                                   "mtime": st.st_mtime})
@@ -1037,11 +1049,11 @@ def create_app(workspace: str | os.PathLike | None = None, *,
 
     @app.route("/api/files/read", methods=["POST"])
     def api_files_read() -> Any:
-        p = _ws_path(_body().get("path"), must_exist=True)
+        p = ws.ws_path(_body().get("path"), must_exist=True)
         if p is None:
             return _err("File not found or outside the workspace", 404)
         try:
-            return jsonify({"path": _rel(p), "code": p.read_text(encoding="utf-8")})
+            return jsonify({"path": ws.rel(p), "code": p.read_text(encoding="utf-8")})
         except (OSError, UnicodeDecodeError) as exc:
             return _err(f"Could not read file: {exc.__class__.__name__}", 400)
 
@@ -1049,7 +1061,7 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     def api_files_save() -> Any:
         data = _body()
         code = _code(data)
-        p = _ws_path(data.get("path"))
+        p = ws.ws_path(data.get("path"))
         if p is None:
             return _err("Path must be a .pxl file inside the workspace", 400)
         if data.get("create") and p.exists():
@@ -1059,14 +1071,18 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             p.write_text(code, encoding="utf-8")
         except OSError as exc:
             return _err(f"Could not save: {exc.strerror or exc}", 500)
-        return jsonify({"ok": True, "path": _rel(p)})
+        return jsonify({"ok": True, "path": ws.rel(p)})
 
     @app.route("/api/template", methods=["POST"])
     def api_template() -> Any:
         rel = _body().get("path")
-        p = _ws_path(rel) if rel else None
+        p = ws.ws_path(rel) if rel else None
         d = p.parent if p is not None else root
         return jsonify({"code": new_file_template(d, root)})
+
+
+def _add_example_routes(app: Flask, st: _EditorState) -> None:
+    ex_dir = st.ex_dir
 
     @app.route("/api/examples")
     def api_examples() -> Any:
@@ -1091,6 +1107,8 @@ def create_app(workspace: str | os.PathLike | None = None, *,
             return jsonify({"error": f"Example '{safe}' not found"}), 404
         return jsonify({"code": path.read_text(encoding="utf-8"), "name": safe})
 
+
+def _add_workspace_state_routes(app: Flask, st: _EditorState) -> None:
     @app.route("/api/workspace/save", methods=["POST"])
     def api_workspace_save() -> Any:
         workspace = _body().get("workspace", {})
@@ -1111,6 +1129,8 @@ def create_app(workspace: str | os.PathLike | None = None, *,
         except (json.JSONDecodeError, OSError):
             return jsonify({"workspace": None})
 
+
+def _add_error_handlers(app: Flask, st: _EditorState) -> None:
     @app.errorhandler(RecursionError)
     def _too_deep(_e: Any) -> Any:
         return _err("The pipeline is nested too deeply to be analysed", 400)
@@ -1122,6 +1142,60 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     @app.errorhandler(400)
     def _bad(_e: Any) -> Any:
         return _err("Bad request", 400)
+
+
+def create_app(workspace: str | os.PathLike | None = None, *,
+               token: str | None = None,
+               run_timeout: float = DEFAULT_TIMEOUT_S,
+               plugins: bool = True,
+               registry: CommandRegistry | None = None,
+               examples_dir: Path | None = None,
+               debug_idle_timeout: float | None = None) -> Flask:
+    """Build an editor app.
+
+    workspace    — root directory for file browsing / saving (default: CWD)
+    token        — API token (default: random per process)
+    run_timeout  — seconds before a pipeline run is reported as timed out
+    plugins      — load local/entry-point plugins for runs (into a private
+                   copy of the registry, never the global one)
+    debug_idle_timeout — seconds a paused debug session may sit untouched
+                   before it is stopped (default: 10 minutes)
+    """
+    root = Path(workspace or os.getcwd()).resolve()
+    ex_dir = (examples_dir or EXAMPLES_DIR).resolve()
+    api_token = token or secrets.token_urlsafe(32)
+    reg = (registry or pxl_registry).copy() if plugins else (registry or pxl_registry)
+
+    app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
+    app.json = _StrictJsonProvider(app)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
+    app.config["PIXLANG_TOKEN"] = api_token
+    app.config["PIXLANG_WORKSPACE"] = root
+    app.config["PIXLANG_RUN_TIMEOUT"] = float(run_timeout)
+
+    results = ResultStore()
+    gate = RunGate()
+    app.config["PIXLANG_GATE"] = gate
+
+    dbg = DebugManager(
+        registry=reg, root=root, gate=gate, results=results, plugins=plugins,
+        timeout_fn=lambda: app.config["PIXLANG_RUN_TIMEOUT"],
+        idle_timeout=DEFAULT_IDLE_TIMEOUT_S if debug_idle_timeout is None
+        else float(debug_idle_timeout))
+    app.config["PIXLANG_DEBUG"] = dbg
+
+    st = _EditorState(root=root, ex_dir=ex_dir, token=api_token, reg=reg, plugins=plugins,
+                      results=results, gate=gate, dbg=dbg, ws=_Workspace(root, ex_dir))
+    _add_request_guards(app, st)
+    _add_index_route(app, st)
+    _add_language_routes(app, st)
+    _add_analysis_routes(app, st)
+    _add_run_routes(app, st)
+    _add_debug_routes(app, st)
+    _add_file_routes(app, st)
+    _add_example_routes(app, st)
+    _add_workspace_state_routes(app, st)
+    _add_error_handlers(app, st)
 
     return app
 
