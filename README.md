@@ -370,7 +370,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX002 | WARNING | No SAVE — output never written |
 | PX003 | WARNING | FIND_CONTOURS without a draw command |
 | PX004 | ERROR | OVERLAY references undefined CHECKPOINT |
-| PX005 | ERROR | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it) |
+| PX005 | ERROR / WARNING | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it); a warning when it is set on only some paths (one `IF` branch, a loop that may run zero times or stop early) |
 | PX006 | INFO | Identical consecutive commands |
 | PX007 | WARNING | RESIZE after filtering step |
 | PX008 | ERROR | REPEAT with count ≤ 0 |

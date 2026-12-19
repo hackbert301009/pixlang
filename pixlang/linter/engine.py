@@ -11,6 +11,7 @@ Built-in rules:
   PX003  WARNING — FIND_CONTOURS not followed by a draw command
   PX004  ERROR   — OVERLAY / BLEND / COMPARE use a checkpoint not created yet
   PX005  ERROR   — variable used before it is defined (order-aware)
+         WARNING — variable defined on only some paths (one IF branch, a loop that may not run)
   PX006  INFO    — repeated identical command (possible copy-paste)
   PX007  WARNING — RESIZE used after a filtering step (unusual order)
   PX008  ERROR   — REPEAT with a negative / non-integer literal count
@@ -42,9 +43,9 @@ from __future__ import annotations
 import difflib
 import enum
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, List, Optional, Set
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.parser.ast_nodes import (
@@ -52,12 +53,15 @@ from pixlang.parser.ast_nodes import (
     Attr,
     BareIdent,
     Binary,
+    BreakStmt,
     BufStmt,
     Call,
     CheckStmt,
     Command,
+    ContinueStmt,
     ForBlock,
     FuncDef,
+    IfBlock,
     ImportStmt,
     IncludeStmt,
     Index,
@@ -65,10 +69,12 @@ from pixlang.parser.ast_nodes import (
     MeasureStmt,
     Pipeline,
     RepeatBlock,
+    ReturnStmt,
     SetVar,
     Unary,
     UseStmt,
     VarRef,
+    WhileBlock,
     expr_source,
     iter_child_bodies,
     statement_exprs,
@@ -124,6 +130,7 @@ class _Ctx:
         self.path = path
         self.config_vars: Set[str] = set(config_vars)
         self.unresolved_include = False
+        self._effects: Dict[str, tuple] = {}
         self.main = self._expand(pipeline.commands, path, [])
         self.funcs = {s.name: s for s in self.main if isinstance(s, FuncDef)}
         self.imported: Set[str] = set()
@@ -159,6 +166,24 @@ class _Ctx:
                 continue
             out.append(stmt)
         return out
+
+    def func_effects(self, name: str, registry, seen: tuple = ()) -> tuple:
+        """``(sure, some)``: variables a call of FUNC *name* writes on every path / on some path.
+
+        Command results live in the global variables, unlike SET and MEASURE inside a FUNC.
+        """
+        fn = self.funcs.get(name)
+        if fn is None or name in seen:
+            return frozenset(), frozenset()
+        if not seen and name in self._effects:
+            return self._effects[name]
+        flow = _DefinitionFlow(self, registry, [], only_command_results=True, seen=seen + (name,))
+        end = flow.run(fn.body, _Defs())
+        joined = _join(flow.returns + ([end] if end is not None else [])) or _Defs()
+        result = (frozenset(joined.sure), frozenset(joined.some))
+        if not seen:
+            self._effects[name] = result
+        return result
 
     def is_user_command(self, name: str) -> bool:
         if name in self.funcs or name in self.imported:
@@ -419,26 +444,6 @@ def _declared_buffers(stmts: List[Any], registry) -> Set[str]:
     return names
 
 
-def _func_written_variables(ctx, registry, name: str, seen: Optional[Set[str]] = None) -> Set[str]:
-    """Variables the commands in FUNC *name* write, followed through the FUNCs it calls.
-
-    Command results live in the global variables, unlike SET and MEASURE inside a FUNC.
-    """
-    seen = set() if seen is None else seen
-    fn = ctx.funcs.get(name)
-    if fn is None or name in seen:
-        return set()
-    seen.add(name)
-    names: Set[str] = set()
-    for stmt in walk_statements(fn.body):
-        if isinstance(stmt, Command):
-            if stmt.name in ctx.funcs:
-                names |= _func_written_variables(ctx, registry, stmt.name, seen)
-            else:
-                names.update(_declared_variables(stmt, registry)[0])
-    return names
-
-
 def _defs_in(stmts: List[Any], registry=None) -> Set[str]:
     """Names any statement in *stmts* (recursively) defines."""
     names: Set[str] = set()
@@ -481,70 +486,246 @@ def _var_refs(stmt: Any) -> List[Any]:
     return out
 
 
+@dataclass
+class _Defs:
+    """Variables set on every path so far (``sure``) and on some path (``some``).
+
+    ``guards`` remembers, for a name in ``some``, the IF conditions every one of
+    its writes sits under, so a later read under the same conditions is not
+    reported.
+    """
+    sure: Set[str] = field(default_factory=set)
+    some: Set[str] = field(default_factory=set)
+    guards: Dict[str, frozenset] = field(default_factory=dict)
+
+    def copy(self) -> _Defs:
+        return _Defs(set(self.sure), set(self.some), dict(self.guards))
+
+    def write(self, name: str, under: frozenset, certain: bool = True) -> None:
+        self.guards[name] = self.guards.get(name, under) & under if name in self.some else under
+        if certain:
+            self.sure.add(name)
+        self.some.add(name)
+
+    def forget(self, names: Iterable[str], keep: _Defs) -> None:
+        """Drop loop variables that did not exist before the loop."""
+        for name in names:
+            if name not in keep.sure:
+                self.sure.discard(name)
+            if name not in keep.some:
+                self.some.discard(name)
+                self.guards.pop(name, None)
+
+
+def _join(states: List[_Defs]) -> Optional[_Defs]:
+    """The state where several paths meet; ``None`` when none of them gets there."""
+    if not states:
+        return None
+    some = set().union(*(s.some for s in states))
+    guards = {}
+    for name in some:
+        under = [s.guards.get(name, frozenset()) for s in states if name in s.some]
+        guards[name] = frozenset.intersection(*under)
+    return _Defs(set.intersection(*(s.sure for s in states)), some, guards)
+
+
+def _runs_at_least_once(stmt: Any) -> bool:
+    if isinstance(stmt, RepeatBlock):
+        count = _constant_number(stmt.count)
+        return count is not None and count >= 1
+    if isinstance(stmt, WhileBlock):
+        cond = _constant_number(stmt.cond)
+        return cond is not None and cond != 0
+    start, stop = _constant_number(stmt.start), _constant_number(stmt.stop)
+    step = 1 if stmt.step is None else _constant_number(stmt.step)
+    if start is None or stop is None or not step:
+        return False
+    return start <= stop if step > 0 else start >= stop
+
+
+_LOOPS = (RepeatBlock, WhileBlock, ForBlock)
+
+
+class _DefinitionFlow:
+    """Follows which variables exist along the paths of a body, in program order.
+
+    With ``report`` set it also yields a diagnostic for every read of a variable
+    that is not defined (error) or only on some paths (warning).
+    """
+
+    def __init__(self, ctx, registry, patterns: List[Any], report=None,
+                 reported: Optional[Set[str]] = None,
+                 hint=lambda name: "", only_command_results: bool = False,
+                 seen: tuple = ()):
+        self.ctx, self.registry, self.patterns = ctx, registry, patterns
+        self.emit, self.hint = report, hint
+        self.only_command_results = only_command_results
+        self.seen = seen
+        self.reported = set() if reported is None else reported
+        self.carried: List[Set[str]] = []
+        self.under: List[str] = []
+        self.loops: List[dict] = []
+        self.returns: List[_Defs] = []
+        self.checking = report is not None
+
+    def run(self, stmts: List[Any], state: _Defs) -> Optional[_Defs]:
+        for stmt in stmts:
+            if isinstance(stmt, FuncDef):
+                continue
+            if self.checking and not isinstance(stmt, _LOOPS):
+                self._check_reads(stmt, state)
+            self._note_writes(stmt, state)
+            if isinstance(stmt, IfBlock):
+                state = self._branch(stmt, state)
+            elif isinstance(stmt, _LOOPS):
+                state = self._loop(stmt, state)
+            elif isinstance(stmt, (BreakStmt, ContinueStmt)):
+                if self.loops:
+                    self.loops[-1]["breaks" if isinstance(stmt, BreakStmt) else "nexts"].append(state)
+                return None
+            elif isinstance(stmt, ReturnStmt):
+                self.returns.append(state)
+                return None
+            else:
+                for body in iter_child_bodies(stmt):
+                    state = self.run(body, state)
+                    if state is None:
+                        break
+            if state is None:
+                return None
+        return state
+
+    def _branch(self, stmt: IfBlock, state: _Defs) -> Optional[_Defs]:
+        text = stmt.cond_text or expr_source(stmt.cond)
+        arms = [(text, stmt.body)] + [(expr_source(c.cond), c.body) for c in stmt.elifs]
+        if stmt.else_body:
+            arms.append(("!" + text, stmt.else_body))
+        decided = _constant_number(stmt.cond)
+        if decided is not None and not stmt.elifs:
+            # IF 1 / IF 0 pick a side before the run, so the other side is not a path
+            arms = arms[:1] if decided else arms[1:]
+        reaching = []
+        for label, body in arms:
+            self.under.append(label)
+            out = self.run(body, state.copy())
+            self.under.pop()
+            if out is not None:
+                reaching.append(out)
+        if not stmt.else_body and not decided:
+            reaching.append(state)
+        return _join(reaching)
+
+    def _loop(self, stmt: Any, state: _Defs) -> Optional[_Defs]:
+        carried = _defs_in(stmt.body, self.registry)
+        if self.checking:
+            if isinstance(stmt, WhileBlock):
+                self.carried.append(carried)
+            self._check_reads(stmt, state)
+            if isinstance(stmt, WhileBlock):
+                self.carried.pop()
+        if isinstance(stmt, ForBlock):
+            own = {stmt.var_name}
+        elif isinstance(stmt, RepeatBlock):
+            own = {"ITER", "ITER1"} | ({stmt.var_name} if stmt.var_name else set())
+        else:
+            own = set()
+        if self.checking:
+            self.carried.append(carried)
+            self._body_pass(stmt, state, own)
+            self.carried.pop()
+        checking, self.checking = self.checking, False
+        end, frame = self._body_pass(stmt, state, own)
+        self.checking = checking
+        leaving = frame["breaks"] + frame["nexts"] + ([end] if end is not None else [])
+        for out in leaving:
+            out.forget(own, state)
+        if not _runs_at_least_once(stmt):
+            leaving.append(state)
+        return _join(leaving)
+
+    def _body_pass(self, stmt: Any, state: _Defs, own: Set[str]):
+        start = state.copy()
+        for name in own:
+            start.write(name, frozenset())
+        frame = {"breaks": [], "nexts": []}
+        self.loops.append(frame)
+        end = self.run(stmt.body, start)
+        self.loops.pop()
+        return end, frame
+
+    def _note_writes(self, stmt: Any, state: _Defs) -> None:
+        under = frozenset(self.under)
+        if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
+            if not self.only_command_results:
+                state.write(stmt.var_name, under)
+        elif isinstance(stmt, MeasureStmt):
+            if not self.only_command_results:
+                state.write(stmt.name, under)
+        elif isinstance(stmt, Command):
+            names, patterns = _declared_variables(stmt, self.registry)
+            for name in names:
+                state.write(name, under)
+            self.patterns.extend(patterns)
+            if stmt.name in self.ctx.funcs:
+                self._apply_func(stmt.name, state, under)
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if isinstance(node, Call) and node.func in self.ctx.funcs:
+                    self._apply_func(node.func, state, under)
+
+    def _apply_func(self, name: str, state: _Defs, under: frozenset) -> None:
+        sure, some = self.ctx.func_effects(name, self.registry, self.seen)
+        for var in sure:
+            state.write(var, under)
+        for var in some - sure:
+            state.write(var, under, certain=False)
+
+    def _check_reads(self, stmt: Any, state: _Defs) -> None:
+        for ref in _var_refs(stmt):
+            name = ref.var_name
+            if name in self.reported or name in state.sure \
+                    or any(p.fullmatch(name) for p in self.patterns):
+                continue
+            if name in state.some:
+                guards = state.guards.get(name, frozenset())
+                if guards and guards <= set(self.under):
+                    continue
+                self.reported.add(name)
+                self.emit(_diag(
+                    "PX005", Severity.WARNING,
+                    f"Variable '${name}' may be undefined here: it is only set on some "
+                    "paths (one branch of an IF, or a loop that can run zero times or "
+                    "stop early). SET it before the IF or loop, or in every branch.", ref))
+            elif not any(name in names for names in self.carried):
+                self.reported.add(name)
+                self.emit(_diag(
+                    "PX005", Severity.ERROR,
+                    f"Variable '${name}' is used but never defined with SET{self.hint(name)}.",
+                    ref))
+
+
 @_rule
 def rule_px005_undefined_variable(ctx, flat, registry):
-    """PX005 — $variable used before it is defined (SET / FOR / toml / a command that writes it)."""
+    """PX005 — $variable used before it is defined, or defined on only some paths."""
     diags: List[Diagnostic] = []
-    reported: Set[str] = set()
     all_globals = _defs_in(ctx.main_body, registry) | ctx.config_vars
     producers = _producers(registry)
     patterns: List[re.Pattern[str]] = []
     for cmd in _flatten(ctx.main_body):
         patterns.extend(_declared_variables(cmd, registry)[1])
 
-    def note_definition(stmt: Any, defined: Set[str]) -> None:
-        if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
-            defined.add(stmt.var_name)
-        elif isinstance(stmt, MeasureStmt):
-            defined.add(stmt.name)
-        elif isinstance(stmt, Command):
-            defined.update(_declared_variables(stmt, registry)[0])
-            if stmt.name in ctx.funcs:
-                defined.update(_func_written_variables(ctx, registry, stmt.name))
-        for value in statement_exprs(stmt):
-            for node in walk_expr(value):
-                if isinstance(node, Call) and node.func in ctx.funcs:
-                    defined.update(_func_written_variables(ctx, registry, node.func))
-
-    def is_defined(name: str, defined: Set[str], known_patterns: List[Any]) -> bool:
-        return name in defined or any(p.fullmatch(name) for p in known_patterns)
-
     def hint(name: str) -> str:
         if name in producers:
             return f" ({producers[name]} writes it: run {producers[name]} first)"
         return " (it is SET later — move the SET up)" if name in all_globals else ""
 
-    def check(stmts: List[Any], defined: Set[str], known_patterns: List[Any]) -> None:
-        for stmt in stmts:
-            if isinstance(stmt, FuncDef):
-                continue
-            for ref in _var_refs(stmt):
-                if not is_defined(ref.var_name, defined, known_patterns) \
-                        and ref.var_name not in reported:
-                    reported.add(ref.var_name)
-                    diags.append(_diag("PX005", Severity.ERROR,
-                                       f"Variable '${ref.var_name}' is used but never "
-                                       f"defined with SET{hint(ref.var_name)}.", ref))
-            note_definition(stmt, defined)
-            if isinstance(stmt, Command):
-                known_patterns.extend(_declared_variables(stmt, registry)[1])
-            inner = set(defined)
-            if isinstance(stmt, ForBlock):
-                inner.add(stmt.var_name)
-            if isinstance(stmt, RepeatBlock):
-                inner |= {"ITER", "ITER1"} | ({stmt.var_name} if stmt.var_name else set())
-            if isinstance(stmt, (RepeatBlock, ForBlock)) or type(stmt).__name__ == "WhileBlock":
-                inner |= _defs_in(stmt.body, registry)    # defined on a previous iteration
-            for body in iter_child_bodies(stmt):
-                check(body, inner, known_patterns)
-            # a definition inside any branch counts as defined afterwards (lenient)
-            for body in iter_child_bodies(stmt):
-                for s in walk_statements(body):
-                    note_definition(s, defined)
-
-    check(ctx.main_body, set(ctx.config_vars), [])
+    reported: Set[str] = set()
+    _DefinitionFlow(ctx, registry, [], diags.append, reported, hint).run(
+        ctx.main_body, _Defs(set(ctx.config_vars), set(ctx.config_vars)))
     for fn in ctx.funcs.values():
-        check(fn.body, set(fn.params) | all_globals | _defs_in(fn.body, registry), list(patterns))
+        known = set(fn.params) | all_globals | _defs_in(fn.body, registry)
+        _DefinitionFlow(ctx, registry, list(patterns), diags.append, reported, hint).run(
+            fn.body, _Defs(set(known), set(known)))
     return diags
 
 

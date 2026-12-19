@@ -662,7 +662,7 @@ A value above a limit is an error, never silently clamped.
 | PX002 | warning | no `SAVE` / `SAVE_EACH` |
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
 | PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
-| PX005 | error | a variable is used before anything defines it (see below) |
+| PX005 | error / warning | a variable is used before anything defines it, or is set on only some paths (see below) |
 | PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
@@ -685,6 +685,17 @@ or command that defines it onwards, and knows the variables of `pixlang.toml`.
 Commands declare the variables they write (`CALIPER` writes `cal_n`,
 `STATS img` writes `img_mean`, ...), so `$cal_n` is fine after `CALIPER` and an
 error before it. The same declarations feed the editor's autocomplete.
+
+A variable that only some paths set is a warning ("may be undefined"): written in
+one branch of an `IF` (or in an `IF` without `ELSE`, or in all but one `ELIF`
+arm), in a loop that can run zero times (`REPEAT $n`, `WHILE`, a `FOR` with
+variable bounds) or that `BREAK`s before the write, or in a `FUNC` that writes it
+on only one path. Writing it in every branch, or before the `IF` or loop, ends
+the doubt. A branch that ends in `BREAK`, `CONTINUE` or `RETURN` does not count
+as a path, `IF 1` / `IF 0` and loops with literal bounds that surely run are
+taken at their word, and a read that sits under the same `IF` condition as the
+write is accepted. A name used in a loop before the statement that sets it later
+in the body is accepted (it comes from the previous iteration).
 
 PX016 covers three ways of reading a missing value as a real one. `CALIPER` with
 `min_edges 0` does not stop when there is no edge and reports `cal_dist` as
