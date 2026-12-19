@@ -1090,6 +1090,7 @@ class Executor:
 
     def _do_with(self, stmt: WithBlock) -> None:
         target = stmt.target
+        ref = None
         if isinstance(target, Unary) and target.op == "*":
             ref = self._eval(target.operand)
             if not isinstance(ref, Ref):
@@ -1097,6 +1098,8 @@ class Executor:
             view = self._deref(ref, target)
         else:
             value = self._eval(target)
+            if isinstance(value, Ref):
+                ref = value
             view = self._deref(value, target) if isinstance(value, Ref) else value
         if not isinstance(view, np.ndarray) or view.ndim < 2:
             raise self._error("WITH needs a 2-D region (pointer to a buffer slice)", stmt)
@@ -1116,6 +1119,8 @@ class Executor:
             self.image = saved
         if not isinstance(result, np.ndarray):
             raise self._error("WITH body did not produce an image", stmt)
+        if ref is not None:
+            self._check_ref(ref, stmt)      # the body may have freed or replaced the buffer
         _, result = _fit_channels(view, result, promote_canvas=False)
         if result.shape[:2] != view.shape[:2]:
             import cv2
@@ -1152,10 +1157,12 @@ class Executor:
             base = self._eval(target)
         if isinstance(base, Ref):
             view = self._deref(base, at)
-            ref = Ref(base.slot, base.gen, base.index, base.base, at.line)
+            ref = Ref(base.slot, base.gen, base.index, base.base, at.line, base.root)
             if idx:
-                # Pointer to a sub-region of a pointed region: compose via view
-                ref = Ref(None, 0, idx, view, at.line)
+                # Pointer to a sub-region of a pointed region: compose via view, and
+                # keep the parent's slot and generation so FREE and re-ALLOC reach it
+                ref = Ref(base.slot, base.gen, idx, view, at.line,
+                          base.root if base.root is not None else base.base)
             self._deref(ref, at)
             return ref
         if isinstance(base, np.ndarray):
@@ -1176,7 +1183,8 @@ class Executor:
             raise self._error(
                 f"use-after-free (line {line}): pointer {ref.describe()} (taken at line "
                 f"{ref.line}) refers to buffer '{ref.slot}' freed at line {freed}", node)
-        if current is None or gen != ref.gen or current is not ref.base:
+        root = ref.base if ref.root is None else ref.root
+        if current is None or gen != ref.gen or current is not root:
             raise self._error(
                 f"dangling pointer (line {line}): buffer '{ref.slot}' was reallocated "
                 f"after the pointer was taken at line {ref.line}", node)

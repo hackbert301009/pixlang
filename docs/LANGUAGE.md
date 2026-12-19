@@ -521,7 +521,10 @@ WITH *p                       # run the body on the region, in place
 END
 ```
 
-* Pointers carry `(slot, generation, index)`. `FREE`, re-`ALLOC`, and `BUF`
+* Pointers carry `(slot, generation, index)`; a pointer made from a pointer
+  inherits the parent's slot and generation, and `WITH *p` checks the pointer
+  again before writing the body's result back.
+* `FREE`, re-`ALLOC`, and `BUF`
   over an existing slot bump the slot's generation; using a stale pointer
   raises `use-after-free (line N)` (names the line of the `FREE` and where the
   pointer was taken) or `dangling pointer` (slot reallocated).

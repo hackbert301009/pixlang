@@ -35,6 +35,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- A pointer taken from a pointer (`&p[1:2, 1:2]`) now follows the buffer's lifetime: after `FREE`, re-`ALLOC` or `BUF` over it, using it is a use-after-free / dangling-pointer error. `WITH *p` whose body frees or replaces the buffer raises instead of writing into the old array.
 - `BREAK`, `CONTINUE` and `RETURN` inside `ROI` or `WITH` left `_` as the cropped region (and skipped the paste-back). The block now ends as if the body had finished, then the signal goes on; an error restores the whole image.
 - **`pixlang watch` prints the run summary.** Every re-run now lists the measurements, checks and verdict (PASS, FAIL, ERROR) exactly as `pixlang run` does, from the same code, and the loop keeps going after a FAIL or an ERROR. A missing pipeline file exits with the same code 2 as `run`; Ctrl-C still exits 0. `Watcher.run_once()` returns `True` only for a PASS.
 - **Editor at phone width.** The Problems view and its Results, Output and Timing tabs rendered blank below 640 px (the bottom panel was laid out in a zero-height grid row), and at 320 px the page scrolled sideways. Every view of the bottom bar now shows its content at 390x844 and 320x568.

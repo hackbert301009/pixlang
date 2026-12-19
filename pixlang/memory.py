@@ -82,6 +82,9 @@ class Ref:
     index: Tuple[Any, ...]
     base: np.ndarray = field(repr=False)
     line: int = 0                      # where the address was taken
+    # The slot array a pointer made from another pointer ultimately points into;
+    # `base` is then the parent's view, so liveness cannot be checked against it.
+    root: Optional[np.ndarray] = field(default=None, repr=False)
 
     def raw_view(self) -> np.ndarray:
         """View without validation (callers validate liveness first)."""
