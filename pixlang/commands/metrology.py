@@ -174,7 +174,8 @@ def register(r):
             raise CommandError("CALIBRATE_FROM", f"known_mm must be > 0, got {known_mm!r}")
         return cmd_calibrate(image, known_mm / length, _ctx=_ctx)
 
-    @_command(r, "CALIPER", buffers=("cal_edges",), points=(("x", "y"),),
+    @_command(r, "CALIPER", choices={"direction": SCAN_DIRECTIONS, "polarity": EDGE_POLARITIES},
+              buffers=("cal_edges",), points=(("x", "y"),),
               defines=("cal_n", "cal_pos1", "cal_pos2", "cal_dist", "cal_dist_mm",
                        "cal_score1", "cal_score2"))
     def cmd_caliper(image, x: int, y: int, w: int, h: int, direction: str = "h",

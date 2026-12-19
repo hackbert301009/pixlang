@@ -641,12 +641,16 @@ class Executor:
             raise self._error(f"Unknown command '{cmd.name}' (no such module function)", cmd)
 
         cmd = self.before_command(cmd)
-        resolved_args = [self._resolve(a) for a in cmd.args]
+        info = self.registry.get_info(cmd.name) if cmd.name.upper() in self.registry else None
+        positional = ([p.name for p in info.arguments if p.kind is not p.VAR_POSITIONAL]
+                      if info is not None else [])
+        resolved_args = [self._resolve(a, self._words_at(info, positional, i))
+                         for i, a in enumerate(cmd.args)]
         t0 = time.perf_counter()
         try:
             if cmd.named:
                 resolved_args = self._bind_named(
-                    cmd, lambda named: self.registry.bind(cmd.name, resolved_args, named))
+                    cmd, lambda named: self.registry.bind(cmd.name, resolved_args, named), info)
             resolved_args = self._confine_args(cmd.name, resolved_args)
             resolved_args = self._shift_positions(cmd.name, resolved_args)
             self.image = self.registry.invoke(cmd.name, self.image, resolved_args, self.context)
@@ -673,12 +677,19 @@ class Executor:
             print(f"  {'✓':2} {cmd.name:<24} {args_str:<20} "
                   f"{shape_str:<18} {elapsed_ms:6.1f} ms")
 
-    def _bind_named(self, cmd: Command, bind) -> List[Any]:
+    @staticmethod
+    def _words_at(info: Any, positional: List[str], index: int) -> Tuple[str, ...]:
+        if info is None or index >= len(positional):
+            return ()
+        return info.choices.get(positional[index], ())
+
+    def _bind_named(self, cmd: Command, bind, info: Any = None) -> List[Any]:
         """Resolve the named values of *cmd* and place them with ``bind(named)``.
 
         A binding error points at the offending name when there is one.
         """
-        named = {key: self._resolve(value) for key, value in cmd.named.items()}
+        named = {key: self._resolve(value, info.choices.get(key, ()) if info is not None else ())
+                 for key, value in cmd.named.items()}
         try:
             return bind(named)
         except ArgumentError as exc:
@@ -728,9 +739,15 @@ class Executor:
                f"({cmd.name} {' '.join(short_repr(a) for a in args)}): {exc}")
         return self._error(msg, cmd, raw=True)
 
-    def _resolve(self, value: Any) -> Any:
-        """Resolve a command argument (legacy: bare word = variable or string)."""
+    def _resolve(self, value: Any, words: Tuple[str, ...] = ()) -> Any:
+        """Resolve a command argument (legacy: bare word = variable or string).
+
+        *words* are the choices of the parameter the value goes to: a bare word
+        among them is that word even when a variable is called the same.
+        """
         if isinstance(value, BareIdent):
+            if value.name.lower() in words:
+                return value.name
             found, v = self._lookup(value.name)
             if found:
                 self._note_nan(value.name, v)

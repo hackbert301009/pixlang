@@ -537,6 +537,7 @@ def _command_meta(info: Any) -> dict:
         "params": params,
         "source": getattr(info, "source", "builtin"),
         "defines": list(info.defines),
+        "choices": {name: list(words) for name, words in info.choices.items()},
         "buffers": list(info.buffers),
     }
 

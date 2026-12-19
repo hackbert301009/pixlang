@@ -137,6 +137,19 @@ properties with `_.width`, `_.height`, `_.channels`, `_.depth`, `_.ndim`,
 `_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
 warns (PX013) when a `SET` value is a bare property or command name.
 
+**Fixed-choice parameters.** A parameter that accepts a closed set of words
+(`CALIPER` direction and polarity, `THRESHOLD` mode, `MORPH` op and shape,
+`CVT_COLOR` space, `PAD` / `ROTATE` / `BLEND` mode, `CONVERT_DEPTH` depth,
+`LOAD_RAW` / `SAVE_RAW` format and endian, `BLOBS` polarity, `SORT_BLOBS`
+column and order, `HEATMAP` colormap, `DRAW_TEXT` font) declares them with
+`registry.register(..., choices={"direction": ("h", "v")})`. A bare word that
+is one of the choices is that word even when a variable of the same name
+exists (`SET h 100` then `CALIPER 10 20 250 50 h` scans horizontally); `$h`
+still reads the variable. `/api/language` lists `choices` and the editor offers
+them after `name=`. For every other text parameter the old rule stays, and the
+linter warns (PX018) when a bare word there is also a variable: write `$name`
+or `"name"`.
+
 ## 4. Statements
 
 | Statement | Meaning |
@@ -613,6 +626,7 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX014 | warning | the same `MEASURE` name twice in one block |
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
+| PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |
 | PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the

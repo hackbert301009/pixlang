@@ -30,6 +30,7 @@ Built-in rules:
                    whether it was
   PX017  ERROR   — a name=value argument names no parameter, repeats a positional
                    one, or a required parameter is missing
+  PX018  WARNING — a bare word in a text parameter is also a variable name
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
@@ -848,4 +849,35 @@ def rule_px017_named_arguments(ctx, flat, registry):
             line, col = cmd.name_locs.get(exc.argument, (cmd.line, cmd.col))
             diags.append(Diagnostic("PX017", Severity.ERROR, " ".join(str(exc).split()),
                                     line=line, col=col, file=cmd.file))
+    return diags
+
+
+@_rule
+def rule_px018_bare_word_is_a_variable(ctx, flat, registry):
+    """PX018 — a bare word for a text parameter that is also a variable reads the variable."""
+    if registry is None:
+        return []
+    defined = _defs_in(ctx.main_body, registry) | ctx.config_vars
+    for fn in ctx.funcs.values():
+        defined |= set(fn.params) | _defs_in(fn.body, registry)
+    cmds = list(flat)
+    for fn in ctx.funcs.values():
+        cmds.extend(_flatten(fn.body))
+    diags: List[Diagnostic] = []
+    for cmd in cmds:
+        if cmd.name in ctx.funcs or cmd.name not in registry:
+            continue
+        info = registry.get_info(cmd.name)
+        types = {name.lstrip("*"): kind for name, kind, _ in info.params}
+        order = [p.name for p in info.arguments]
+        given = list(zip(order, cmd.args)) + list(cmd.named.items())
+        for pname, arg in given:
+            if not isinstance(arg, BareIdent) or arg.strict or arg.name not in defined:
+                continue
+            if types.get(pname) != "str" or arg.name.lower() in info.choices.get(pname, ()):
+                continue
+            diags.append(_diag(
+                "PX018", Severity.WARNING,
+                f"bare word {arg.name} is also a variable, so {cmd.name} reads its value; "
+                f"write ${arg.name} for the variable or \"{arg.name}\" for the text.", arg))
     return diags
