@@ -77,8 +77,9 @@
 
   <!-- ── Title bar ──────────────────────────────────────────────────────── -->
   <header class="titlebar toolbar" role="banner">
+    <h1 class="sr-only">PixLang Editor</h1>
     <div class="tb-left">
-      <button class="brand" id="btn-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu">
+      <button class="brand" id="btn-menu" aria-label="PixLang menu" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu">
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><rect x="8" y="8" width="7" height="7" rx="1.5" class="px a"/><rect x="17" y="8" width="7" height="7" rx="1.5" class="px b"/><rect x="8" y="17" width="7" height="7" rx="1.5" class="px b"/><rect x="17" y="17" width="7" height="7" rx="1.5" class="px c"/></svg>
         <span class="brand-name">PixLang</span>
         <svg class="icon icon-xs muted"><use href="#i-chevron-down"/></svg>
@@ -365,7 +366,7 @@
 
 <div class="overlay" id="dialog" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
-    <h3 id="dialog-title"></h3>
+    <h2 id="dialog-title"></h2>
     <p id="dialog-body"></p>
     <input id="dialog-input" type="text" spellcheck="false" autocomplete="off" hidden>
     <p class="dialog-error" id="dialog-error" hidden></p>
