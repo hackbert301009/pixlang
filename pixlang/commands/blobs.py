@@ -8,9 +8,10 @@ import cv2
 import numpy as np
 
 from .builtin import CATEGORIES, _color, _color_canvas, _command, _ensure_gray_raw, _put_text
+from .cancel import check_cancel
 from .errors import CommandError
 from .image import require_image, unwrap, wrap
-from .limits import check_array
+from .limits import check_array, check_blob_count
 from .registry import CommandRegistry
 
 BLOB_COLUMNS = ("x", "y", "w", "h", "cx", "cy", "area", "perimeter",
@@ -34,6 +35,8 @@ LABEL_SCALE = 0.5
 LABEL_THICKNESS = 1
 LABEL_GAP_PX = 4
 LABEL_BASELINE_PX = 12
+
+CANCEL_CHECK_EVERY = 256     # blobs between looks at the cancel event
 
 CATEGORIES.update({"BLOBS": "Analysis", "SORT_BLOBS": "Analysis", "DRAW_BLOBS": "Annotation"})
 
@@ -156,12 +159,15 @@ def register_blobs(r: CommandRegistry) -> None:
             keep &= areas <= max_area
         # stable, so equal areas stay in reading order
         order = (np.flatnonzero(keep) + 1)[np.argsort(-areas[keep], kind="stable")]
+        check_blob_count("BLOBS", len(order))
         columns = len(BLOB_COLUMNS) + (len(MM_COLUMNS) if scale else 0)
         check_array("BLOBS", len(order), columns, 1, TABLE_ITEMSIZE)
 
         table = np.zeros((len(order), columns), np.float64)
         contours = []
         for row, label in enumerate(order):
+            if row % CANCEL_CHECK_EVERY == 0:
+                check_cancel(_ctx)
             x, y, w, h, area = (int(v) for v in stats[label][:5])
             contour = _outline(labels, x, y, w, h, label)
             contours.append(contour)

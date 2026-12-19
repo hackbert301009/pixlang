@@ -22,6 +22,7 @@ import numpy as np
 from pixlang.memory import make_slot_entry
 
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
+from .cancel import check_cancel
 from .errors import CommandError
 from .image import read_image, require_image, unwrap, value_max
 from .limits import check_array, check_image_file
@@ -365,6 +366,7 @@ def register(r):
                                                 f"region ({sw}x{sh})")
         check_array("FIND_TEMPLATE", sh - th + 1, sw - tw + 1, 1, np.dtype(np.float32).itemsize)
         scene = _gray255(img[sy:sy + sh, sx:sx + sw]).astype(np.float32)
+        check_cancel(_ctx)      # matchTemplate itself cannot be interrupted
         scores = np.nan_to_num(cv2.matchTemplate(scene, template, cv2.TM_CCOEFF_NORMED),
                                nan=-1.0, posinf=-1.0, neginf=-1.0)
         py, px = np.unravel_index(int(np.argmax(scores)), scores.shape)

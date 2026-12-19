@@ -34,6 +34,7 @@ from .builtin import (
     _get_buffer,
     _match_channels,
 )
+from .cancel import check_cancel
 from .errors import CommandError
 from .image import (
     cast,
@@ -46,7 +47,7 @@ from .image import (
     value_max,
     wrap,
 )
-from .limits import check_array, check_kernel
+from .limits import check_array, check_blob_count, check_kernel
 
 CATEGORIES.update({
     "CONVERT_DEPTH": "Depth", "CONVERT_SCALE": "Depth", "BYTESWAP": "Depth",
@@ -658,7 +659,7 @@ def register_v05(r):
         return image
 
     @_command(r, "CONNECTED_COMPONENTS")
-    def cmd_connected_components(image, connectivity: int = 8):
+    def cmd_connected_components(image, connectivity: int = 8, _ctx: dict = None):
         """CONNECTED_COMPONENTS [4|8]  — label blobs of non-zero pixels.
 
         Passes the image through and stores metadata:
@@ -672,8 +673,11 @@ def register_v05(r):
         img, meta = unwrap(image)
         binary = (_ensure_gray_raw(img) != 0).astype(np.uint8)
         n, labels, stats, cents = cv2.connectedComponentsWithStats(binary, connectivity=connectivity)
+        check_blob_count("CONNECTED_COMPONENTS", n - 1)
         comps = []
         for i in range(1, n):
+            if i % 256 == 0:
+                check_cancel(_ctx)
             x, y, w, h, area = (int(v) for v in stats[i][:5])
             comps.append({"label": i, "x": x, "y": y, "w": w, "h": h, "area": area,
                           "cx": float(cents[i][0]), "cy": float(cents[i][1])})

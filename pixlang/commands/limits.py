@@ -19,6 +19,7 @@ MIB = 1024 * 1024
 
 MAX_KERNEL_SIDE = 255
 MAX_ITERATIONS = 1000
+MAX_BLOBS = 10_000      # the per-blob Python loop costs ~10 us each and builds one dict or array per blob
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,13 @@ def check_kernel(cmd: str, side: int, image, what: str = "kernel size") -> None:
 def check_iterations(cmd: str, iterations: int) -> None:
     if iterations > MAX_ITERATIONS:
         raise CommandError(cmd, f"iterations {iterations} is more than the limit of {MAX_ITERATIONS}")
+
+
+def check_blob_count(cmd: str, count: int) -> None:
+    if count > MAX_BLOBS:
+        raise CommandError(
+            cmd, f"{count} blobs is more than the limit of {MAX_BLOBS}; threshold the image "
+                 f"first or raise min_area so noise is not counted as blobs")
 
 
 def check_image_file(cmd: str, path: str) -> None:

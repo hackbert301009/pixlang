@@ -603,6 +603,7 @@ error that names the limit:
 | Image size | 64 Mpx / 512 MiB (lower in the editor) | `LOAD`, `RESIZE`, `PAD`, `ALLOC`, ... |
 | Kernel side | `min(255, 2*max(width, height)+1)` of the image | `BLUR`, `MEDIAN_BLUR`, `ADAPTIVE_THRESHOLD` (block size), `DILATE`, `ERODE`, `MORPH`, `FILTER2D` |
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
+| Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
 | Linked files | 2000, and 200 imports per file | `IMPORT`, `FROM` (LNK016, LNK017) |
 
 A value above a limit is an error, never silently clamped.
