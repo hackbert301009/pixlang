@@ -5,14 +5,11 @@ import threading
 from pathlib import Path
 from typing import Any, Optional
 
+from pixlang.commands.cancel import CANCEL_KEY, check_cancel
 from pixlang.commands.confine import PathConfinementError
 from pixlang.parser.ast_nodes import Command, IncludeStmt, Pipeline
 
 from .engine import Executor
-
-
-class RunCancelled(RuntimeError):
-    pass
 
 
 class CapturingExecutor(Executor):
@@ -26,13 +23,13 @@ class CapturingExecutor(Executor):
         self.last_image: Any = None
         self.before_image: Any = None
         self.cancel = cancel or threading.Event()
+        self.context[CANCEL_KEY] = self.cancel
         self.line_times: dict[int, dict] = {}
         self.visited: set[int] = set()
         self.current_line: Optional[int] = None
 
     def _check_cancel(self) -> None:
-        if self.cancel.is_set():
-            raise RunCancelled("Run cancelled (time limit reached)")
+        check_cancel(self.context)
 
     def on_statement(self, stmt: Any) -> None:
         self._check_cancel()
