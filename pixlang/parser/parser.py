@@ -345,6 +345,10 @@ class _Parser:
         return (tok is not None and tok.type == "COMMAND" and len(tok.value) == 1
                 and self._is_op_at(1, "=") and not self._peek(1).space_before)
 
+    def _reject_names(self, statement: str, shape: str) -> None:
+        if self._at_named_arg():
+            raise self._error(f"{statement} does not take names; write {shape}", self._peek())
+
     def _is_op_at(self, offset: int, value: str) -> bool:
         return self._is("OP", value, offset)
 
@@ -605,7 +609,9 @@ class _Parser:
         for _ in range(4):
             if self._is("NEWLINE") or self._peek() is None:
                 raise self._error("ROI needs 4 arguments: x y w h", kw)
+            self._reject_names("ROI", "ROI x y w h")
             coords.append(self._parse_arg())
+        self._reject_names("ROI", "ROI x y w h")
         self._end_of_statement("ROI x y w h")
         body = self._parse_block({"ROI_RESET"}, kw, "ROI", "ROI_RESET")
         self._expect("KEYWORD", "ROI_RESET")
@@ -619,7 +625,9 @@ class _Parser:
         for _ in range(2):
             if self._is("NEWLINE") or self._peek() is None:
                 raise self._error("FRAME needs an origin: FRAME x y", kw)
+            self._reject_names("FRAME", "FRAME x y")
             coords.append(self._parse_arg())
+        self._reject_names("FRAME", "FRAME x y")
         if not (self._is("NEWLINE") or self._peek() is None):
             # the third slot is kept free for an angle, so FRAME x y angle can come later
             raise self._error("FRAME rotation is not supported yet: write FRAME x y")

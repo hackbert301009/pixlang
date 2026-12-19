@@ -124,7 +124,9 @@ def _sum(v):
 
 
 def _mean(v):
-    return float(_need_buffer(v, "mean").mean())
+    buf = _need_buffer(v, "mean")
+    # NumPy warns on stderr for an empty buffer; a mean of nothing is NaN by design
+    return float(buf.mean()) if buf.size else math.nan
 
 
 def _any(v):

@@ -52,7 +52,7 @@ from pixlang.commands.registry import (
     UnknownCommandError,
     translate_geometry,
 )
-from pixlang.display import short_repr
+from pixlang.display import clip, short_repr
 from pixlang.executor.interpolation import interpolate
 from pixlang.memory import Ref
 from pixlang.parser.ast_nodes import (
@@ -116,6 +116,9 @@ if TYPE_CHECKING:
 # Relative slack when FOR decides whether the stop value is reached, so
 # FOR i = 0 TO 0.3 STEP 0.1 includes 0.3 although 0.3 / 0.1 is 2.9999999999999996.
 FOR_STOP_TOLERANCE = 1e-9
+
+# Longest value shown in a ROI region error; a 300-digit coordinate is no help.
+ROI_VALUE_DISPLAY = 20
 
 SUBJECT_STATEMENTS = ("assert", "check", "measure")
 
@@ -987,8 +990,9 @@ class Executor:
         x1, y1 = max(0, x), max(0, y)
         x2, y2 = min(iw, x + w), min(ih, y + h)
         if x2 <= x1 or y2 <= y1:
+            region = ",".join(clip(str(v), ROI_VALUE_DISPLAY) for v in (x, y, w, h))
             raise self._error(
-                f"[ROI] Region {x},{y},{w},{h} is outside image bounds "
+                f"[ROI] Region {region} is outside image bounds "
                 f"{iw}×{ih} (line {stmt.line})", stmt)
 
         if self.verbose:
@@ -1042,6 +1046,11 @@ class Executor:
                    for v in (x, y)):
             raise self._error(f"[FRAME] the origin must be two finite numbers, got "
                               f"x={short_repr(x)} y={short_repr(y)}", stmt)
+        ox, oy = self.origins.offset
+        if not (math.isfinite(ox + x) and math.isfinite(oy + y)):
+            raise self._error(f"[FRAME] the origin must stay finite, but adding "
+                              f"x={short_repr(x)} y={short_repr(y)} to the enclosing frames "
+                              f"overflows", stmt)
         with self.origins.frame(x, y, stmt.line, stmt.file):
             self._exec_block(stmt.body)
 
