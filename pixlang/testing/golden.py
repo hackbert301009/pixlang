@@ -8,7 +8,9 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
+from pixlang.commands.errors import CommandError
 from pixlang.commands.image import encode_image, read_image, write_bytes_atomic
+from pixlang.commands.limits import check_image_file
 from pixlang.testing.dataset import Sample
 
 GOLDEN_SUFFIX = ".png"
@@ -104,6 +106,11 @@ class GoldenStore:
                 safe_target(self.root, sample.folder, path.name)
             except UnsafeTarget as exc:
                 return GoldenOutcome("failed", f"cannot write golden: {exc}")
+        try:
+            if path.is_file():
+                check_image_file("golden", str(path))   # a tiny file can declare a huge image
+        except CommandError as exc:
+            return GoldenOutcome("failed", f"golden {str(path)!r} is not read: {exc.message}")
         expected = read_image(path) if path.is_file() else None
         if self.update:
             return self._update(path, actual, expected)

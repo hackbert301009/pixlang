@@ -187,3 +187,18 @@ def test_artifact_folder_symlink_is_not_followed(bars, tmp_path):
     dim = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 2\n", "dim.pxl")
     run_dataset(dim, bars, golden=golden, artifacts=artifacts)
     assert list(elsewhere.iterdir()) == []
+
+
+def test_an_oversized_golden_is_refused_from_its_header(bars, pipeline, tmp_path):
+    import struct
+    import zlib
+    golden = tmp_path / "golden"
+    run_dataset(pipeline, bars, golden=golden, update_golden=True)
+    target = golden / "pass" / "bar_00_w60.png"
+    ihdr = struct.pack(">IIBBBBB", 60000, 60000, 8, 0, 0, 0, 0)
+    chunk = b"IHDR" + ihdr
+    target.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + chunk
+                       + struct.pack(">I", zlib.crc32(chunk)))
+    for update in (False, True):
+        result = run_dataset(pipeline, bars, golden=golden, update_golden=update)
+        assert any("exceeds the limit" in m for m in messages(result))
