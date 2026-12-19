@@ -48,6 +48,7 @@ from .image import (
     wrap,
 )
 from .limits import check_array, check_blob_count, check_kernel
+from .registry import CommandRegistry
 
 CATEGORIES.update({
     "CONVERT_DEPTH": "Depth", "CONVERT_SCALE": "Depth", "BYTESWAP": "Depth",
@@ -252,9 +253,7 @@ def floyd_steinberg(img: np.ndarray, levels: int = 2) -> np.ndarray:
     return out[:, :, 0] if squeeze else out
 
 
-def register_v05(r):
-    """Register the hardware-near command set."""
-
+def _register_depth(r: CommandRegistry):
     @_command(r, "CONVERT_DEPTH", choices={"depth": tuple(_DEPTHS)})
     def cmd_convert_depth(image, depth: str, scale: float = None):
         """CONVERT_DEPTH <u8|u16|f32|f64> [scale]  — change the pixel depth.
@@ -310,6 +309,8 @@ def register_v05(r):
             return img.copy()
         return img.byteswap()
 
+
+def _register_bitwise(r: CommandRegistry):
     def _bitwise(cmd, op):
         def fn(image, operand, _ctx: dict = None):
             require_image(cmd, image)
@@ -382,6 +383,8 @@ def register_v05(r):
         out[~m] = 0
         return out
 
+
+def _register_lut(r: CommandRegistry):
     @_command(r, "GAMMA")
     def cmd_gamma(image, g: float):
         """GAMMA g  — gamma correction out = max·(in/max)^(1/g); g > 1 brightens.
@@ -479,6 +482,8 @@ def register_v05(r):
         img, _ = unwrap(image)
         return _apply_lut_color(img, lambda c: floyd_steinberg(c, levels))
 
+
+def _register_channels(r: CommandRegistry):
     @_command(r, "EXTRACT_CHANNEL")
     def cmd_extract_channel(image, n: int):
         """EXTRACT_CHANNEL n  — keep channel n (0=B, 1=G, 2=R, 3=A) as a gray image."""
@@ -537,6 +542,8 @@ def register_v05(r):
             raise CommandError("ADD_ALPHA", f"value must be in 0..{top}, got {value}")
         return np.dstack([color, np.full(color.shape[:2], v, dtype=color.dtype)])
 
+
+def _register_raw(r: CommandRegistry):
     @_command(r, "SAVE_RAW", paths={"path": "write"},
               choices={"fmt": RAW_FORMATS, "endian": ENDIANS})
     def cmd_save_raw(image, path: str, fmt: str = "rgb888", endian: str = "le"):
@@ -628,6 +635,8 @@ def register_v05(r):
         _ensure_parent(path, "EXPORT_C_ARRAY").write_text(text)
         return image
 
+
+def _register_analysis(r: CommandRegistry):
     @_command(r, "STATS", defines=("{prefix}_mean", "{prefix}_std", "{prefix}_min", "{prefix}_max",
                                    "{prefix}_width", "{prefix}_height", "{prefix}_channels"))
     def cmd_stats(image, prefix: str = "stats", _ctx: dict = None):
@@ -706,6 +715,8 @@ def register_v05(r):
                           img.dtype)
         return _cv("ABSDIFF", img, cv2.absdiff, img, other)
 
+
+def _register_color_spaces(r: CommandRegistry):
     _TO_BGR = {"hsv": cv2.COLOR_HSV2BGR, "lab": cv2.COLOR_LAB2BGR,
                "ycrcb": cv2.COLOR_YCrCb2BGR, "rgb": cv2.COLOR_RGB2BGR}
     _FROM_BGR = {"hsv": cv2.COLOR_BGR2HSV, "lab": cv2.COLOR_BGR2LAB,
@@ -791,6 +802,8 @@ def register_v05(r):
         lab[:, :, 0] = clahe.apply(lab[:, :, 0])
         return merge_alpha(cv2.cvtColor(lab, cv2.COLOR_LAB2BGR), alpha)
 
+
+def _register_convolution(r: CommandRegistry):
     @_command(r, "FILTER2D")
     def cmd_filter2d(image, kernel: str, normalize: bool = False):
         """FILTER2D "k11 k12 ... knn" [normalize]  — convolve with a square kernel.
@@ -849,6 +862,8 @@ def register_v05(r):
         res = cv2.Laplacian(gray.astype(np.float32), cv2.CV_32F, ksize=ksize)
         return _derivative_out("LAPLACIAN", gray, res)
 
+
+def _register_morphology(r: CommandRegistry):
     _MORPH_OPS = {"open": cv2.MORPH_OPEN, "close": cv2.MORPH_CLOSE,
                   "gradient": cv2.MORPH_GRADIENT, "tophat": cv2.MORPH_TOPHAT,
                   "blackhat": cv2.MORPH_BLACKHAT}
@@ -870,6 +885,8 @@ def register_v05(r):
         kernel = cv2.getStructuringElement(_SHAPES[s], (k, k))
         return _cv("MORPH", img, cv2.morphologyEx, img, _MORPH_OPS[o], kernel)
 
+
+def _register_geometry(r: CommandRegistry):
     _BORDERS = {"constant": cv2.BORDER_CONSTANT, "reflect": cv2.BORDER_REFLECT,
                 "reflect101": cv2.BORDER_REFLECT_101, "replicate": cv2.BORDER_REPLICATE,
                 "wrap": cv2.BORDER_WRAP}
@@ -919,3 +936,20 @@ def register_v05(r):
         if not np.all(np.isfinite(M)):
             raise CommandError("WARP_PERSPECTIVE", "the four points are degenerate")
         return _cv("WARP_PERSPECTIVE", img, cv2.warpPerspective, img, M, (w, h))
+
+
+def register_all(r: CommandRegistry):
+    """Register the hardware-near commands.
+
+    The order is the order `pixlang commands` lists them within a category.
+    """
+    _register_depth(r)
+    _register_bitwise(r)
+    _register_lut(r)
+    _register_channels(r)
+    _register_raw(r)
+    _register_analysis(r)
+    _register_color_spaces(r)
+    _register_convolution(r)
+    _register_morphology(r)
+    _register_geometry(r)

@@ -52,7 +52,7 @@ What a package exports (its `__init__.py` / `__all__`) is the public API. Names 
 
 ## Adding a command
 
-1. Write the function in `pixlang/commands/builtin.py` (or `lowlevel.py` for hardware-near ones) inside `register_all`, decorated with `@_command(r, "NAME")`. The first parameter is the image. Later ones are the DSL arguments; type annotations drive argument coercion and the usage line. Add `_ctx` to receive the executor context.
+1. Write the function in `pixlang/commands/builtin.py` (or `lowlevel.py` for hardware-near ones) inside the `_register_*` function of its theme (`_register_filters`, `_register_geometry`, ...), decorated with `@_command(r, "NAME")`. The first parameter is the image. Later ones are the DSL arguments; type annotations drive argument coercion and the usage line. Add `_ctx` to receive the executor context.
 2. Add the name to `CATEGORIES` in `builtin.py`; it is what `pixlang commands` and the editor group by.
 3. Make the docstring's first line `NAME args — description`. It becomes the command summary shown by `pixlang commands` and the editor hover.
 4. Parameters that hold file paths are called `path`, as in `LOAD`, `SAVE` and `HISTOGRAM_SAVE`. Write images with `write_image` from `pixlang.commands.image`, which checks the extension and creates directories.

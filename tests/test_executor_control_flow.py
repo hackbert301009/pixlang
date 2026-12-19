@@ -2,7 +2,7 @@
 import pytest
 from helpers import SAMPLE_IMAGE
 
-from pixlang.commands.builtin import register_all, register_v03
+from pixlang.commands.builtin import register_all
 from pixlang.commands.registry import CommandRegistry
 from pixlang.executor import Executor
 from pixlang.parser import parse
@@ -12,7 +12,6 @@ from pixlang.parser import parse
 def reg():
     r = CommandRegistry()
     register_all(r)
-    register_v03(r)
     return r
 
 
