@@ -30,6 +30,11 @@ RUN_CONTRAST = """() => {""" + LUMINANCE_JS + """
   });
 }"""
 
+TOOLBAR_FOCUS = """() => {
+  const style = getComputedStyle(document.activeElement);
+  return {id: document.activeElement.id, outline: style.outlineStyle, width: parseFloat(style.outlineWidth)};
+}"""
+
 SEPARATORS = """() => [...document.querySelectorAll('[role=separator]')].map(el => ({
   name: el.dataset.split,
   now: el.getAttribute('aria-valuenow'), min: el.getAttribute('aria-valuemin'),
@@ -91,6 +96,21 @@ def test_run_button_stays_readable_while_hovered(page):
     page.wait_for_timeout(250)
     for ratio in page.evaluate(RUN_CONTRAST):
         assert ratio >= MIN_TEXT_CONTRAST
+
+
+def test_every_enabled_toolbar_button_is_reached_by_tab_with_a_focus_ring(page):
+    wanted = set(page.evaluate("""() => [...document.querySelectorAll('.titlebar button')]
+      .filter(b => !b.disabled && b.offsetParent).map(b => b.id)"""))
+    page.focus("#btn-menu")
+    seen = {"btn-menu": page.evaluate(TOOLBAR_FOCUS)}
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        focus = page.evaluate(TOOLBAR_FOCUS)
+        if focus["id"] in wanted:
+            seen[focus["id"]] = focus
+    assert set(seen) == wanted
+    for focus in seen.values():
+        assert focus["outline"] != "none" and focus["width"] > 0, focus
 
 
 @pytest.fixture
