@@ -33,6 +33,7 @@ Built-in rules:
                    one, or a required parameter is missing; wrong number of
                    positional arguments
   PX018  WARNING — a bare word in a text parameter is also a variable name
+  PX019  WARNING — a statement after BREAK / CONTINUE / RETURN that no path reaches
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
@@ -61,6 +62,7 @@ from pixlang.parser.ast_nodes import (
     ContinueStmt,
     Expr,
     ForBlock,
+    FrameBlock,
     FuncDef,
     IfBlock,
     ImportStmt,
@@ -71,11 +73,13 @@ from pixlang.parser.ast_nodes import (
     Pipeline,
     RepeatBlock,
     ReturnStmt,
+    RoiBlock,
     SetVar,
     Unary,
     UseStmt,
     VarRef,
     WhileBlock,
+    WithBlock,
     expr_source,
     iter_child_bodies,
     statement_exprs,
@@ -1114,6 +1118,51 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
     scan(ctx.main_body, func_reads)
     for fn in ctx.funcs.values():
         scan(fn.body, set())
+    return diags
+
+
+_LEAVES = {BreakStmt: "BREAK", ContinueStmt: "CONTINUE", ReturnStmt: "RETURN"}
+
+
+def _leaving_statement(stmt: Any) -> Optional[str]:
+    """The BREAK / CONTINUE / RETURN that every path through *stmt* ends in, if any."""
+    if type(stmt) in _LEAVES:
+        return _LEAVES[type(stmt)]
+    if isinstance(stmt, IfBlock) and stmt.else_body:
+        arms = [_leaving_block(body) for body in iter_child_bodies(stmt)]
+        return arms[0] if all(arms) else None
+    if isinstance(stmt, (RoiBlock, FrameBlock, WithBlock)):
+        return _leaving_block(stmt.body)
+    return None
+
+
+def _leaving_block(stmts: List[Any]) -> Optional[str]:
+    return next((name for name in map(_leaving_statement, stmts) if name), None)
+
+
+@_rule
+def rule_px019_unreachable_code(ctx, flat, registry):
+    """PX019 — a statement after BREAK / CONTINUE / RETURN, which no path reaches."""
+    diags: List[Diagnostic] = []
+
+    def scan(stmts: List[Any]) -> None:
+        for i, stmt in enumerate(stmts):
+            leave = _leaving_statement(stmt)
+            if leave:
+                rest = [s for s in stmts[i + 1:] if not isinstance(s, FuncDef)]
+                if rest:
+                    diags.append(_diag(
+                        "PX019", Severity.WARNING,
+                        f"This statement is never reached: every path before it ends in "
+                        f"{leave} (line {stmt.line}). Remove it or move it above.", rest[0]))
+                break
+        for stmt in stmts:
+            for body in iter_child_bodies(stmt):
+                scan(body)
+
+    scan(ctx.main_body)
+    for fn in ctx.funcs.values():
+        scan(fn.body)
     return diags
 
 
