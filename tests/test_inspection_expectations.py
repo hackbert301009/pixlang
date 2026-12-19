@@ -3,6 +3,7 @@ import pytest
 from inspection_data import BAR_PIPELINE, make_bars
 
 from pixlang.testing import ExpectationError, run_dataset
+from pixlang.testing.expectations import load_expectations
 from pixlang.testing.results import KIND_MEASURE, KIND_UNKNOWN_MEASURE
 
 
@@ -86,3 +87,18 @@ def test_missing_column_and_missing_file_are_refused(tmp_path, bars):
 def test_an_empty_tolerance_means_exact(bars, tmp_path):
     expect = expect_file(tmp_path, "bar_01_w61.png,width_px,60,")
     assert kinds(run_dataset(BAR_PIPELINE, bars, expect=expect), "bar_01_w61.png") == [KIND_MEASURE]
+
+
+def test_a_field_over_the_csv_limit_is_an_expectation_error(tmp_path):
+    path = tmp_path / "e.csv"
+    path.write_text("input,measure,expected,tol\n" + "a" * 200_000 + ",w,1,0\n")
+    with pytest.raises(ExpectationError, match="not a valid CSV file"):
+        load_expectations(path)
+
+
+def test_a_file_that_is_not_utf8_is_an_expectation_error(tmp_path):
+    path = tmp_path / "e.csv"
+    path.write_bytes(b"input,measure,expected,tol\n\xff\xfe,w,1,0\n")
+    with pytest.raises(ExpectationError, match="not UTF-8"):
+        load_expectations(path)
+

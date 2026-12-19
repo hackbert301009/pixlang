@@ -59,6 +59,16 @@ def load_expectations(path: Path) -> List[Expectation]:
             text = handle.read()
     except OSError as exc:
         raise ExpectationError(f"Cannot read expectations {str(path)!r}: {exc}") from None
+    except UnicodeDecodeError as exc:
+        raise ExpectationError(f"{path}: not UTF-8 text ({exc.reason} at byte {exc.start}); "
+                               f"save the expectations as UTF-8 CSV") from None
+    try:
+        return _parse_csv(path, text)
+    except csv.Error as exc:
+        raise ExpectationError(f"{path}: not a valid CSV file ({exc})") from None
+
+
+def _parse_csv(path: Path, text: str) -> List[Expectation]:
     reader = csv.DictReader(text.splitlines())
     header = [name.strip() for name in reader.fieldnames or []]
     missing = [c for c in COLUMNS if c not in header]
