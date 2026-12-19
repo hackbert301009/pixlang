@@ -12,6 +12,7 @@ from __future__ import annotations
 import colorsys
 import math
 import re
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,7 @@ import cv2
 import numpy as np
 
 from .builtin import CATEGORIES, _color, _color_canvas, _command, _match_channels, _put_text
+from .cancel import RunCancelled, cancel_event, check_cancel
 from .errors import CommandError
 from .image import require_image, to_u8, unwrap, wrap
 from .limits import check_array
@@ -138,6 +140,43 @@ def _session(ctx: dict, model: str):
                                     f"{_first_line(exc)}") from None
     cache[key] = (stamp, session)
     return session, ort_errors
+
+
+WATCH_INTERVAL_S = 0.1       # how often the watcher looks at the run's cancel event
+
+
+def _run_model(ort, session, ort_errors, feed: dict, ctx: dict):
+    """``session.run`` that stops when the run is cancelled.
+
+    onnxruntime checks ``RunOptions.terminate`` between nodes and inside
+    ``Loop`` iterations, so a watcher thread can end a model that would
+    otherwise run for hours. A single huge node still finishes first.
+    """
+    check_cancel(ctx)
+    event = cancel_event(ctx)
+    options = ort.RunOptions()
+    finished = threading.Event()
+
+    def watch() -> None:
+        while not finished.is_set():
+            if event.wait(WATCH_INTERVAL_S):
+                options.terminate = True
+                return
+
+    watcher = None
+    if event is not None:
+        watcher = threading.Thread(target=watch, name="pixlang-infer-watch", daemon=True)
+        watcher.start()
+    try:
+        return session.run(None, feed, run_options=options)
+    except ort_errors:
+        if event is not None and event.is_set():
+            raise RunCancelled("Run cancelled (time limit reached)") from None
+        raise
+    finally:
+        finished.set()
+        if watcher is not None:
+            watcher.join()
 
 
 def _first_line(exc: BaseException) -> str:
@@ -403,6 +442,7 @@ def register(r: CommandRegistry) -> None:
         _check_probability("INFER", "conf", conf)
         _check_probability("INFER", "iou", iou)
         ctx = _ctx if _ctx is not None else {}
+        ort, _ = _import_onnxruntime()
         session, ort_errors = _session(ctx, model)
         names = read_labels(labels) if labels else []
         img, _ = unwrap(image)
@@ -410,7 +450,7 @@ def register(r: CommandRegistry) -> None:
         tensor, placement = _preprocess(img, spec)
         started = time.perf_counter()
         try:
-            outputs = session.run(None, {spec.name: tensor})
+            outputs = _run_model(ort, session, ort_errors, {spec.name: tensor}, ctx)
         except ort_errors as exc:
             raise CommandError("INFER", f"the model failed on a {list(tensor.shape)} input: "
                                         f"{_first_line(exc)}") from None
