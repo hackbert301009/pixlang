@@ -275,6 +275,9 @@ def register_all(r: CommandRegistry):
         uint16, 0-1 for normalised floats). Output keeps the input depth;
         "on" pixels get the depth's maximum.
 
+        Note: CALIPER's threshold is always on the 0-255 scale, whatever the
+        depth, so the two numbers differ on 16-bit and float images.
+
         Examples:
             THRESHOLD 120
             THRESHOLD 120 inv

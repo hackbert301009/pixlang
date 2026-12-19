@@ -26,7 +26,7 @@ $ pixlang run inspection.pxl
 
 | Statement | Effect |
 |-----------|--------|
-| `MEASURE name <expr> [unit]` | records `{name, value, unit}` and sets `$name` (like `SET`) |
+| `MEASURE name <expr> [unit]` | records `{name, value, unit}` and sets `$name` (like `SET`). Inside a `FUNC` the variable is local to the call, exactly as with `SET`; the caller cannot read it, but the measurement is still recorded in the report |
 | `CHECK <condition> ["message"]` | records pass or fail; the run continues |
 | `VERDICT` | marks the end of the checks; does nothing |
 | `VERDICT FAIL "reason"` | records a failed check from logic, for example inside an `IF` |

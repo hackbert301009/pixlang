@@ -810,7 +810,11 @@ not touched by later geometry changes: its coordinates belong to the image
 ## 16. Metrology
 
 Commands in the `Metrology` category measure; none of them changes the
-image. Results land in variables (like `STATS`) and, for vectors, in typed
+image. **Scale warning:** `CALIPER` always works on the 0-255 scale, whatever
+the depth of the image (a 16-bit or float image is scaled first), so its
+`threshold` is in 8-bit gray levels. `THRESHOLD` works in the image's own
+units (0-65535 for uint16, 0-1 for normalised floats); do not copy a number
+from one to the other on a non-uint8 image. Results land in variables (like `STATS`) and, for vectors, in typed
 buffers. Read results with `$name` (`ASSERT $cal_dist_mm < 6.1`) or a bare
 name. Every command declares what it writes, so the linter (PX005) and the
 editor's autocomplete know `$cal_n` after `CALIPER` and not before.
@@ -984,10 +988,13 @@ Plugins can read them with the registry (`image["detections"]`).
 (see the geometry notes in section 15). Commands that move pixels (`RESIZE`,
 `CROP`, `ROTATE`, `FLIP`, `PAD`, `CROP_DETECTION` ...) drop them and
 `_.detection_count` is 0 afterwards; commands that keep geometry (`BLUR`,
-`GRAYSCALE`, drawing ...) keep them. `DRAW_DETECTIONS` and `CROP_DETECTION`
-stop with a message when there are none, as do `FILTER_DETECTIONS` and
-`DETECTIONS_TO_VARS`, so run `INFER` after the last command that changes the
-size of the image.
+`GRAYSCALE`, drawing ...) keep them. `DRAW_DETECTIONS`, `FILTER_DETECTIONS`,
+`DETECTIONS_TO_VARS` and `CROP_DETECTION` stop with a message only when `INFER`
+never ran on this image (or its detections were dropped by a command that moves
+pixels), so run `INFER` after the last command that changes the size of the
+image. An `INFER` that found nothing is not an error for the first three (they
+draw nothing, keep nothing, write zeros); `CROP_DETECTION` stops, because
+there is nothing to crop to.
 
 Inside `ROI`, `INFER` sees only the region, and at `ROI_RESET` the boxes it
 found are moved by the region's offset, which is exact for boxes. Detections
