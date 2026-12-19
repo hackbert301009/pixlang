@@ -198,7 +198,13 @@ def main(argv=None):
     if handler is None:   # a subcommand registered elsewhere
         ap.print_help()
         sys.exit(2)
-    handler()
+    try:
+        handler()
+    except Exception as exc:        # CLI boundary: a crash must not look like a FAIL verdict (exit 1)
+        from pixlang.executor.results import EXIT_ERROR
+        if getattr(args, "verbose", False):
+            traceback.print_exception(type(exc), exc, exc.__traceback__)
+        _error(f"Unexpected {type(exc).__name__}: {exc}", EXIT_ERROR)
 
 
 def parse_var(spec: str, code: int = 1):

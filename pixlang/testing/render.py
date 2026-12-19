@@ -4,7 +4,6 @@ from __future__ import annotations
 import csv
 import io
 import json
-import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -13,6 +12,8 @@ from pixlang.executor.reports import (
     FAILED_CHECK_SEPARATOR,
     REPORT_SCHEMA,
     ReportError,
+    csv_cell,
+    json_value,
     plain_style,
     validate_report_spec,
     write_atomic,
@@ -31,10 +32,6 @@ _OUTCOME_LABEL = {
     Outcome.FALSE_REJECT: "false reject",
     Outcome.ERROR: "error",
 }
-
-
-def _json_value(value: Any) -> Any:
-    return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
 def format_console(result: DatasetResult, style: Optional[Style] = None) -> str:
@@ -116,7 +113,7 @@ def _image_dict(image: ImageResult) -> Dict[str, Any]:
         "verdict": image.verdict.value,
         "outcome": image.outcome.value,
         "matched": image.matched,
-        "measures": {k: _json_value(v) for k, v in image.measures.items()},
+        "measures": {k: json_value(v) for k, v in image.measures.items()},
         "mismatches": [{"kind": m.kind, "message": m.message} for m in image.mismatches],
         "repeat": None if image.repeat is None else {
             "runs": image.repeat.runs,
@@ -132,7 +129,7 @@ def _image_dict(image: ImageResult) -> Dict[str, Any]:
 def _instability_dict(item: Instability) -> Dict[str, Any]:
     return {
         "name": item.name,
-        "values": [_json_value(v) for v in item.values],
+        "values": [json_value(v) for v in item.values],
         "min": item.minimum,
         "max": item.maximum,
         "range": None if item.minimum is None else item.maximum - item.minimum,
@@ -157,14 +154,10 @@ def _render_csv(result: DatasetResult) -> str:
         writer.writerow([
             image.sample.label, image.sample.expected.value, image.verdict.value,
             image.outcome.value, "true" if image.matched else "false",
-            *(_csv_value(measures[n]) if n in measures else "" for n in names),
+            *(csv_cell(measures[n]) if n in measures else "" for n in names),
             FAILED_CHECK_SEPARATOR.join(m.message for m in image.mismatches),
         ])
     return out.getvalue()
-
-
-def _csv_value(value: Any) -> str:
-    return ("true" if value else "false") if isinstance(value, bool) else str(value)
 
 
 def _render_text(result: DatasetResult) -> str:

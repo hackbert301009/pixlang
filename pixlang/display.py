@@ -22,7 +22,17 @@ def short_repr(v: Any) -> str:
         return "true" if v else "false"
     if isinstance(v, (float, np.floating)):
         return f"{v:.{DISPLAY_DIGITS}g}"
+    if isinstance(v, int):
+        return int_text(v)
     return str(v)
+
+
+def int_text(v: int) -> str:
+    """``str(v)``, or ``<int, N bits>`` for an integer too long for Python to print."""
+    try:
+        return str(v)
+    except ValueError:                      # Python's limit on integer to string conversion
+        return f"<int, {v.bit_length()} bits>"
 
 
 def clip(text: str, limit: int = 120) -> str:

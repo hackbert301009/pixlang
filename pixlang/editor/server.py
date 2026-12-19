@@ -889,11 +889,17 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                 abandoned = True
         wall_ms = (time.perf_counter() - t0) * 1000
 
-        payload = build_run_payload(
-            run_id=run_id, executor=executor, code=code, exc=outcome.get("exc"),
-            timed_out=timed_out, timeout=timeout, stdout=stdout_buf.getvalue(),
-            wall_ms=wall_ms, results=results, root=root, pipeline_path=pipeline_path,
-            loader=loader, abandoned=abandoned)
+        try:
+            payload = build_run_payload(
+                run_id=run_id, executor=executor, code=code, exc=outcome.get("exc"),
+                timed_out=timed_out, timeout=timeout, stdout=stdout_buf.getvalue(),
+                wall_ms=wall_ms, results=results, root=root, pipeline_path=pipeline_path,
+                loader=loader, abandoned=abandoned)
+        except Exception as exc:  # noqa: BLE001 — a value the pipeline made must not turn into HTTP 500
+            message = f"The result could not be built: {type(exc).__name__}: {exc}"
+            payload = {**empty, "error": message,
+                       "error_info": {"kind": "runtime", "message": message, "line": None,
+                                      "col": None, "file": None, "raw": "", "type": "Error"}}
         return jsonify(payload)
 
     @app.route("/api/result/<run_id>/<name>")

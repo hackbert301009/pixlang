@@ -19,6 +19,7 @@ from pixlang.commands.templates import (
     refuse_collisions,
     render_template,
 )
+from pixlang.display import int_text
 from pixlang.executor.engine import display_value
 from pixlang.executor.results import Check, Measurement, RunReport, Verdict
 from pixlang.parser import PixAssertionError
@@ -51,7 +52,7 @@ def format_value(value: Any, compared: Sequence[Any] = ()) -> str:
         if math.isnan(value):
             return NAN_TEXT
         return display_value(value, compared)
-    return str(value)
+    return int_text(value) if isinstance(value, int) else str(value)
 
 
 def format_operands(check: Check) -> str:
@@ -189,9 +190,12 @@ def write_atomic(target: str, text: str, guard: Optional[PathGuard] = None) -> P
     return path
 
 
-def _json_value(value: Any) -> Any:
+def json_value(value: Any) -> Any:
+    """*value* as JSON can hold it: NaN and infinity become null, a huge integer its size."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return int_text(value) if int_text(value).startswith("<") else value
     return value
 
 
@@ -206,11 +210,11 @@ def report_dict(report: RunReport) -> Dict[str, Any]:
         "input": report.input,
         "verdict": report.verdict.value,
         "duration_ms": round(report.duration_ms, DURATION_DIGITS),
-        "results": [{"name": m.name, "value": _json_value(m.value), "unit": m.unit or None,
+        "results": [{"name": m.name, "value": json_value(m.value), "unit": m.unit or None,
                      "line": m.line, "file": where(m)} for m in report.measurements],
         "checks_evaluated": report.checks_evaluated,
         "checks": [{"text": c.text, "passed": c.passed, "message": c.message,
-                    "operands": [_json_value(v) for v in c.operands],
+                    "operands": [json_value(v) for v in c.operands],
                     "line": c.line, "file": where(c)} for c in report.checks],
         "error": report.error,
     }
@@ -231,12 +235,13 @@ def _csv_columns(reports: Sequence[RunReport]) -> List[str]:
     return names
 
 
-def _csv_value(value: Any) -> str:
+def csv_cell(value: Any) -> str:
+    """The text of a value in a CSV report: bools as true/false, NaN empty, huge integers by size."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float) and math.isnan(value):
         return ""
-    return str(value)
+    return int_text(value) if isinstance(value, int) else str(value)
 
 
 def _csv_header(name: str) -> str:
@@ -254,7 +259,7 @@ def _render_csv(reports: Sequence[RunReport], as_list: bool) -> str:
         failed = FAILED_CHECK_SEPARATOR.join(c.message or c.text for c in report.failed_checks)
         error = (report.error or "").splitlines()[0] if report.error else ""
         writer.writerow([report.input or "", report.verdict.value, report.checks_evaluated,
-                         *(_csv_value(last[n]) if n in last else "" for n in names),
+                         *(csv_cell(last[n]) if n in last else "" for n in names),
                          failed, error])
     return out.getvalue()
 
