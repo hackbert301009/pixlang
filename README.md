@@ -381,7 +381,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
 | PX014 | WARNING | Same `MEASURE` name twice in one block |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
-| PX016 | WARNING | `CALIPER` with `min_edges 0`, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
+| PX016 | WARNING | `CALIPER` with a `min_edges` that is or can be 0, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
 | PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, leaves a required one out, or a call has the wrong number of arguments |
 | PX018 | WARNING | A bare word in a text parameter that is also a variable name (write `$name` or `"name"`) |
 

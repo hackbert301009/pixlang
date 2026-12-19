@@ -698,7 +698,9 @@ write is accepted. A name used in a loop before the statement that sets it later
 in the body is accepted (it comes from the previous iteration).
 
 PX016 covers three ways of reading a missing value as a real one. `CALIPER` with
-`min_edges 0` does not stop when there is no edge and reports `cal_dist` as
+`min_edges 0` (or a `min_edges` variable or expression that can be 0: a variable
+the pipeline sets to 0 somewhere, or to something computed; a variable nothing in
+the pipeline sets is not guessed at) does not stop when there is no edge and reports `cal_dist` as
 NaN, which `CHECK` and `ASSERT` refuse; the rule asks for a read of `$cal_n`
 after the call so that the pipeline decides what a missing edge means.
 `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,

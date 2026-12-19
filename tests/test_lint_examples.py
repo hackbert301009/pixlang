@@ -24,6 +24,7 @@ KNOWN_FINDINGS = {
 }
 
 NEW_CHECKS = {("PX005", Severity.WARNING)}
+KNOWN_DOC_FINDINGS = {"LANGUAGE.md": {"PX016": 1}}
 
 
 def test_examples_lint_as_before():
@@ -46,3 +47,17 @@ def test_documentation_examples_do_not_trip_the_newer_checks(path):
         noisy += [d for d in Linter(registry).lint(pipeline)
                   if (d.code, d.severity) in NEW_CHECKS]
     assert not noisy, [str(d) for d in noisy]
+
+
+@pytest.mark.parametrize("path", DOCS, ids=lambda p: p.name)
+def test_documentation_examples_keep_their_missing_value_warnings(path):
+    found = {}
+    for block in FENCE.findall(path.read_text(encoding="utf-8")):
+        try:
+            pipeline = parse(block)
+        except SyntaxError:
+            continue
+        for d in Linter(registry).lint(pipeline):
+            if d.code == "PX016":
+                found[d.code] = found.get(d.code, 0) + 1
+    assert found == KNOWN_DOC_FINDINGS.get(path.name, {})

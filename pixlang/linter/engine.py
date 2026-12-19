@@ -59,6 +59,7 @@ from pixlang.parser.ast_nodes import (
     CheckStmt,
     Command,
     ContinueStmt,
+    Expr,
     ForBlock,
     FuncDef,
     IfBlock,
@@ -1032,9 +1033,35 @@ def _variables_read(stmts: Iterable[Any]) -> Set[str]:
     return names
 
 
-def _opts_out_of_errors(registry, cmd: Command, guard: MissingValueGuard) -> bool:
-    value = _passed(cmd, registry, guard.parameter)
-    return value is not _ABSENT and _constant_number(value) == 0
+def _can_be_zero(value: Any, assigned: Dict[str, List[Any]], seen: frozenset = frozenset()) -> bool:
+    """Whether *value* can be 0 at run time, as far as the pipeline itself shows.
+
+    A variable that nothing in the pipeline sets (a ``--var``, a toml variable,
+    a FUNC parameter) is not guessed at.
+    """
+    number = _constant_number(value)
+    if number is not None:
+        return number == 0
+    if isinstance(value, VarRef):
+        if value.var_name in seen or value.var_name not in assigned:
+            return False
+        return any(_can_be_zero(v, assigned, seen | {value.var_name})
+                   for v in assigned[value.var_name])
+    return isinstance(value, Expr)
+
+
+def _assigned_values(ctx) -> Dict[str, List[Any]]:
+    """Every value a SET or MEASURE in the pipeline gives each variable."""
+    values: Dict[str, List[Any]] = {}
+    bodies = [ctx.main_body] + [fn.body for fn in ctx.funcs.values()]
+    for stmt in (s for body in bodies for s in walk_statements(body)):
+        if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
+            values.setdefault(stmt.var_name, []).append(stmt.value)
+        elif isinstance(stmt, MeasureStmt):
+            values.setdefault(stmt.name, []).append(stmt.value)
+        elif isinstance(stmt, ForBlock):
+            values.setdefault(stmt.var_name, []).append(stmt.start)
+    return values
 
 
 @_rule
@@ -1061,10 +1088,13 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
             if variable in read:
                 continue
             if guard.parameter:
-                if _opts_out_of_errors(registry, stmt, guard):
+                given = _passed(stmt, registry, guard.parameter)
+                if given is not _ABSENT and _can_be_zero(given, assigned):
+                    shown = "0" if _constant_number(given) is not None \
+                        else f"{expr_source(given)} (can be 0)"
                     diags.append(_diag(
                         "PX016", Severity.WARNING,
-                        f"{stmt.name} with {guard.parameter} 0 does not stop when nothing is "
+                        f"{stmt.name} with {guard.parameter} {shown} does not stop when nothing is "
                         f"found, but ${variable} is never read afterwards. Missing "
                         "positions are NaN, so a CHECK on them fails with "
                         f"\"operand is not a number\" instead of measuring; test "
@@ -1079,6 +1109,7 @@ def rule_px016_unguarded_missing_value(ctx, flat, registry):
                     f"{guard.reads_as}, but ${variable} is never read afterwards. "
                     f"Test ${variable} before using them.", stmt))
 
+    assigned = _assigned_values(ctx)
     func_reads = _variables_read(walk_statements([s for fn in ctx.funcs.values() for s in fn.body]))
     scan(ctx.main_body, func_reads)
     for fn in ctx.funcs.values():
