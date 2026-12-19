@@ -19,7 +19,7 @@ from pixlang.commands.templates import (
     refuse_collisions,
     render_template,
 )
-from pixlang.display import int_text
+from pixlang.display import escape_controls, int_text
 from pixlang.executor.engine import display_value
 from pixlang.executor.results import Check, Measurement, RunReport, Verdict
 from pixlang.parser import PixAssertionError
@@ -53,7 +53,7 @@ def format_value(value: Any, compared: Sequence[Any] = ()) -> str:
         if math.isnan(value):
             return NAN_TEXT
         return display_value(value, compared)
-    return int_text(value) if isinstance(value, int) else str(value)
+    return int_text(value) if isinstance(value, int) else escape_controls(str(value))
 
 
 def format_operands(check: Check) -> str:
@@ -78,13 +78,13 @@ def format_summary(report: RunReport, style: Optional[Style] = None) -> str:
     lines: List[str] = []
     for result in report.results:
         if isinstance(result, Measurement):
-            unit = f" {result.unit}" if result.unit else ""
+            unit = f" {escape_controls(result.unit)}" if result.unit else ""
             note = ""
             if isinstance(result.value, float) and math.isnan(result.value):
                 note = "  " + style.paint(f"! {NOT_MEASURED_NOTE}", "yellow")
             lines.append(f"  {result.name:<{width}}  {format_value(result.value)}{unit}{note}")
         elif result.passed:
-            lines.append(f"  {style.paint('✓', 'green')}  {result.text}")
+            lines.append(f"  {style.paint('✓', 'green')}  {escape_controls(result.text)}")
         else:
             lines.append(f"  {style.paint('✗', 'red')}  {_failure_text(result)}")
     verdict = style.paint(report.verdict.value, _VERDICT_COLOUR[report.verdict], "bold")
@@ -96,9 +96,9 @@ def format_summary(report: RunReport, style: Optional[Style] = None) -> str:
 
 
 def _failure_text(check: Check) -> str:
-    text = check.text
+    text = escape_controls(check.text)
     if check.message:
-        text += f" — {check.message}"
+        text += f" — {escape_controls(check.message)}"
     if check.operands:
         text += f"  [{format_operands(check)}]"
     return text
@@ -281,8 +281,8 @@ def _render_csv(reports: Sequence[RunReport], as_list: bool) -> str:
 def _render_text(reports: Sequence[RunReport], as_list: bool) -> str:
     blocks = []
     for report in reports:
-        head = f"Input: {report.input}\n" if report.input else ""
-        error = f"  Error: {report.error}\n" if report.error else ""
+        head = f"Input: {escape_controls(report.input)}\n" if report.input else ""
+        error = f"  Error: {escape_controls(report.error)}\n" if report.error else ""
         blocks.append(head + format_summary(report) + error)
     return "\n".join(blocks)
 

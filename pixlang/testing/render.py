@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pixlang._style import Style
+from pixlang.display import escape_controls
 from pixlang.executor.reports import (
     FAILED_CHECK_SEPARATOR,
     REPORT_SCHEMA,
@@ -44,7 +45,7 @@ def format_console(result: DatasetResult, style: Optional[Style] = None) -> str:
     for image in ordered:
         lines.extend(_image_lines(image, style))
     for path in result.golden_written:
-        lines.append(f"  {style.paint('wrote', 'cyan')}  golden {path}")
+        lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_controls(path)}")
     lines.append("")
     lines.extend(_confusion_table(result, style))
     lines.append("")
@@ -57,13 +58,13 @@ def _image_lines(image: ImageResult, style: Style) -> List[str]:
               "red" if image.outcome is Outcome.FALSE_ACCEPT else
               "yellow" if image.errored else "red")
     mark = style.paint("✓" if image.matched else "✗", colour)
-    head = (f"  {mark}  {image.verdict.value:<5}  {image.sample.label}"
+    head = (f"  {mark}  {image.verdict.value:<5}  {escape_controls(image.sample.label)}"
             f"  (expected {image.sample.expected.value})")
     if image.outcome is Outcome.FALSE_ACCEPT:
         head = style.paint(head + "  FALSE ACCEPT", "red", "bold")
     lines = [head]
     for mismatch in image.mismatches:
-        lines.append(f"        {mismatch.message}")
+        lines.append(f"        {escape_controls(mismatch.message)}")
     return lines
 
 

@@ -39,6 +39,7 @@ import traceback
 from pathlib import Path
 
 from pixlang._style import Style, is_tty
+from pixlang.display import escape_controls
 
 # Lint findings that make a run pointless; the rest stay advisory.
 PREFLIGHT_CODES = ("PX011", "PARSE")
@@ -799,7 +800,7 @@ def _failure_message(exc: BaseException, verbose: bool = False) -> str:
 
 def _print_error(msg: str) -> None:
     S = Style(sys.stderr)
-    print(f"\n  {S.red}✗ Error:{S.reset} {msg}\n", file=sys.stderr)
+    print(f"\n  {S.red}✗ Error:{S.reset} {escape_controls(str(msg))}\n", file=sys.stderr)
 
 
 def _error(msg, code: int = 1):

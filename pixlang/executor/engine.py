@@ -924,7 +924,7 @@ class Executor:
 
     def _interpolate(self, text: str, node: Any) -> str:
         try:
-            return interpolate(text, self._lookup, short_repr)
+            return interpolate(text, self._lookup, lambda v: short_repr(v, escape=False))
         except TemplateError as exc:
             raise self._error(f"message cannot be formatted: {exc}", node) from None
 
