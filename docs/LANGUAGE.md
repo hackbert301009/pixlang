@@ -174,7 +174,8 @@ STATS prefix=hole
 
 * The names are the parameter names `pixlang commands` shows (`CALIPER <x:int>
   <y:int> ... [min_edges:int=1]`). A FUNC called like a command takes its own
-  parameter names.
+  parameter names. Names are case-sensitive; a capital such as the `C` of
+  `ADAPTIVE_THRESHOLD 11 C=2` is a name when `=` follows it directly.
 * Positional arguments come first. A name may appear once and may not repeat a
   parameter that was already given by position; a positional argument after a
   named one is a syntax error. Required parameters are still required, named

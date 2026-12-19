@@ -35,6 +35,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- A parameter named with a single capital letter, `ADAPTIVE_THRESHOLD 11 C=2`, could not be named: the word was read as a command. A command-looking word directly followed by `=` is a name.
 - `RESIZE 1_000 2` was read as the arguments `1`, `_000`, `2`; a number glued to a word in command arguments is now the same syntax error `SET` reports. `ZEROS(0, 3)` made an empty buffer; it now refuses non-positive dimensions like `ALLOC`.
 - A `FRAME` offset of 0.49999999999999994 moved whole-pixel parameters by one pixel instead of none; rounding to the nearest pixel (halves up) is now exact.
 - `FOR` with a fractional `STEP` no longer drifts (`FOR i = 0 TO 0.3 STEP 0.1` ran three times instead of four): the iteration count is computed up front and each value is `start + k * STEP`. A step too small to change the start is an error instead of a loop that never advances.

@@ -209,3 +209,23 @@ def test_every_command_signature_matches_its_slots():
         fixed = [p.name for p in inspect.signature(info.fn).parameters.values()
                  if p.name not in ("image", "_ctx") and p.kind is not p.VAR_POSITIONAL]
         assert [s.name for s in info.slots] == fixed, info.name
+
+
+def test_every_parameter_of_every_command_parses_as_a_name():
+    # the registry-level test above never goes through the lexer, which reads
+    # a lone capital letter such as ADAPTIVE_THRESHOLD's C as a command
+    checked = 0
+    for info in registry.list_info():
+        if not info.slots:
+            continue
+        names = [s.name for s in info.slots]
+        command = parse(f"{info.name} " + " ".join(f"{n}=1" for n in names)).commands[0]
+        assert list(command.named) == names, info.name
+        checked += 1
+    assert checked > 50
+
+
+def test_uppercase_parameter_name_binds_and_runs():
+    ex = run("ADAPTIVE_THRESHOLD 11 C=2")
+    assert ex.image is not None
+    assert registry.bind("ADAPTIVE_THRESHOLD", [11], {"C": 2}) == [11, 2]

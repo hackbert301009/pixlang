@@ -333,8 +333,17 @@ class _Parser:
                        **self._loc(cmd_tok))
 
     def _at_named_arg(self) -> bool:
-        """``word =`` where the word is a lower-case parameter name."""
-        return self._is("IDENT") and self._is_op_at(1, "=")
+        """``word=`` where the word names a parameter.
+
+        A parameter may be a single capital such as ``C``, which the lexer reads as a
+        command; a one-letter command word is a name when ``=`` is attached to it.
+        Longer all-caps words stay commands, so ``MODE=inv`` is still an error.
+        """
+        if self._is("IDENT") and self._is_op_at(1, "="):
+            return True
+        tok = self._peek()
+        return (tok is not None and tok.type == "COMMAND" and len(tok.value) == 1
+                and self._is_op_at(1, "=") and not self._peek(1).space_before)
 
     def _is_op_at(self, offset: int, value: str) -> bool:
         return self._is("OP", value, offset)
