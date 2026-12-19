@@ -35,6 +35,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- The expression printer behind diagnostics and `Check.text` printed text that did not parse back to the same expression: a carriage return in a string, `(~.5 AS i16).x`, `AS` or `not` as an operand, an infinite float literal. It now parenthesises where the grammar needs it and writes infinity as `1e999`.
 - A chain of more than 100 nested imports or includes (a long ring included) raised `RecursionError` from the linker; it is now the diagnostic LNK016.
 - An integer literal of more than 4300 digits crashed `run`, `lint` and the editor with a `ValueError`; and about 330 nested parentheses (or 250 nested `REPEAT`, ...) raised `RecursionError` from `parse()`. Both are now syntax errors: integer literals are limited to 4000 digits (`MAX_INT_LITERAL_DIGITS`) and nesting to 100 levels (`MAX_NESTING`), each counted by the parser rather than caught after the fact.
 - `round(0, -100000000)` never returned; `round()` now refuses an `ndigits` outside -400..400 with a clear error.
