@@ -34,6 +34,7 @@ Built-in rules:
                    positional arguments
   PX018  WARNING — a bare word in a text parameter is also a variable name
   PX019  WARNING — a statement after BREAK / CONTINUE / RETURN that no path reaches
+  PX020  WARNING — a WHILE whose condition nothing in its body can change
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
@@ -57,6 +58,7 @@ from pixlang.parser.ast_nodes import (
     BreakStmt,
     BufStmt,
     Call,
+    Chain,
     CheckStmt,
     Command,
     ContinueStmt,
@@ -1175,6 +1177,57 @@ def rule_px019_unreachable_code(ctx, flat, registry):
     scan(ctx.main_body)
     for fn in ctx.funcs.values():
         scan(fn.body)
+    return diags
+
+
+_PLAIN_CONDITION = (Literal, VarRef, Unary, Binary, Chain)
+
+
+def _body_could_change(body: List[Any], names: Set[str], ctx, registry) -> bool:
+    """Whether anything in *body* could change one of the variables *names*, or leave the loop."""
+    for stmt in walk_statements(body):
+        if isinstance(stmt, (BreakStmt, ReturnStmt)):
+            return True
+        if isinstance(stmt, SetVar) and (stmt.target is not None or stmt.var_name in names):
+            return True
+        if isinstance(stmt, MeasureStmt) and stmt.name in names:
+            return True
+        if isinstance(stmt, (ForBlock, RepeatBlock)) and stmt.var_name in names:
+            return True
+        if isinstance(stmt, Command):
+            if ctx.is_user_command(stmt.name) or registry is None or stmt.name not in registry:
+                return True
+            exact, patterns = _declared_variables(stmt, registry)
+            if names & set(exact) or patterns:
+                return True
+        if any(isinstance(node, Call) for value in statement_exprs(stmt)
+               for node in walk_expr(value)):
+            return True
+    return False
+
+
+@_rule
+def rule_px020_endless_while(ctx, flat, registry):
+    """PX020 — a WHILE whose condition nothing in its body can change or leave."""
+    diags: List[Diagnostic] = []
+    for stmt in walk_statements(ctx.main_body):
+        if not isinstance(stmt, WhileBlock):
+            continue
+        nodes = list(walk_expr(stmt.cond))
+        if not nodes or not all(isinstance(n, _PLAIN_CONDITION) for n in nodes):
+            continue
+        names = {n.var_name for n in nodes if isinstance(n, VarRef)}
+        constant = _constant_number(stmt.cond)
+        if constant == 0 or (not names and constant is None):
+            continue
+        if _body_could_change(stmt.body, names, ctx, registry):
+            continue
+        what = (f"nothing in its body changes {', '.join(f'${n}' for n in sorted(names))}"
+                if names else "its condition is always true")
+        diags.append(_diag(
+            "PX020", Severity.WARNING,
+            f"WHILE {stmt.cond_text} never ends: {what} and there is no BREAK or RETURN. "
+            "The run stops at the iteration limit.", stmt))
     return diags
 
 

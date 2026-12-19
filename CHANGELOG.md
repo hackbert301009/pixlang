@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Added
+- Linter rule PX020 (warning): a `WHILE` whose condition holds only variables and literals, where nothing in the body sets those variables and there is no `BREAK`, `RETURN` or call that could, never ends (the run stops at the iteration limit).
 - Linter rule PX014 also reports a `MEASURE` name that an enclosing block already recorded (`MEASURE a` before a loop, `IF` or `ROI` that measures `a` again). Sibling branches and a name recorded in only one branch are still fine.
 - Linter rule PX019 (warning): a statement after `BREAK`, `CONTINUE` or `RETURN` in the same block, or after an `IF` ... `ELSE` whose every arm leaves, can never run.
 - Linter rule PX016 also covers `CALIPER` whose `min_edges` is a variable or expression that can be 0 (`SET n 0` ... `min_edges=$n`, `($ITER - 1)`), not only the literal 0. A variable that nothing in the pipeline sets (`--var`, toml, FUNC parameter) is not guessed at.

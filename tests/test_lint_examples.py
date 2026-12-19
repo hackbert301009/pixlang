@@ -24,7 +24,8 @@ KNOWN_FINDINGS = {
 }
 
 NEW_CHECKS = {("PX005", Severity.WARNING), ("PX019", Severity.WARNING),
-              ("PX014", Severity.WARNING)}
+              ("PX014", Severity.WARNING),
+              ("PX020", Severity.WARNING)}
 KNOWN_DOC_FINDINGS = {"LANGUAGE.md": {"PX016": 1}}
 
 
