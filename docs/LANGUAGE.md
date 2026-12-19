@@ -39,6 +39,11 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 * **Numbers**: `42`, `-7`, `1.5`, `-1.5`, `.5`, `1e3`, `2.5e-3`, `0xFF`,
   `0b1010`, underscores in hex/binary (`0x1_0`). A `-` glued to the previous
   value is binary minus: `5-3` is `2`, while `ROTATE -90` passes `-90`.
+  A number glued to a word (`1_000`, `3px`) is a syntax error. Integer
+  literals have at most 4000 digits (`MAX_INT_LITERAL_DIGITS`).
+* **Nesting**: blocks and parenthesised or prefixed expressions nest at most
+  100 deep (`MAX_NESTING`, counted together); deeper source is a syntax error
+  `nested too deeply (limit 100)`.
 * **Strings**: `"text"` with escapes `\"` `\\` `\n` `\t` `\r` `\0`. Unknown
   escapes are kept verbatim (so `"C:\data"` works). Strings may span lines.
 * **Variables**: `$name` reads a variable.

@@ -35,6 +35,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- An integer literal of more than 4300 digits crashed `run`, `lint` and the editor with a `ValueError`; and about 330 nested parentheses (or 250 nested `REPEAT`, ...) raised `RecursionError` from `parse()`. Both are now syntax errors: integer literals are limited to 4000 digits (`MAX_INT_LITERAL_DIGITS`) and nesting to 100 levels (`MAX_NESTING`), each counted by the parser rather than caught after the fact.
 - `round(0, -100000000)` never returned; `round()` now refuses an `ndigits` outside -400..400 with a clear error.
 - `ROI x=1 ...` and `FRAME x=1 ...` say the statement takes no names; `mean()` of an empty buffer is NaN without NumPy warnings on stderr; the `ROI` out-of-bounds error shortens huge coordinates; nested `FRAME` offsets that overflow to infinity are rejected with the `[FRAME]` message.
 - A parameter named with a single capital letter, `ADAPTIVE_THRESHOLD 11 C=2`, could not be named: the word was read as a command. A command-looking word directly followed by `=` is a name.

@@ -118,6 +118,15 @@ _TERMINATOR_OWNER = {
 _ALL_TERMINATORS = set(_TERMINATOR_OWNER)
 
 
+# Python refuses to turn more than 4300 digits into an int, and a longer literal is no
+# measurement anyone wrote; the limit leaves headroom below that.
+MAX_INT_LITERAL_DIGITS = 4000
+
+# Block and expression nesting the parser accepts. The parser recurses once per
+# level, so a fixed count keeps it clear of Python's recursion limit wherever it runs.
+MAX_NESTING = 100
+
+
 def parse(source: str, filename: Optional[str] = None) -> Pipeline:
     """Parse PixLang source text into a Pipeline AST.
 
@@ -152,6 +161,7 @@ class _Parser:
         self._func_depth = 0
         self._block_depth = 0
         self._loop_depth = 0
+        self._nesting = 0
 
     def _peek(self, offset: int = 0) -> Optional[Token]:
         i = self._pos + offset
@@ -238,6 +248,7 @@ class _Parser:
         """Parse statements until one of *terminators* (not consumed)."""
         body: List[Statement] = []
         self._block_depth += 1
+        self._nested(opener)
         try:
             self._skip_newlines()
             while True:
@@ -256,6 +267,7 @@ class _Parser:
                 self._skip_newlines()
         finally:
             self._block_depth -= 1
+            self._nesting -= 1
 
     def _parse_statement(self) -> Statement:
         tok = self._peek()
@@ -765,7 +777,19 @@ class _Parser:
         self._end_of_statement("FREE")
         return FreeStmt(names=[t.value for t in names], **self._loc(kw))
 
+    def _nested(self, at: Optional[Token]) -> None:
+        self._nesting += 1
+        if self._nesting > MAX_NESTING:
+            raise self._error(f"nested too deeply (limit {MAX_NESTING})", at)
+
     def _expr(self, min_bp: int = 0, allow_as: bool = True) -> Any:
+        self._nested(self._peek())
+        try:
+            return self._expr_unguarded(min_bp, allow_as)
+        finally:
+            self._nesting -= 1
+
+    def _expr_unguarded(self, min_bp: int, allow_as: bool) -> Any:
         left = self._parse_unary()
         last_comparison = None        # identity check keeps "(a < b) < c" unchained
         while True:
@@ -883,10 +907,14 @@ class _Parser:
         v = tok.value
         if tok.type == "FLOAT":
             value: Any = float(v)
-        elif v.lstrip("-")[:2].lower() in ("0x", "0b"):
-            value = int(v, 0)
         else:
-            value = int(v.replace("_", ""), 10)
+            digits = v.lstrip("-").replace("_", "")
+            if len(digits) > MAX_INT_LITERAL_DIGITS:
+                raise self._error(
+                    f"integer literal has {len(digits)} digits (limit "
+                    f"{MAX_INT_LITERAL_DIGITS})", tok)
+            value = int(v, 0) if digits[:2].lower() in ("0x", "0b") \
+                else int(digits, 10) * (-1 if v.startswith("-") else 1)
         return Literal(value=value, **self._loc(tok))
 
     def _parse_primary(self) -> Any:
