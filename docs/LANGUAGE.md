@@ -593,6 +593,20 @@ Common syntax errors: `END without REPEAT, WHILE, FOR or WITH`,
 `unterminated IF block opened at line N (expected ENDIF)`, `INCLUDE cycle:
 a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 
+### Resource limits
+
+Commands refuse work that would run for minutes or exhaust memory, with an
+error that names the limit:
+
+| Limit | Value | Applies to |
+|---|---|---|
+| Image size | 64 Mpx / 512 MiB (lower in the editor) | `LOAD`, `RESIZE`, `PAD`, `ALLOC`, ... |
+| Kernel side | `min(255, 2*max(width, height)+1)` of the image | `BLUR`, `MEDIAN_BLUR`, `ADAPTIVE_THRESHOLD` (block size), `DILATE`, `ERODE`, `MORPH`, `FILTER2D` |
+| Morphology iterations | 1000 | `DILATE`, `ERODE` |
+| Linked files | 2000, and 200 imports per file | `IMPORT`, `FROM` (LNK016, LNK017) |
+
+A value above a limit is an error, never silently clamped.
+
 ## 11. Linter
 
 | Rule | Severity | Checks |

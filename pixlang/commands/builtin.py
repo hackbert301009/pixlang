@@ -21,7 +21,8 @@ Conventions shared by all built-ins:
   drawing commands draw with alpha = opaque.
 * **Kernel sizes** — BLUR / MEDIAN_BLUR / ADAPTIVE_THRESHOLD need odd
   kernels. Even sizes are rounded *up* to the next odd number (4 -> 5);
-  sizes below the minimum raise an error.
+  sizes below the minimum raise an error, and sizes above ``kernel_limit``
+  (``pixlang.commands.limits``) too, since a huge kernel cannot be interrupted.
 """
 from __future__ import annotations
 
@@ -50,7 +51,7 @@ from .image import (
     wrap,
     write_image,
 )
-from .limits import check_array, check_image_file
+from .limits import check_array, check_image_file, check_iterations, check_kernel
 from .registry import CHANGES_GEOMETRY, PRESERVES_GEOMETRY, CommandRegistry, _carry_meta
 
 # Plugins in the wild do ``from pixlang.commands.builtin import _unwrap, _wrap``
@@ -317,6 +318,7 @@ def register_all(r: CommandRegistry):
         """ADAPTIVE_THRESHOLD 11 2  — local adaptive binarisation (block odd ≥ 3, output uint8)."""
         require_image("ADAPTIVE_THRESHOLD", image)
         k = _odd_kernel("ADAPTIVE_THRESHOLD", block_size, minimum=3)
+        check_kernel("ADAPTIVE_THRESHOLD", k, unwrap(image)[0], "block size")
         gray = to_u8(_ensure_gray(image))
         return cv2.adaptiveThreshold(
             gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, k, C
@@ -328,6 +330,7 @@ def register_all(r: CommandRegistry):
         require_image("BLUR", image)
         img, _ = unwrap(image)
         k = _odd_kernel("BLUR", ksize)
+        check_kernel("BLUR", k, img)
         return _cv("BLUR", img, cv2.GaussianBlur, img, (k, k), 0)
 
     @_command(r, "MEDIAN_BLUR")
@@ -339,6 +342,7 @@ def register_all(r: CommandRegistry):
         require_image("MEDIAN_BLUR", image)
         img, _ = unwrap(image)
         k = _odd_kernel("MEDIAN_BLUR", ksize)
+        check_kernel("MEDIAN_BLUR", k, img)
         if img.dtype == np.float64:
             img = img.astype(np.float32)
         if img.dtype != np.uint8:
@@ -372,7 +376,7 @@ def register_all(r: CommandRegistry):
         """DILATE 3 1  — morphological dilation (ksize ≥ 1, iterations ≥ 1)."""
         require_image("DILATE", image)
         img, _ = unwrap(image)
-        kernel = _morph_kernel("DILATE", ksize, iterations)
+        kernel = _morph_kernel("DILATE", ksize, iterations, img)
         return _cv("DILATE", img, cv2.dilate, img, kernel, iterations=iterations)
 
     @_command(r, "ERODE")
@@ -380,7 +384,7 @@ def register_all(r: CommandRegistry):
         """ERODE 3 1  — morphological erosion (ksize ≥ 1, iterations ≥ 1)."""
         require_image("ERODE", image)
         img, _ = unwrap(image)
-        kernel = _morph_kernel("ERODE", ksize, iterations)
+        kernel = _morph_kernel("ERODE", ksize, iterations, img)
         return _cv("ERODE", img, cv2.erode, img, kernel, iterations=iterations)
 
     @_command(r, "EQUALIZE_HIST")
@@ -664,11 +668,13 @@ def _odd_kernel(cmd: str, k: int, minimum: int = 1) -> int:
     return k if k % 2 == 1 else k + 1
 
 
-def _morph_kernel(cmd: str, ksize: int, iterations: int):
+def _morph_kernel(cmd: str, ksize: int, iterations: int, img: np.ndarray):
     if ksize < 1:
         raise CommandError(cmd, f"ksize must be ≥ 1, got {ksize}")
     if iterations < 1:
         raise CommandError(cmd, f"iterations must be ≥ 1, got {iterations}")
+    check_iterations(cmd, iterations)
+    check_kernel(cmd, ksize, img)
     return cv2.getStructuringElement(cv2.MORPH_RECT, (ksize, ksize))
 
 

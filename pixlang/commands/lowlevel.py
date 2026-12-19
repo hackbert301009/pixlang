@@ -46,7 +46,7 @@ from .image import (
     value_max,
     wrap,
 )
-from .limits import check_array
+from .limits import check_array, check_kernel
 
 CATEGORIES.update({
     "CONVERT_DEPTH": "Depth", "CONVERT_SCALE": "Depth", "BYTESWAP": "Depth",
@@ -803,6 +803,7 @@ def register_v05(r):
         n = int(round(len(vals) ** 0.5))
         if not vals or n * n != len(vals):
             raise CommandError("FILTER2D", f"kernel needs a square number of values, got {len(vals)}")
+        check_kernel("FILTER2D", n, img)
         k = np.array(vals, np.float32).reshape(n, n)
         if normalize:
             s = float(k.sum())
@@ -857,6 +858,7 @@ def register_v05(r):
         if k < 1:
             raise CommandError("MORPH", f"k must be ≥ 1, got {k}")
         img, _ = unwrap(image)
+        check_kernel("MORPH", k, img, "k")
         kernel = cv2.getStructuringElement(_SHAPES[s], (k, k))
         return _cv("MORPH", img, cv2.morphologyEx, img, _MORPH_OPS[o], kernel)
 
