@@ -102,3 +102,17 @@ def phone(chromium, serve_editor):
 
 def test_menu_button_has_an_accessible_name_on_a_phone(phone):
     assert phone.get_by_role("button", name="PixLang menu").count() == 1
+
+
+def test_debugging_can_be_started_and_stepped_from_the_menu_on_a_phone(phone):
+    assert not phone.locator("#btn-debug").is_visible()
+    phone.click("#btn-menu")
+    phone.get_by_role("menuitem", name="Start debugging").click()
+    phone.wait_for_selector("#app[data-debug=paused]")
+    line = phone.inner_text("#dbg-status-title")
+    phone.click("#btn-menu")
+    phone.get_by_role("menuitem", name="Step Over").click()
+    phone.wait_for_function("t => document.querySelector('#dbg-status-title').textContent !== t", arg=line)
+    phone.click("#btn-menu")
+    phone.get_by_role("menuitem", name="Stop debugging").click()
+    phone.wait_for_selector("#app[data-debug=stopped]")

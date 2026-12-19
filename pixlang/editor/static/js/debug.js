@@ -820,14 +820,19 @@ export function createDebugger(deps) {
   }
 
   // ── Palette ───────────────────────────────────────────────────────────────
-  function paletteItems() {
+  function controlItems() {
     const items = [
-      { group: "Debug", title: isActive() ? "Restart debugging" : "Start debugging", icon: "bug", keys: KEYS.start, run: start, weight: 18 },
+      { title: isActive() ? "Restart debugging" : "Start debugging", icon: "bug", keys: KEYS.start, run: start },
     ];
     for (const a of ["continue", "step_over", "step_into", "step_out", "pause", "stop"]) {
       if (!enabled(a)) continue;
-      items.push({ group: "Debug", title: (a === "stop" ? "Stop debugging" : LABELS[a]), icon: a === "stop" ? "stop" : a.replace("_", "-"), keys: KEYS[a], run: () => control(a), weight: 12 });
+      items.push({ title: (a === "stop" ? "Stop debugging" : LABELS[a]), icon: a === "stop" ? "stop" : a.replace("_", "-"), keys: KEYS[a], run: () => control(a) });
     }
+    return items;
+  }
+
+  function paletteItems() {
+    const items = controlItems().map((it, i) => ({ group: "Debug", ...it, weight: i === 0 ? 18 : 12 }));
     items.push(
       { group: "Debug", title: "Toggle breakpoint on this line", icon: "circle-dot", keys: KEYS.toggle, run: () => toggleLine(cursorLine()) },
       { group: "Debug", title: "Edit breakpoint condition…", icon: "pencil", run: () => editCondition() },
@@ -883,7 +888,7 @@ export function createDebugger(deps) {
   }
 
   return {
-    init, start, control, handleKey, paletteItems, reset, restoreForFile, onDocChange,
+    init, start, control, handleKey, paletteItems, controlItems, reset, restoreForFile, onDocChange,
     persistNow: () => { settleEdit.cancel(); persistBreakpoints(); },
     isActive, hasSession, toggleLine, editCondition, clearBreakpoints, addWatch,
     onGutterToggle: toggleLine, onGutterCondition: editCondition,
