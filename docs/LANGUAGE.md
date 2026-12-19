@@ -43,6 +43,11 @@ Contents: [Lexical structure](#1-lexical-structure) ·
   `*` fail with an error naming the limit when the result is certain to be
   wider. A string made with `+` stops at 16 MiB. Ordinary 64-bit arithmetic is
   never affected.
+* **Number literals.** A number glued to a word (`1_000`, `3px`) is a syntax
+  error. Integer literals have at most 4000 digits (`MAX_INT_LITERAL_DIGITS`).
+* **Nesting**: blocks and parenthesised or prefixed expressions nest at most
+  100 deep (`MAX_NESTING`, counted together); deeper source is a syntax error
+  `nested too deeply (limit 100)`.
 * **Strings**: `"text"` with escapes `\"` `\\` `\n` `\t` `\r` `\0`. Unknown
   escapes are kept verbatim (so `"C:\data"` works). Strings may span lines.
 * **Variables**: `$name` reads a variable.
@@ -107,8 +112,11 @@ BLUR -1                      # bare literal; no expression parsing
 
 `and` / `or` short-circuit and return the deciding operand. `/` is true
 division, `//` floor division. `+` concatenates when either side is a string.
-Comparisons between a numeric string and a number coerce (`"120" > 100` is
-true, kept from v0.3); other mismatches raise an error. A bool and a number
+Two strings compare as text (`"10" < "9"` is true, `"1.0" == "1"` is false).
+A string against a number coerces when the text is plain ASCII decimal or
+float syntax (`"120" > 100` is true, kept from v0.3); text such as `"1_0"`,
+`"inf"` or non-ASCII digits is not a number, so `==` is false for it; other
+mismatches raise an error. A bool and a number
 can be compared with `==` / `!=` only; `true < 10` is an error so an
 accidental `(a < b) < c` can never pass silently.
 
@@ -188,7 +196,8 @@ STATS prefix=hole
 
 * The names are the parameter names `pixlang commands` shows (`CALIPER <x:int>
   <y:int> ... [min_edges:int=1]`). A FUNC called like a command takes its own
-  parameter names.
+  parameter names. Names are case-sensitive; a capital such as the `C` of
+  `ADAPTIVE_THRESHOLD 11 C=2` is a name when `=` follows it directly.
 * Positional arguments come first. A name may appear once and may not repeat a
   parameter that was already given by position; a positional argument after a
   named one is a syntax error. Required parameters are still required, named
@@ -267,6 +276,12 @@ image value (PX015). Details and the report schema: [RESULTS.md](RESULTS.md).
 
 `ROI` clamps to the image, converts gray/colour mismatches, resizes a body
 result back to the region, and merges metadata exactly as in v0.4.
+
+`BREAK`, `CONTINUE` and `RETURN` inside a `ROI` or `WITH` leave the block as
+if the body had ended there: the region the body produced so far is pasted
+back (metadata moved as at `ROI_RESET`), `_` is the whole image again, and
+only then does the loop or function end. An error inside a `ROI` also restores
+`_` to the whole image, so a debugger sees it, but pastes nothing back.
 
 ### FRAME
 
@@ -380,6 +395,12 @@ END
   loop ends and never clobbers an outer variable of the same name.
 * The `WHILE` / `FOR` cap is `[run] max_loop_iterations` in `pixlang.toml`
   or `Executor(max_loop_iterations=...)`; exceeding it raises an error.
+* `FOR` works out how many values it visits before the first pass and takes
+  each as `start + k * STEP`, so `FOR i = 0 TO 0.3 STEP 0.1` runs four times
+  (the stop value counts when it is reached within a relative 1e-9). Integer
+  bounds and step give integers. A step too small to change the start
+  (`FOR i = 1e16 TO 1e16 + 3`) is an error, and a count above the cap fails
+  before the body runs.
 * `BREAK` / `CONTINUE` outside a loop is a syntax error.
 
 ## 6. Functions
@@ -475,6 +496,7 @@ including file, as before.
 | LNK014 | warning  | global initialised by several modules |
 | LNK016 | error    | more than 200 `IMPORT` / `FROM` statements in one file |
 | LNK017 | error    | more than 2000 files linked in one program |
+| LNK018 | error    | import or INCLUDE chain nested more than 100 files deep |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
@@ -535,7 +557,10 @@ WITH *p                       # run the body on the region, in place
 END
 ```
 
-* Pointers carry `(slot, generation, index)`. `FREE`, re-`ALLOC`, and `BUF`
+* Pointers carry `(slot, generation, index)`; a pointer made from a pointer
+  inherits the parent's slot and generation, and `WITH *p` checks the pointer
+  again before writing the body's result back.
+* `FREE`, re-`ALLOC`, and `BUF`
   over an existing slot bump the slot's generation; using a stale pointer
   raises `use-after-free (line N)` (names the line of the `FREE` and where the
   pointer was taken) or `dangling pointer` (slot reallocated).
@@ -571,14 +596,16 @@ Python int operand is converted to the buffer dtype first, so `u8 250 + 10`
 is `4`, `i16 32767 + 1` is `-32768`, `u8 0x81 << 1` is `2`. Bitwise operators
 require integer buffers. Comparisons give boolean masks; a multi-element
 buffer has no truth value (use `any()` / `all()`). Shape mismatches raise a
-clear error.
+clear error. `//` and `%` of integer buffers by zero (a zero element of the
+divisor included) raise `division by zero` like the scalar operators; float
+buffers keep NumPy's `inf` / `nan`, and `/` is always a float division.
 
 ## 9. Builtin functions
 
 | Function | Notes |
 |----------|-------|
 | `min(a, b, ...)`, `max(...)` | scalars, buffers (element-wise), or one buffer (reduction) |
-| `abs(x)`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `round(x[, n])` | numbers or buffers |
+| `abs(x)`, `sqrt(x)`, `floor(x)`, `ceil(x)`, `round(x[, n])` | numbers or buffers; `n` must be within -400 and 400 |
 | `clamp(v, lo, hi)` | numbers or buffers |
 | `int(x)`, `float(x)`, `str(x)`, `hex(n)`, `bin(n)` | conversions (`int("0x10")` works) |
 | `len(x)` | string length / buffer height |

@@ -59,6 +59,10 @@ ENTRY_KEY = "<input>"
 MAX_LINKED_UNITS = 2000
 MAX_IMPORTS_PER_UNIT = 200
 
+# Imports and includes are followed recursively, so the chain length is bounded
+# well below Python's recursion limit rather than caught when it is hit.
+MAX_LINK_DEPTH = 100
+
 
 @dataclass
 class LinkDiagnostic:
@@ -310,6 +314,10 @@ class Linker:
                     chain = " → ".join(Path(s).name for s in stack + [tkey])
                     self._error("LNK003", f"INCLUDE cycle: {chain}", stmt)
                     continue
+                if len(stack) >= MAX_LINK_DEPTH:
+                    self._error("LNK018", f"INCLUDE chain is nested too deeply "
+                                f"(limit {MAX_LINK_DEPTH})", stmt)
+                    continue
                 if not target.exists():
                     self._error("LNK004", f"[INCLUDE] File not found: '{target}'", stmt)
                     continue
@@ -389,6 +397,10 @@ class Linker:
             if tkey in stack:
                 chain = " → ".join(Path(s).name for s in stack + [tkey])
                 self._error("LNK003", f"import cycle: {chain}", imp)
+                continue
+            if len(stack) >= MAX_LINK_DEPTH:
+                self._error("LNK018", f"import chain is nested too deeply "
+                            f"(limit {MAX_LINK_DEPTH})", imp)
                 continue
             if tkey not in program.units:
                 if len(program.units) >= MAX_LINKED_UNITS:

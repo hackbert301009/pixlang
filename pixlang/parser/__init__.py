@@ -8,10 +8,10 @@ from .errors import (
     format_diagnostic,
 )
 from .lexer import KEYWORDS, tokenize
-from .parser import parse, parse_expression
+from .parser import MAX_INT_LITERAL_DIGITS, MAX_NESTING, parse, parse_expression
 
 __all__ = [
     "tokenize", "KEYWORDS", "ASTNode", "Command", "parse", "parse_expression",
     "PixSyntaxError", "PixRuntimeError", "PixAssertionError", "PixLinkError",
-    "SourceLoc", "format_diagnostic",
+    "SourceLoc", "format_diagnostic", "MAX_INT_LITERAL_DIGITS", "MAX_NESTING",
 ]

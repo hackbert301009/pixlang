@@ -1,6 +1,7 @@
 from .linker import (
     ENTRY_KEY,
     MAX_IMPORTS_PER_UNIT,
+    MAX_LINK_DEPTH,
     MAX_LINKED_UNITS,
     LinkDiagnostic,
     LinkedProgram,
@@ -11,4 +12,4 @@ from .linker import (
 )
 
 __all__ = ["Linker", "LinkedProgram", "ObjectUnit", "LinkDiagnostic", "SymbolRef",
-           "link", "ENTRY_KEY", "MAX_LINKED_UNITS", "MAX_IMPORTS_PER_UNIT"]
+           "link", "ENTRY_KEY", "MAX_LINKED_UNITS", "MAX_IMPORTS_PER_UNIT", "MAX_LINK_DEPTH"]

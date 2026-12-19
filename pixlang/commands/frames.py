@@ -24,7 +24,9 @@ POSITION_PARAM_NAMES = frozenset(
 
 def whole_pixels(offset: float) -> int:
     """*offset* rounded to the nearest whole pixel, halves up."""
-    return math.floor(offset + 0.5)
+    # floor(x + 0.5) rounds 0.49999999999999994 up: the sum is not exact
+    whole = math.floor(offset)
+    return whole + (offset - whole >= 0.5)
 
 
 def as_number(value: Any) -> Optional[float]:

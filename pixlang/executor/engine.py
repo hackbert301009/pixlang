@@ -53,7 +53,7 @@ from pixlang.commands.registry import (
     translate_geometry,
 )
 from pixlang.commands.templates import TemplateError
-from pixlang.display import short_repr
+from pixlang.display import clip, short_repr
 from pixlang.executor.interpolation import interpolate
 from pixlang.memory import Ref
 from pixlang.parser.ast_nodes import (
@@ -114,6 +114,13 @@ if TYPE_CHECKING:
 
 
 # Statements whose bare words may name an image property (``width``, ...)
+# Relative slack when FOR decides whether the stop value is reached, so
+# FOR i = 0 TO 0.3 STEP 0.1 includes 0.3 although 0.3 / 0.1 is 2.9999999999999996.
+FOR_STOP_TOLERANCE = 1e-9
+
+# Longest value shown in a ROI region error; a 300-digit coordinate is no help.
+ROI_VALUE_DISPLAY = 20
+
 SUBJECT_STATEMENTS = ("assert", "check", "measure")
 
 # Legacy ASSERT subjects measured on the current image
@@ -599,20 +606,35 @@ class Executor:
         if step == 0:
             raise self._error("[FOR] STEP must not be 0", stmt)
         cap = self.max_loop_iterations or self.DEFAULT_MAX_LOOP_ITERATIONS
+        count = self._for_count(start, stop, step, stmt)
+        if count > cap:
+            raise self._error(f"[FOR] loop exceeded {cap} iterations", stmt)
         with self._loop_scope() as scope:
-            i, n = start, 0
-            while (i <= stop) if step > 0 else (i >= stop):
-                n += 1
-                if n > cap:
-                    raise self._error(f"[FOR] loop exceeded {cap} iterations", stmt)
-                scope[stmt.var_name] = i
+            for k in range(count):
+                # start + k*step, not a running sum, so rounding errors do not pile up
+                value = start if k == 0 else start + k * step
+                if (value > stop) if step > 0 else (value < stop):
+                    value = stop    # the tolerance admitted it, so it is the stop value
+                scope[stmt.var_name] = value
                 try:
                     self._exec_block(stmt.body)
                 except _BreakSignal:
                     break
                 except _ContinueSignal:
                     pass
-                i = i + step
+
+    def _for_count(self, start, stop, step, node) -> int:
+        """How many values FOR visits; stop is inclusive up to a rounding tolerance."""
+        if start + step == start:
+            raise self._error(f"[FOR] STEP is too small to change {start!r}", node)
+        if isinstance(start, int) and isinstance(stop, int) and isinstance(step, int):
+            return max(0, (stop - start) // step + 1)
+        span = (stop - start) / step
+        if span != span or span < 0:        # NaN bounds and empty ranges run zero times
+            return 0
+        if span == math.inf:
+            return sys.maxsize
+        return int(span + FOR_STOP_TOLERANCE * max(1.0, span)) + 1
 
     def _number(self, v: Any, what: str, node: Any):
         v = memory.to_python(v)
@@ -1027,8 +1049,9 @@ class Executor:
         x1, y1 = max(0, x), max(0, y)
         x2, y2 = min(iw, x + w), min(ih, y + h)
         if x2 <= x1 or y2 <= y1:
+            region = ",".join(clip(str(v), ROI_VALUE_DISPLAY) for v in (x, y, w, h))
             raise self._error(
-                f"[ROI] Region {x},{y},{w},{h} is outside image bounds "
+                f"[ROI] Region {region} is outside image bounds "
                 f"{iw}×{ih} (line {stmt.line})", stmt)
 
         if self.verbose:
@@ -1039,9 +1062,22 @@ class Executor:
         # coordinates of the whole image mean nothing inside the crop
         roi_image.update({k: v for k, v in meta.items() if k not in GEOMETRIC_META_KEYS})
 
+        whole_image = self.image
         self.image = roi_image
-        with self.origins.region(stmt.line, stmt.file):
-            self._exec_block(stmt.body)
+        leaving: Optional[_Signal] = None
+        finished = False
+        try:
+            with self.origins.region(stmt.line, stmt.file):
+                try:
+                    self._exec_block(stmt.body)
+                except _Signal as sig:
+                    # BREAK, CONTINUE and RETURN end the block early; the region is
+                    # pasted back as if the body had finished, then the signal goes on
+                    leaving = sig
+            finished = True
+        finally:
+            if not finished:
+                self.image = whole_image    # an error must not leave the crop as the image
         processed_region, processed_meta = unwrap(self.image)
 
         canvas = img.copy()
@@ -1060,6 +1096,8 @@ class Executor:
         if found and not resized:
             result.update(translate_geometry(found, x1, y1))
         self.image = result
+        if leaving is not None:
+            raise leaving
 
     def _do_frame(self, stmt: FrameBlock) -> None:
         outer, self._nan_reads = self._nan_reads, []
@@ -1072,6 +1110,11 @@ class Executor:
             why = f"; {self._not_a_number(dict.fromkeys(reads))}" if reads else ""
             raise self._error(f"[FRAME] the origin must be two finite numbers, got "
                               f"x={short_repr(x)} y={short_repr(y)}{why}", stmt)
+        ox, oy = self.origins.offset
+        if not (math.isfinite(ox + x) and math.isfinite(oy + y)):
+            raise self._error(f"[FRAME] the origin must stay finite, but adding "
+                              f"x={short_repr(x)} y={short_repr(y)} to the enclosing frames "
+                              f"overflows", stmt)
         with self.origins.frame(x, y, stmt.line, stmt.file):
             self._exec_block(stmt.body)
 
@@ -1139,6 +1182,7 @@ class Executor:
 
     def _do_with(self, stmt: WithBlock) -> None:
         target = stmt.target
+        ref = None
         if isinstance(target, Unary) and target.op == "*":
             ref = self._eval(target.operand)
             if not isinstance(ref, Ref):
@@ -1146,21 +1190,29 @@ class Executor:
             view = self._deref(ref, target)
         else:
             value = self._eval(target)
+            if isinstance(value, Ref):
+                ref = value
             view = self._deref(value, target) if isinstance(value, Ref) else value
         if not isinstance(view, np.ndarray) or view.ndim < 2:
             raise self._error("WITH needs a 2-D region (pointer to a buffer slice)", stmt)
 
         saved = self.image
         self.image = wrap(view.copy())
+        leaving: Optional[_Signal] = None
         try:
             with self.origins.region(stmt.line, stmt.file):
-                self._exec_block(stmt.body)
+                try:
+                    self._exec_block(stmt.body)
+                except _Signal as sig:
+                    leaving = sig       # the region is written back before it goes on
             result, _meta = unwrap(self.image)
         finally:
             produced = self.image
             self.image = saved
         if not isinstance(result, np.ndarray):
             raise self._error("WITH body did not produce an image", stmt)
+        if ref is not None:
+            self._check_ref(ref, stmt)      # the body may have freed or replaced the buffer
         _, result = _fit_channels(view, result, promote_canvas=False)
         if result.shape[:2] != view.shape[:2]:
             import cv2
@@ -1170,6 +1222,8 @@ class Executor:
                 result = result.reshape(view.shape)
         view[...] = memory.store_cast(view, result)
         del produced
+        if leaving is not None:
+            raise leaving
 
     def _make_ref(self, node: Any, at: Any) -> Ref:
         """``&name`` / ``&name[...]`` → pointer."""
@@ -1195,10 +1249,12 @@ class Executor:
             base = self._eval(target)
         if isinstance(base, Ref):
             view = self._deref(base, at)
-            ref = Ref(base.slot, base.gen, base.index, base.base, at.line)
+            ref = Ref(base.slot, base.gen, base.index, base.base, at.line, base.root)
             if idx:
-                # Pointer to a sub-region of a pointed region: compose via view
-                ref = Ref(None, 0, idx, view, at.line)
+                # Pointer to a sub-region of a pointed region: compose via view, and
+                # keep the parent's slot and generation so FREE and re-ALLOC reach it
+                ref = Ref(base.slot, base.gen, idx, view, at.line,
+                          base.root if base.root is not None else base.base)
             self._deref(ref, at)
             return ref
         if isinstance(base, np.ndarray):
@@ -1219,7 +1275,8 @@ class Executor:
             raise self._error(
                 f"use-after-free (line {line}): pointer {ref.describe()} (taken at line "
                 f"{ref.line}) refers to buffer '{ref.slot}' freed at line {freed}", node)
-        if current is None or gen != ref.gen or current is not ref.base:
+        root = ref.base if ref.root is None else ref.root
+        if current is None or gen != ref.gen or current is not root:
             raise self._error(
                 f"dangling pointer (line {line}): buffer '{ref.slot}' was reallocated "
                 f"after the pointer was taken at line {ref.line}", node)

@@ -118,6 +118,15 @@ _TERMINATOR_OWNER = {
 _ALL_TERMINATORS = set(_TERMINATOR_OWNER)
 
 
+# Python refuses to turn more than 4300 digits into an int, and a longer literal is no
+# measurement anyone wrote; the limit leaves headroom below that.
+MAX_INT_LITERAL_DIGITS = 4000
+
+# Block and expression nesting the parser accepts. The parser recurses once per
+# level, so a fixed count keeps it clear of Python's recursion limit wherever it runs.
+MAX_NESTING = 100
+
+
 def parse(source: str, filename: Optional[str] = None) -> Pipeline:
     """Parse PixLang source text into a Pipeline AST.
 
@@ -152,6 +161,7 @@ class _Parser:
         self._func_depth = 0
         self._block_depth = 0
         self._loop_depth = 0
+        self._nesting = 0
 
     def _peek(self, offset: int = 0) -> Optional[Token]:
         i = self._pos + offset
@@ -238,6 +248,7 @@ class _Parser:
         """Parse statements until one of *terminators* (not consumed)."""
         body: List[Statement] = []
         self._block_depth += 1
+        self._nested(opener)
         try:
             self._skip_newlines()
             while True:
@@ -256,6 +267,7 @@ class _Parser:
                 self._skip_newlines()
         finally:
             self._block_depth -= 1
+            self._nesting -= 1
 
     def _parse_statement(self) -> Statement:
         tok = self._peek()
@@ -333,8 +345,21 @@ class _Parser:
                        **self._loc(cmd_tok))
 
     def _at_named_arg(self) -> bool:
-        """``word =`` where the word is a lower-case parameter name."""
-        return self._is("IDENT") and self._is_op_at(1, "=")
+        """``word=`` where the word names a parameter.
+
+        A parameter may be a single capital such as ``C``, which the lexer reads as a
+        command; a one-letter command word is a name when ``=`` is attached to it.
+        Longer all-caps words stay commands, so ``MODE=inv`` is still an error.
+        """
+        if self._is("IDENT") and self._is_op_at(1, "="):
+            return True
+        tok = self._peek()
+        return (tok is not None and tok.type == "COMMAND" and len(tok.value) == 1
+                and self._is_op_at(1, "=") and not self._peek(1).space_before)
+
+    def _reject_names(self, statement: str, shape: str) -> None:
+        if self._at_named_arg():
+            raise self._error(f"{statement} does not take names; write {shape}", self._peek())
 
     def _is_op_at(self, offset: int, value: str) -> bool:
         return self._is("OP", value, offset)
@@ -357,7 +382,16 @@ class _Parser:
         if tok.type == "OP" and tok.value == "(":
             return literal_value(self._parse_primary())
         if tok.type in ("INT", "FLOAT", "STRING", "VAR"):
-            return literal_value(self._parse_primary())
+            value = literal_value(self._parse_primary())
+            glued = self._peek()
+            if tok.type in ("INT", "FLOAT") and glued is not None \
+                    and glued.type in ("IDENT", "COMMAND") and not glued.space_before:
+                # "1_000" lexes as 1 and _000; SET refuses it, so must the arguments
+                raise self._error(
+                    f"unexpected {self._describe(glued)} directly after a number "
+                    f"(underscores are only allowed in hex and binary literals; "
+                    f"put a space between separate arguments)", glued)
+            return value
         if tok.type in ("IDENT", "COMMAND"):
             self._advance()
             return BareIdent(name=tok.value, **self._loc(tok))
@@ -587,7 +621,9 @@ class _Parser:
         for _ in range(4):
             if self._is("NEWLINE") or self._peek() is None:
                 raise self._error("ROI needs 4 arguments: x y w h", kw)
+            self._reject_names("ROI", "ROI x y w h")
             coords.append(self._parse_arg())
+        self._reject_names("ROI", "ROI x y w h")
         self._end_of_statement("ROI x y w h")
         body = self._parse_block({"ROI_RESET"}, kw, "ROI", "ROI_RESET")
         self._expect("KEYWORD", "ROI_RESET")
@@ -601,7 +637,9 @@ class _Parser:
         for _ in range(2):
             if self._is("NEWLINE") or self._peek() is None:
                 raise self._error("FRAME needs an origin: FRAME x y", kw)
+            self._reject_names("FRAME", "FRAME x y")
             coords.append(self._parse_arg())
+        self._reject_names("FRAME", "FRAME x y")
         if not (self._is("NEWLINE") or self._peek() is None):
             # the third slot is kept free for an angle, so FRAME x y angle can come later
             raise self._error("FRAME rotation is not supported yet: write FRAME x y")
@@ -739,7 +777,19 @@ class _Parser:
         self._end_of_statement("FREE")
         return FreeStmt(names=[t.value for t in names], **self._loc(kw))
 
+    def _nested(self, at: Optional[Token]) -> None:
+        self._nesting += 1
+        if self._nesting > MAX_NESTING:
+            raise self._error(f"nested too deeply (limit {MAX_NESTING})", at)
+
     def _expr(self, min_bp: int = 0, allow_as: bool = True) -> Any:
+        self._nested(self._peek())
+        try:
+            return self._expr_unguarded(min_bp, allow_as)
+        finally:
+            self._nesting -= 1
+
+    def _expr_unguarded(self, min_bp: int, allow_as: bool) -> Any:
         left = self._parse_unary()
         last_comparison = None        # identity check keeps "(a < b) < c" unchained
         while True:
@@ -857,10 +907,14 @@ class _Parser:
         v = tok.value
         if tok.type == "FLOAT":
             value: Any = float(v)
-        elif v.lstrip("-")[:2].lower() in ("0x", "0b"):
-            value = int(v, 0)
         else:
-            value = int(v.replace("_", ""), 10)
+            digits = v.lstrip("-").replace("_", "")
+            if len(digits) > MAX_INT_LITERAL_DIGITS:
+                raise self._error(
+                    f"integer literal has {len(digits)} digits (limit "
+                    f"{MAX_INT_LITERAL_DIGITS})", tok)
+            value = int(v, 0) if digits[:2].lower() in ("0x", "0b") \
+                else int(digits, 10) * (-1 if v.startswith("-") else 1)
         return Literal(value=value, **self._loc(tok))
 
     def _parse_primary(self) -> Any:
