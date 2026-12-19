@@ -7,7 +7,8 @@ from pixlang import cli
 from pixlang.display import short_repr
 from pixlang.executor.reports import csv_cell, format_value, json_value
 
-HUGE = "MEASURE n (1 << 20000)\nCHECK $n > 0\n"
+HUGE_LITERAL = "0x" + "F" * 5000       # 20000 bits; a hex literal has no digit limit
+HUGE = f"MEASURE n {HUGE_LITERAL}\nCHECK $n > 0\n"
 
 
 def run_cli(tmp_path, source, *argv):
@@ -96,7 +97,7 @@ def test_the_debugger_shows_a_huge_integer_variable(tmp_path):
     with app.test_client() as client:
         client.environ_base["HTTP_X_PIXLANG_TOKEN"] = "t"
         response = client.post("/api/debug/start", json={
-            "code": "SET n (1 << 20000)\nSET m 1\n", "breakpoints": [2]})
+            "code": f"SET n {HUGE_LITERAL}\nSET m 1\n", "breakpoints": [2]})
         assert response.status_code == 200
-        assert "<int, 20001 bits>" in response.get_data(as_text=True)
+        assert "<int, 20000 bits>" in response.get_data(as_text=True)
         client.post("/api/debug/stop", json={})

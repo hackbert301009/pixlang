@@ -39,6 +39,10 @@ Contents: [Lexical structure](#1-lexical-structure) ·
 * **Numbers**: `42`, `-7`, `1.5`, `-1.5`, `.5`, `1e3`, `2.5e-3`, `0xFF`,
   `0b1010`, underscores in hex/binary (`0x1_0`). A `-` glued to the previous
   value is binary minus: `5-3` is `2`, while `ROTATE -90` passes `-90`.
+* **Size limits.** Scalar integers are exact but stop at 4096 bits: `<<` and
+  `*` fail with an error naming the limit when the result is certain to be
+  wider. A string made with `+` stops at 16 MiB. Ordinary 64-bit arithmetic is
+  never affected.
 * **Strings**: `"text"` with escapes `\"` `\\` `\n` `\t` `\r` `\0`. Unknown
   escapes are kept verbatim (so `"C:\data"` works). Strings may span lines.
 * **Variables**: `$name` reads a variable.
