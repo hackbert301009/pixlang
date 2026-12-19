@@ -158,6 +158,8 @@ def _sizeof(dt):
 
 def _zeros(w, h, c=1, dt="u8"):
     dtype = dtype_of(dt)
+    if min(int(w), int(h), int(c)) <= 0:
+        raise ValueError(f"ZEROS(): dimensions must be > 0, got {int(w)}x{int(h)}x{int(c)}")
     check_array("ZEROS", h, w, c, dtype.itemsize)
     shape = (int(h), int(w)) if int(c) == 1 else (int(h), int(w), int(c))
     return np.zeros(shape, dtype=dtype)
