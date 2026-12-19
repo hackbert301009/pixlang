@@ -159,3 +159,9 @@ ROI_RESET
     ex.run(parse(source))
     assert ex.context["vars"]["roi_width"] == 10
     assert ex.context["vars"]["roi_mean"] == pytest.approx(float(scene[90:100, 100:110].mean()), abs=0.01)
+
+
+@pytest.mark.parametrize("min_score", ["1.5", "-1.01", "nan"])
+def test_min_score_must_lie_in_the_correlation_range(scene, tmp_path, min_score):
+    with pytest.raises(ValueError, match="min_score must be between -1 and 1"):
+        find(scene, patch_at(scene, 10, 10), tmp_path, min_score)

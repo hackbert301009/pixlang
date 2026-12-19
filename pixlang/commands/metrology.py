@@ -21,6 +21,7 @@ import numpy as np
 
 from pixlang.memory import make_slot_entry
 
+from .blobs import foreground
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
 from .errors import CommandError
 from .image import require_image, unwrap, value_max
@@ -122,10 +123,11 @@ def _largest_blob(cmd: str, image: Any):
     """Contour and pixel-edge corner hull of the largest connected foreground (nonzero) blob."""
     require_image(cmd, image)
     img, _ = unwrap(image)
-    mask = (_ensure_gray_raw(img) != 0).astype(np.uint8)
+    mask = foreground(cmd, img).astype(np.uint8)
     count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count < 2:
-        raise CommandError(cmd, "No foreground (nonzero) pixels in the image. Threshold it first.")
+        raise CommandError(cmd, "No foreground (nonzero) pixels in the image. Apply THRESHOLD "
+                                "or THRESHOLD_OTSU first.")
     biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     contours, _ = cv2.findContours((labels == biggest).astype(np.uint8),
                                    cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -287,7 +289,8 @@ def register(r):
     def cmd_fit_rect(image, _ctx: dict = None):
         """FIT_RECT — minimum-area rectangle around the largest foreground blob.
 
-        Foreground is every nonzero pixel of the (gray converted) image; the
+        The image must be a binary mask (THRESHOLD or THRESHOLD_OTSU first);
+        foreground is its nonzero pixels. The
         rectangle includes the full extent of the boundary pixels. Writes
         $rect_cx, $rect_cy (centre), $rect_w >= $rect_h and $rect_angle: the
         direction of the long side in degrees in (-90, 90], measured from the
@@ -317,6 +320,8 @@ def register(r):
               defines=("circle_cx", "circle_cy", "circle_r", "circle_err"))
     def cmd_fit_circle(image, _ctx: dict = None):
         """FIT_CIRCLE — least-squares circle through the outline of the largest foreground blob.
+
+        The image must be a binary mask (THRESHOLD or THRESHOLD_OTSU first).
 
         Writes $circle_cx, $circle_cy, $circle_r and $circle_err (RMS distance
         of the outline from the circle, px). The outline is shifted half a
@@ -361,6 +366,8 @@ def register(r):
         rect = (search_x, search_y, search_w, search_h)
         if any(p is not None for p in rect) and any(p is None for p in rect):
             raise CommandError("FIND_TEMPLATE", "give all four of search_x search_y search_w search_h or none")
+        if not -1.0 <= min_score <= 1.0:
+            raise CommandError("FIND_TEMPLATE", f"min_score must be between -1 and 1, got {min_score:g}")
         check_image_file("FIND_TEMPLATE", str(path))
         tpl_img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
         if tpl_img is None:

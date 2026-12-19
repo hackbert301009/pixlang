@@ -866,11 +866,14 @@ the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
 stays below 0.01 and 0.03 px.
 
 **FIT_RECT** and **FIT_CIRCLE** use the largest 8-connected blob of nonzero
-pixels (threshold first). `rect_angle` is the direction of the long side; for
+pixels of a binary mask, exactly like `BLOBS`: a gray image (more than one
+non-zero level) is an error that points at `THRESHOLD` / `THRESHOLD_OTSU`
+(after a `ROTATE` threshold again, interpolation makes gray edges).
+`rect_angle` is the direction of the long side; for
 a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
 rotation that levels it. The circle radius is that of the pixel edge.
 
-**FIND_TEMPLATE** matches translation only, on gray, with normalised
+**FIND_TEMPLATE** (`min_score` must be between -1 and 1) matches translation only, on gray, with normalised
 cross-correlation (brightness and contrast changes do not matter).
 `tpl_x`, `tpl_y` are the centre of the template's top-left pixel and
 `tpl_cx`, `tpl_cy` the centre of the template, all sub-pixel. They are

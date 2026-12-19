@@ -38,14 +38,15 @@ LABEL_BASELINE_PX = 12
 CATEGORIES.update({"BLOBS": "Analysis", "SORT_BLOBS": "Analysis", "DRAW_BLOBS": "Annotation"})
 
 
-def _foreground(img: np.ndarray, polarity: str) -> np.ndarray:
+def foreground(cmd: str, img: np.ndarray, polarity: str = "bright") -> np.ndarray:
+    """Boolean foreground of a binary mask; shared by every command that measures a mask."""
     gray = _ensure_gray_raw(img)
     lit = gray != 0
     levels = gray[lit]
     if levels.size and levels.min() != levels.max():
         raise CommandError(
-            "BLOBS", "the image is not a binary mask (it has more than one non-zero level). "
-                     "Apply THRESHOLD or THRESHOLD_OTSU first.")
+            cmd, "the image is not a binary mask (it has more than one non-zero level). "
+                 "Apply THRESHOLD or THRESHOLD_OTSU first.")
     return lit if polarity == "bright" else ~lit
 
 
@@ -146,7 +147,7 @@ def register_blobs(r: CommandRegistry) -> None:
         scale = _scale(_ctx)
         img, _ = unwrap(image)
         check_array("BLOBS", img.shape[0], img.shape[1], 1, LABEL_ITEMSIZE)
-        mask = _foreground(img, polarity).astype(np.uint8)
+        mask = foreground("BLOBS", img, polarity).astype(np.uint8)
         _, labels, stats, centroids = cv2.connectedComponentsWithStats(
             mask, connectivity=connectivity)
 
