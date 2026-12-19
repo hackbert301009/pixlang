@@ -367,14 +367,14 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX007 | WARNING | RESIZE after filtering step |
 | PX008 | ERROR | REPEAT with count ≤ 0 |
 | PX009 | INFO | Empty pipeline |
-| PX010 | WARNING | THRESHOLD before GRAYSCALE |
+| PX010 | INFO | THRESHOLD on an image that may still be colour |
 | PX011 | ERROR | Unknown command name |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
 | PX014 | WARNING | Same `MEASURE` name twice in one block |
 | PX015 | WARNING | `CHECK` condition that cannot depend on the part |
 | PX016 | WARNING | `CALIPER` with `min_edges 0`, `FIND_TEMPLATE` or `DETECTIONS_TO_VARS` results used without testing `cal_n` / `tpl_found` / `det_count` |
-| PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, or leaves a required one out |
+| PX017 | ERROR | A `name=value` argument that names no parameter, repeats a positional one, leaves a required one out, or a call has the wrong number of arguments |
 | PX018 | WARNING | A bare word in a text parameter that is also a variable name (write `$name` or `"name"`) |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.

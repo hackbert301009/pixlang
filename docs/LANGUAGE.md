@@ -615,11 +615,11 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
 | PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
 | PX005 | error | a variable is used before anything defines it (see below) |
-| PX006 | info | the same command twice in a row |
+| PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
 | PX009 | info | empty pipeline |
-| PX010 | warning | `THRESHOLD` before `GRAYSCALE` |
+| PX010 | info | `THRESHOLD` on an image that may still be colour (a `LOAD` cannot be known to be gray, so this is a hint; anything that makes the image gray ends it) |
 | PX011 | error | unknown command |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |
 | PX013 | warning | a `SET` value is a bare image property or command name |
@@ -627,7 +627,7 @@ a.pxl → b.pxl → a.pxl`, `unterminated string literal`.
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
 | PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |
-| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
