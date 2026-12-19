@@ -296,3 +296,42 @@ def test_the_input_variable_name_is_configurable(tmp_path):
     source = 'SET frame "f.png"\nCHECK 1 == 1\n'
     run_cli(tmp_path, source, "--input-var", "frame", "--report", str(tmp_path / "r.json"))
     assert json.loads((tmp_path / "r.json").read_text())["input"] == "f.png"
+
+
+FORMULA = '=HYPERLINK("http://evil.example","x")'
+
+
+def csv_rows(path):
+    with open(path, newline="", encoding="utf-8") as handle:
+        return list(csv.reader(handle))
+
+
+@pytest.mark.parametrize("lead", ["=", "+", "-", "@", "\t", "\r"])
+def test_a_text_cell_that_a_spreadsheet_would_run_gets_a_quote(lead, tmp_path):
+    report = make_report(results=(Measurement("note", f"{lead}1+1", "", 1, None),))
+    write_reports([str(tmp_path / "r.csv")], [report])
+    assert csv_rows(tmp_path / "r.csv")[1][3] == f"'{lead}1+1"
+
+
+def test_numbers_stay_numbers(tmp_path):
+    report = make_report(results=(Measurement("neg", -5, "", 1, None),
+                                  Measurement("small", -0.25, "", 2, None)))
+    write_reports([str(tmp_path / "r.csv")], [report])
+    assert csv_rows(tmp_path / "r.csv")[1][3:5] == ["-5", "-0.25"]
+
+
+def test_every_text_column_is_protected(tmp_path):
+    report = make_report(
+        input_path="=cmd.csv", verdict=Verdict.FAIL,
+        results=(Measurement("m", FORMULA, "", 1, None),
+                 Check("x", False, FORMULA, (), 2, None)), error="-boom")
+    write_reports([str(tmp_path / "r.csv")], [report])
+    row = csv_rows(tmp_path / "r.csv")[1]
+    assert row[0] == "'=cmd.csv" and row[3] == "'" + FORMULA
+    assert row[4] == "'" + FORMULA and row[5] == "'-boom"
+
+
+def test_json_keeps_the_raw_value(tmp_path):
+    report = make_report(results=(Measurement("m", FORMULA, "", 1, None),))
+    write_reports([str(tmp_path / "r.json")], [report])
+    assert json.loads((tmp_path / "r.json").read_text())["results"][0]["value"] == FORMULA

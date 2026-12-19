@@ -74,3 +74,17 @@ def test_unknown_extension_is_refused_and_writes_nothing(lenient, tmp_path):
         write_dataset_reports([str(tmp_path / "ok.json"), str(tmp_path / "r.xml")], lenient)
     assert not (tmp_path / "ok.json").exists()
 
+
+
+def test_a_mismatch_text_that_looks_like_a_formula_is_quoted_in_the_csv(lenient, tmp_path):
+    from dataclasses import replace
+
+    from pixlang.testing.results import Mismatch
+    images = list(lenient.images)
+    images[0] = replace(images[0], mismatches=(Mismatch("verdict", '=HYPERLINK("http://x")'),))
+    (path,) = write_dataset_reports([str(tmp_path / "r.csv")], replace(lenient, images=tuple(images)))
+    with open(path, newline="", encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
+    assert rows[1][-1] == '\'=HYPERLINK("http://x")'
+    (raw,) = write_dataset_reports([str(tmp_path / "r.json")], replace(lenient, images=tuple(images)))
+    assert json.loads(raw.read_text())["images"][0]["mismatches"][0]["message"] == '=HYPERLINK("http://x")'

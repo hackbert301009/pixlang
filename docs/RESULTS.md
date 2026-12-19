@@ -157,7 +157,9 @@ a run that did not record a name leaves the cell empty. A name that equals a
 fixed column is written as `measure_<name>`. `failed_checks` joins the message
 (or the text when there is no message) of every failed check with `; `; `error`
 holds the first line of the error message. Values are written in full
-precision, bools as `true` / `false`.
+precision, bools as `true` / `false`. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return
+(an input name, a message, a string measurement) gets a leading `'` so that
+a spreadsheet does not evaluate it; numbers are never changed.
 
 ### Text
 

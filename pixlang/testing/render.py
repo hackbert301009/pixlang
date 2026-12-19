@@ -13,6 +13,7 @@ from pixlang.executor.reports import (
     REPORT_SCHEMA,
     ReportError,
     csv_cell,
+    csv_text,
     json_value,
     plain_style,
     validate_report_spec,
@@ -152,10 +153,10 @@ def _render_csv(result: DatasetResult) -> str:
     for image in result.images:
         measures = image.measures
         writer.writerow([
-            image.sample.label, image.sample.expected.value, image.verdict.value,
+            csv_text(image.sample.label), image.sample.expected.value, image.verdict.value,
             image.outcome.value, "true" if image.matched else "false",
             *(csv_cell(measures[n]) if n in measures else "" for n in names),
-            FAILED_CHECK_SEPARATOR.join(m.message for m in image.mismatches),
+            csv_text(FAILED_CHECK_SEPARATOR.join(m.message for m in image.mismatches)),
         ])
     return out.getvalue()
 

@@ -28,6 +28,7 @@ REPORT_SCHEMA = 1
 DURATION_DIGITS = 1
 CSV_FIXED_COLUMNS = ("input", "verdict", "checks_evaluated", "failed_checks", "error")
 FAILED_CHECK_SEPARATOR = "; "
+CSV_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 NO_CHECKS_WARNING = "warning: no CHECK or ASSERT was evaluated — this PASS proves nothing"
 NAN_TEXT = "NaN"
 NOT_MEASURED_NOTE = "not measured (NaN)"
@@ -235,13 +236,25 @@ def _csv_columns(reports: Sequence[RunReport]) -> List[str]:
     return names
 
 
+def csv_text(text: str) -> str:
+    """*text* made safe to open in a spreadsheet: one that starts like a formula gets a leading quote."""
+    return "'" + text if text.startswith(CSV_FORMULA_STARTS) else text
+
+
 def csv_cell(value: Any) -> str:
-    """The text of a value in a CSV report: bools as true/false, NaN empty, huge integers by size."""
+    """The text of a value in a CSV report: bools as true/false, NaN empty, huge integers by size.
+
+    Only text is escaped; a number is written as a number, so `-5` stays one.
+    """
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float) and math.isnan(value):
         return ""
-    return int_text(value) if isinstance(value, int) else str(value)
+    if isinstance(value, int):
+        return int_text(value)
+    if isinstance(value, float):
+        return str(value)
+    return csv_text(str(value))
 
 
 def _csv_header(name: str) -> str:
@@ -256,9 +269,10 @@ def _render_csv(reports: Sequence[RunReport], as_list: bool) -> str:
                      "failed_checks", "error"])
     for report in reports:
         last = {m.name: m.value for m in report.measurements}
-        failed = FAILED_CHECK_SEPARATOR.join(c.message or c.text for c in report.failed_checks)
-        error = (report.error or "").splitlines()[0] if report.error else ""
-        writer.writerow([report.input or "", report.verdict.value, report.checks_evaluated,
+        failed = csv_text(FAILED_CHECK_SEPARATOR.join(
+            c.message or c.text for c in report.failed_checks))
+        error = csv_text((report.error or "").splitlines()[0]) if report.error else ""
+        writer.writerow([csv_text(report.input or ""), report.verdict.value, report.checks_evaluated,
                          *(csv_cell(last[n]) if n in last else "" for n in names),
                          failed, error])
     return out.getvalue()
