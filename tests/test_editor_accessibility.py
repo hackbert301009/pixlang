@@ -4,6 +4,8 @@ from __future__ import annotations
 import pytest
 from conftest import open_editor
 
+PHONE = (390, 844)
+
 SOURCE = 'ALLOC img 30 20 1 u8 90\nUSE img\n'
 
 SEPARATORS = """() => [...document.querySelectorAll('[role=separator]')].map(el => ({
@@ -50,3 +52,19 @@ def test_flow_toggle_in_the_activity_bar_is_a_pressed_button(page):
     state = toggle.get_attribute("aria-pressed")
     toggle.click()
     assert toggle.get_attribute("aria-pressed") != state
+
+
+def test_page_has_exactly_one_h1(page):
+    assert page.locator("h1").count() == 1
+    assert page.inner_text("h1").strip()
+
+
+@pytest.fixture
+def phone(chromium, serve_editor):
+    page = open_editor(chromium, serve_editor({"part.pxl": SOURCE}), "part.pxl", viewport=PHONE)
+    yield page
+    page.close()
+
+
+def test_menu_button_has_an_accessible_name_on_a_phone(phone):
+    assert phone.get_by_role("button", name="PixLang menu").count() == 1

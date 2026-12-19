@@ -809,7 +809,7 @@ button.check-row:hover { background: var(--bg-3); }
   box-shadow: var(--shadow-3);
   animation: pop 160ms var(--ease);
 }
-.dialog h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-15); font-weight: 600; }
+.dialog h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-15); font-weight: 600; }
 .dialog p { margin: 0 0 var(--sp-4); color: var(--text-2); font-size: var(--fs-13); }
 .dialog input { width: 100%; height: 34px; padding: 0 var(--sp-3); margin-bottom: var(--sp-4); border-radius: var(--r-2); border: 1px solid var(--border-2); background: var(--bg-inset); font: 400 var(--fs-13) var(--font-mono); outline: none; }
 .dialog input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
