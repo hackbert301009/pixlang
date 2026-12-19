@@ -72,6 +72,7 @@ Plugins register commands the same way through `registry.register("NAME", source
 - Call the CLI in-process through `pixlang.cli.main(argv)` with `capsys` and `monkeypatch.chdir(tmp_path)`. Keep subprocess tests for smoke checks.
 - Build files under `tmp_path` and anchor other paths on `Path(__file__)`. Tests must pass from any working directory.
 - Seed randomness (`np.random.default_rng(0)`). A test that fails sometimes is worse than none.
+- Property tests use `hypothesis` with the shared settings in `tests/strategies.py` (`property_settings`: seeded, no deadline, no example database), strategies from the same module, and bounded sizes instead of clocks. Slow fuzzers live in `scripts/fuzz/`.
 - Mark known bugs with `@pytest.mark.xfail(strict=True, reason=...)` so the fix flips the test.
 
 ## Commits and pull requests
