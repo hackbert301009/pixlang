@@ -4,9 +4,31 @@ from __future__ import annotations
 import pytest
 from conftest import open_editor
 
+MIN_TEXT_CONTRAST = 4.5
 PHONE = (390, 844)
 
 SOURCE = 'ALLOC img 30 20 1 u8 90\nUSE img\n'
+
+LUMINANCE_JS = """
+const lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; })
+  .reduce((acc, v, i) => acc + v * [.2126, .7152, .0722][i], 0);
+const rgb = css => css.match(/[\\d.]+/g).map(Number);
+"""
+
+RUN_CONTRAST = """() => {""" + LUMINANCE_JS + """
+  const over = (top, under) => {
+    const alpha = top.length > 3 ? top[3] : 1;
+    return top.slice(0, 3).map((v, i) => v * alpha + under[i] * (1 - alpha));
+  };
+  const button = document.querySelector('#btn-run');
+  const base = rgb(getComputedStyle(button).backgroundColor);
+  return [button.querySelector('span'), button.querySelector('kbd')].map(el => {
+    const bg = over(rgb(getComputedStyle(el).backgroundColor), base);
+    const fg = over(rgb(getComputedStyle(el).color), bg);
+    const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+    return (hi + .05) / (lo + .05);
+  });
+}"""
 
 SEPARATORS = """() => [...document.querySelectorAll('[role=separator]')].map(el => ({
   name: el.dataset.split,
@@ -57,6 +79,18 @@ def test_flow_toggle_in_the_activity_bar_is_a_pressed_button(page):
 def test_page_has_exactly_one_h1(page):
     assert page.locator("h1").count() == 1
     assert page.inner_text("h1").strip()
+
+
+def test_run_button_text_has_aa_contrast(page):
+    for ratio in page.evaluate(RUN_CONTRAST):
+        assert ratio >= MIN_TEXT_CONTRAST
+
+
+def test_run_button_stays_readable_while_hovered(page):
+    page.hover("#btn-run")
+    page.wait_for_timeout(250)
+    for ratio in page.evaluate(RUN_CONTRAST):
+        assert ratio >= MIN_TEXT_CONTRAST
 
 
 @pytest.fixture
