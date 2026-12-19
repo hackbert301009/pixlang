@@ -35,6 +35,7 @@ Format: [Semantic Versioning](https://semver.org)
 - A per-image size limit (64 Mpx / 512 MiB, lower in the editor) applies to `ALLOC`, `ZEROS`, `RESIZE`, `RESIZE_PERCENT`, `ROTATE`, `PAD`, `WARP_PERSPECTIVE`, `CONVERT_DEPTH`, `LOAD` and `LOAD_GLOB`; PNG, JPEG, GIF and BMP headers are checked before decoding. `Executor(array_limits=ArrayLimits(...))` changes it.
 
 ### Fixed
+- `FOR` with a fractional `STEP` no longer drifts (`FOR i = 0 TO 0.3 STEP 0.1` ran three times instead of four): the iteration count is computed up front and each value is `start + k * STEP`. A step too small to change the start is an error instead of a loop that never advances.
 - `//` and `%` of an integer buffer by zero silently gave 0; they now raise `division by zero` like the scalar operators (float buffers keep `inf` / `nan`).
 - Comparing two strings no longer converts both to numbers: `"1.0" == "1"`, `"10" < "9"`, `"inf" == "Infinity"` and `"1_0" == "10"` now compare as text. A string against a number still coerces, but only plain ASCII decimal or float text (no underscores, `inf`/`nan`, or non-ASCII digits).
 - A pointer taken from a pointer (`&p[1:2, 1:2]`) now follows the buffer's lifetime: after `FREE`, re-`ALLOC` or `BUF` over it, using it is a use-after-free / dangling-pointer error. `WITH *p` whose body frees or replaces the buffer raises instead of writing into the old array.

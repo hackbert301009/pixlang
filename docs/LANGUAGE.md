@@ -371,6 +371,12 @@ END
   loop ends and never clobbers an outer variable of the same name.
 * The `WHILE` / `FOR` cap is `[run] max_loop_iterations` in `pixlang.toml`
   or `Executor(max_loop_iterations=...)`; exceeding it raises an error.
+* `FOR` works out how many values it visits before the first pass and takes
+  each as `start + k * STEP`, so `FOR i = 0 TO 0.3 STEP 0.1` runs four times
+  (the stop value counts when it is reached within a relative 1e-9). Integer
+  bounds and step give integers. A step too small to change the start
+  (`FOR i = 1e16 TO 1e16 + 3`) is an error, and a count above the cap fails
+  before the body runs.
 * `BREAK` / `CONTINUE` outside a loop is a syntax error.
 
 ## 6. Functions

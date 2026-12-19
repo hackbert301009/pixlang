@@ -113,6 +113,10 @@ if TYPE_CHECKING:
 
 
 # Statements whose bare words may name an image property (``width``, ...)
+# Relative slack when FOR decides whether the stop value is reached, so
+# FOR i = 0 TO 0.3 STEP 0.1 includes 0.3 although 0.3 / 0.1 is 2.9999999999999996.
+FOR_STOP_TOLERANCE = 1e-9
+
 SUBJECT_STATEMENTS = ("assert", "check", "measure")
 
 # Legacy ASSERT subjects measured on the current image
@@ -595,20 +599,35 @@ class Executor:
         if step == 0:
             raise self._error("[FOR] STEP must not be 0", stmt)
         cap = self.max_loop_iterations or self.DEFAULT_MAX_LOOP_ITERATIONS
+        count = self._for_count(start, stop, step, stmt)
+        if count > cap:
+            raise self._error(f"[FOR] loop exceeded {cap} iterations", stmt)
         with self._loop_scope() as scope:
-            i, n = start, 0
-            while (i <= stop) if step > 0 else (i >= stop):
-                n += 1
-                if n > cap:
-                    raise self._error(f"[FOR] loop exceeded {cap} iterations", stmt)
-                scope[stmt.var_name] = i
+            for k in range(count):
+                # start + k*step, not a running sum, so rounding errors do not pile up
+                value = start if k == 0 else start + k * step
+                if (value > stop) if step > 0 else (value < stop):
+                    value = stop    # the tolerance admitted it, so it is the stop value
+                scope[stmt.var_name] = value
                 try:
                     self._exec_block(stmt.body)
                 except _BreakSignal:
                     break
                 except _ContinueSignal:
                     pass
-                i = i + step
+
+    def _for_count(self, start, stop, step, node) -> int:
+        """How many values FOR visits; stop is inclusive up to a rounding tolerance."""
+        if start + step == start:
+            raise self._error(f"[FOR] STEP is too small to change {start!r}", node)
+        if isinstance(start, int) and isinstance(stop, int) and isinstance(step, int):
+            return max(0, (stop - start) // step + 1)
+        span = (stop - start) / step
+        if span != span or span < 0:        # NaN bounds and empty ranges run zero times
+            return 0
+        if span == math.inf:
+            return sys.maxsize
+        return int(span + FOR_STOP_TOLERANCE * max(1.0, span)) + 1
 
     def _number(self, v: Any, what: str, node: Any):
         v = memory.to_python(v)
