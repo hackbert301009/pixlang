@@ -472,6 +472,7 @@ including file, as before.
 | LNK008 | error    | imported name is not exported |
 | LNK009 | error    | command FUNC used in an expression |
 | LNK010 | error    | undefined function / unknown module member |
+| LNK016 | error    | import or INCLUDE chain nested more than 100 files deep |
 | LNK011 | warning  | unknown command (not a FUNC, not registered) |
 | LNK012 | warning  | FUNC shadows a registered command |
 | LNK013 | warning  | unused import |
