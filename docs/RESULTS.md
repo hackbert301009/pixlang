@@ -109,6 +109,7 @@ runs, one CSV with a row per input, one text file with every summary. For
   "input": null,
   "verdict": "PASS",
   "duration_ms": 12.3,
+  "checks_evaluated": 1,
   "results": [
     {"name": "width_mm", "value": 15.01, "unit": "mm", "line": 12, "file": null}
   ],
@@ -127,6 +128,7 @@ runs, one CSV with a row per input, one text file with every summary. For
 | `input` | the batch input file, `null` for `run` |
 | `verdict` | `"PASS"`, `"FAIL"` or `"ERROR"` |
 | `duration_ms` | wall time of the run, one decimal |
+| `checks_evaluated` | how many `CHECK` and `ASSERT` statements were reached (a passed `ASSERT` is counted although it leaves no entry in `checks[]`); 0 means the PASS rests on no evidence |
 | `results[]` | every `MEASURE` in execution order: `name`, `value` (number, bool or string; `null` for NaN or infinity), `unit` (`null` when none), `line` |
 | `checks[]` | every `CHECK`, failed `ASSERT` and `VERDICT FAIL` in execution order: `text` (the condition as written, `VERDICT FAIL` for a forced reject), `passed`, `message` (interpolated; `null` when the check passed or has none), `operands` (the evaluated comparison operands, `[]` for a condition that is not a comparison), `line` |
 | `error` | the error message of an `ERROR` run, otherwise `null` |
@@ -139,7 +141,7 @@ of these objects.
 ### CSV
 
 One row per run (a batch has one row per input). Columns:
-`input,verdict,<measure names...>,failed_checks,error`. The measure columns are
+`input,verdict,checks_evaluated,<measure names...>,failed_checks,error`. The measure columns are
 the union of the measure names over all rows, in the order they first appear;
 a run that did not record a name leaves the cell empty. A name that equals a
 fixed column is written as `measure_<name>`. `failed_checks` joins the message
@@ -155,7 +157,14 @@ The console summary, one block per input.
 
 Every `run` ends with the same summary the text report contains: one line per
 measurement (`width_mm  15.0123 mm`, six significant digits) and per check
-(`✓` or `✗` with message and values), then `Verdict: PASS|FAIL|ERROR`. Colours
+(`✓` or `✗` with message and values), then `Verdict: PASS|FAIL|ERROR (N checks)`.
+When the verdict is PASS and no `CHECK` or `ASSERT` was evaluated (none in the
+program, or all of them inside branches that did not run) a second line says
+`warning: no CHECK or ASSERT was evaluated — this PASS proves nothing`.
+`--require-checks N` on `run` and `batch` turns a PASS with fewer than N
+evaluated checks into an ERROR (exit 2, the message names both numbers); a
+rejected part stays FAIL. A measurement that is NaN is printed as `NaN` with a
+`!` note, written as `null` in JSON and as an empty CSV cell. Colours
 are used only on a terminal and never when `NO_COLOR` is set. Errors are
 explained on stderr as before.
 

@@ -4,6 +4,7 @@ from inspection_data import BAR_PIPELINE, LENIENT_PIPELINE, make_bars, write_pip
 
 from pixlang.executor.results import Verdict
 from pixlang.testing import DatasetError, Outcome, assert_inspection, format_console, run_dataset
+from pixlang.testing.results import KIND_NO_CHECKS
 
 
 @pytest.fixture
@@ -142,3 +143,15 @@ def test_the_measures_of_a_run_are_kept(bars):
     result = run_dataset(BAR_PIPELINE, bars)
     widths = {i.sample.name: i.measures["width_px"] for i in result.images}
     assert widths["bar_00_w48.png"] == 48 and widths["bar_03_w72.png"] == 72
+
+
+def test_an_image_whose_run_evaluated_no_check_is_a_mismatch(bars, tmp_path):
+    pipeline = write_pipeline(tmp_path, "LOAD $input\nIF 0 == 1\n  CHECK 1 == 1\nENDIF\n")
+    result = run_dataset(pipeline, bars)
+    assert result.exit_code == 1
+    accepted = [i for i in result.images if i.verdict is Verdict.PASS]
+    assert accepted and all(KIND_NO_CHECKS in [m.kind for m in i.mismatches] for i in accepted)
+    assert not any(m.kind == KIND_NO_CHECKS for i in result.images
+                   if i.verdict is not Verdict.PASS for m in i.mismatches)
+    allowed = run_dataset(pipeline, bars, allow_no_checks=True)
+    assert not any(m.kind == KIND_NO_CHECKS for i in allowed.images for m in i.mismatches)

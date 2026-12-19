@@ -68,6 +68,12 @@ def _add_report_option(p: argparse.ArgumentParser) -> None:
                         "path write one file per input")
 
 
+def _add_require_checks_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--require-checks", type=int, default=0, metavar="N",
+                   help="Make a PASS with fewer than N evaluated CHECK/ASSERT statements an ERROR "
+                        "(exit 2): a branch that skipped the checks must not accept the part")
+
+
 def _add_var_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--var", action="append", default=[], metavar="KEY=VALUE",
                    help="Set a pipeline variable (repeatable); overrides pixlang.toml")
@@ -78,6 +84,8 @@ def _add_test_options(p: argparse.ArgumentParser) -> None:
                    help="Folder with pass/ (must pass) and fail/ (must be rejected) images")
     p.add_argument("--input-var", default="input", metavar="NAME",
                    help="Variable that receives each image path (default: input)")
+    p.add_argument("--allow-no-checks", action="store_true",
+                   help="Do not treat an image whose run evaluated no CHECK or ASSERT as a mismatch")
     p.add_argument("--expect", metavar="FILE",
                    help="CSV input,measure,expected,tol pinning measurements per image")
     p.add_argument("--repeat", type=int, default=1, metavar="N",
@@ -104,10 +112,12 @@ def main(argv=None):
     rp = sub.add_parser("run",      help="Execute a .pxl pipeline")
     _add_run_options(rp)
     _add_report_option(rp)
+    _add_require_checks_option(rp)
 
     bp = sub.add_parser("batch",    help="Run a LOAD_GLOB pipeline once per matched file")
     _add_run_options(bp)
     _add_report_option(bp)
+    _add_require_checks_option(bp)
 
     tp = sub.add_parser("test", help="Check a pipeline against a pass/ and fail/ image dataset")
     _add_run_options(tp)
@@ -234,7 +244,7 @@ def _cmd_run(args, force_batch: bool = False):
         report_for,
         validate_report_spec,
     )
-    from pixlang.executor.results import EXIT_ERROR, exit_code
+    from pixlang.executor.results import EXIT_ERROR, enforce_required_checks, exit_code
 
     path = _require_file(args.file, EXIT_ERROR)
     cfg  = load_config(path)
@@ -264,7 +274,7 @@ def _cmd_run(args, force_batch: bool = False):
         print("  Mode      : batch\n")
         runner = BatchRunner(pipeline, registry, verbose=verbose,
                              plugin_loader=loader, pipeline_path=path,
-                             variables=variables)
+                             variables=variables, require_checks=args.require_checks)
         try:
             runner.run()
         except Exception as e:      # CLI boundary: any failure becomes an exit code
@@ -289,7 +299,9 @@ def _cmd_run(args, force_batch: bool = False):
         failure = e
         _print_error(_failure_message(e, verbose))
 
-    report = report_for(ex, failure)
+    report = enforce_required_checks(report_for(ex, failure), args.require_checks)
+    if failure is None and report.error:
+        _print_error(report.error)
     print()
     print(format_summary(report, Style()), end="")
     _write_reports(args.report, [report], batch=False)
@@ -322,7 +334,8 @@ def _cmd_test(args):
             golden=Path(args.golden) if args.golden else None,
             update_golden=args.update_golden, max_diff=args.max_diff,
             max_changed_pct=args.max_changed_pct,
-            artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat)
+            artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat,
+            allow_no_checks=args.allow_no_checks)
     except DatasetError as exc:
         _error(str(exc), EXIT_ERROR)
     print(format_console(result, Style()), end="")

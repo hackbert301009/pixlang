@@ -25,6 +25,7 @@ from pixlang.testing.results import (
     KIND_ERROR,
     KIND_GOLDEN,
     KIND_MEASURE,
+    KIND_NO_CHECKS,
     KIND_REPEAT,
     KIND_UNKNOWN_MEASURE,
     KIND_VERDICT,
@@ -58,7 +59,7 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 max_diff: int = 0,
                 max_changed_pct: float = 0.0,
                 artifacts: Optional[Path] = None,
-                repeat: int = 1) -> DatasetResult:
+                repeat: int = 1, allow_no_checks: bool = False) -> DatasetResult:
     """Run *pipeline* once per image of *dataset* and judge each verdict against its folder.
 
     Every run gets a new executor, so nothing leaks from one image to the next.
@@ -101,6 +102,9 @@ def run_dataset(pipeline: Path, dataset: Path, *,
         runs = [execute(sample) for _ in range(repeat)]
         first = runs[0]
         mismatches = _verdict_mismatches(sample, first.report)
+        if (not allow_no_checks and first.report.verdict is Verdict.PASS
+                and first.report.checks_evaluated == 0):
+            mismatches.append(Mismatch(KIND_NO_CHECKS, NO_CHECKS_MESSAGE))
         for row in expectations:
             if row.applies_to(sample) and first.report.verdict is not Verdict.ERROR:
                 mismatches += _check_expectation(row, first.report)
@@ -120,6 +124,10 @@ def run_dataset(pipeline: Path, dataset: Path, *,
         images.append(ImageResult(sample, first.report, tuple(mismatches), stability,
                                   golden_status))
     return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written))
+
+
+NO_CHECKS_MESSAGE = ("no CHECK or ASSERT was evaluated, so this PASS proves nothing "
+                     "(--allow-no-checks accepts it)")
 
 
 def _require_distinct_stems(samples: Sequence[Sample]) -> None:

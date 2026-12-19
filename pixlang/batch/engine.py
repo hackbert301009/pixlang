@@ -16,7 +16,7 @@ from typing import Any, Iterator, List, Optional
 
 from pixlang.commands.batchio import expand_pattern, update_batch_ctx
 from pixlang.executor.reports import format_operands, report_for
-from pixlang.executor.results import RunReport, Verdict, exit_code
+from pixlang.executor.results import RunReport, Verdict, enforce_required_checks, exit_code
 
 
 def iter_commands(nodes: Any) -> Iterator[Any]:
@@ -99,7 +99,8 @@ class BatchRunner:
     """
 
     def __init__(self, pipeline, registry, verbose=False, plugin_loader=None,
-                 pipeline_path=None, variables: Optional[dict] = None, stream=None):
+                 pipeline_path=None, variables: Optional[dict] = None, stream=None,
+                 require_checks: int = 0):
         self.pipeline       = pipeline
         self.registry       = registry
         self.verbose        = verbose
@@ -107,6 +108,7 @@ class BatchRunner:
         self.pipeline_path  = Path(pipeline_path) if pipeline_path else None
         self.variables      = dict(variables or {})
         self.stream         = stream
+        self.require_checks = require_checks
         self.reports: List[RunReport] = []
         self.model_sessions: dict = {}   # shared, so a model is loaded once per batch
 
@@ -155,7 +157,7 @@ class BatchRunner:
         if not find_glob_commands(self.pipeline):
             ex = self._executor()
             ex.run(self.pipeline)
-            self.reports.append(ex.report())
+            self.reports.append(enforce_required_checks(ex.report(), self.require_checks))
             return {"total": 1, "ok": 1, "failed": 0, "files": []}
 
         batch_files = self.discover()
@@ -184,7 +186,8 @@ class BatchRunner:
                 failure = e
                 results["failed"] += 1
                 results["files"].append({"path": str(file_path), "ok": False, "error": str(e)})
-            report = report_for(ex, failure, input_path=str(file_path))
+            report = enforce_required_checks(report_for(ex, failure, input_path=str(file_path)),
+                                    self.require_checks)
             self.reports.append(report)
             print(self._file_line(report, label, st), file=out)
 
@@ -196,7 +199,8 @@ class BatchRunner:
     @staticmethod
     def _file_line(report: RunReport, label: str, st) -> str:
         if report.verdict is Verdict.PASS:
-            return f"  {st.green}✓{st.reset}  PASS   {label}"
+            note = "" if report.checks_evaluated else f"  {st.yellow}(no check evaluated){st.reset}"
+            return f"  {st.green}✓{st.reset}  PASS   {label}{note}"
         if report.verdict is Verdict.ERROR:
             first = (report.error or "").splitlines()[0] if report.error else ""
             return f"  {st.yellow}✗{st.reset}  ERROR  {label}  → {first}"

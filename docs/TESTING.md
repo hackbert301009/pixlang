@@ -66,7 +66,7 @@ operands, or the error.
 | Code | Meaning |
 |------|---------|
 | 0 | every image got its expected verdict and every other check below passed |
-| 1 | at least one mismatch: false accept or reject, a measurement outside its tolerance, a golden image that differs, a result that is not repeatable |
+| 1 | at least one mismatch: false accept or reject, an image whose run evaluated no `CHECK` or `ASSERT` (`no_checks`; `--allow-no-checks` accepts it), a measurement outside its tolerance, a golden image that differs, a result that is not repeatable |
 | 2 | an image ended in `ERROR`, a measurement named in `--expect` was never recorded, or the test cannot run (no dataset, missing `pass/` or `fail/`, no images, a bad expectation file, an unknown report format) |
 
 ## Pinning measurements: `--expect`
@@ -179,7 +179,7 @@ a measure named like a fixed column becomes `measure_<name>`).
 | `images[].expected`, `verdict` | `PASS` or `FAIL`; the verdict may also be `ERROR` |
 | `images[].outcome` | `true_accept`, `true_reject`, `false_accept`, `false_reject` or `error` |
 | `images[].measures` | name to value of the first run (`null` for NaN or infinity) |
-| `images[].mismatches[]` | `kind` (`verdict`, `error`, `measure`, `unknown_measure`, `golden`, `repeat`) and `message` |
+| `images[].mismatches[]` | `kind` (`verdict`, `error`, `measure`, `unknown_measure`, `golden`, `repeat`, `no_checks`) and `message` |
 | `images[].repeat` | `null` without `--repeat`; otherwise `runs`, `deterministic`, `verdicts`, `image_stable` and `unstable[]` with `name`, `values`, `min`, `max`, `range`, `stdev` (`null` for non-numeric values) |
 | `images[].golden` | `null` without `--golden`; `matched`, `created`, `updated`, `unchanged` or `failed` |
 

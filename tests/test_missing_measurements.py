@@ -126,7 +126,7 @@ def test_cli_reports_a_missing_measurement_as_fail_and_csv_cell_is_empty(flat_pn
     out = capsys.readouterr().out
     assert stop.value.code == 1
     assert "NaN" in out and "not measured" in out
-    assert (tmp_path / "r.csv").read_text().splitlines()[1].split(",")[2] == ""
+    assert (tmp_path / "r.csv").read_text().splitlines()[1].split(",")[3] == ""
     assert json.loads((tmp_path / "r.json").read_text())["results"][0]["value"] is None
 
 

@@ -195,6 +195,7 @@ class Executor:
             "buffer_gen":  {},   # slot -> generation counter
             "buffer_freed": {},  # slot -> line where it was FREEd
             "results":     [],   # MEASURE / CHECK records, in execution order
+            "checks_evaluated": 0,   # CHECK and ASSERT statements reached, passed or not
         }
         self.context["buffers"] = self.context["checkpoints"]
         if path_guard is not None:
@@ -268,7 +269,8 @@ class Executor:
             pipeline=entry or "<memory>", input=input_path,
             verdict=verdict_of(self.context["results"], error),
             duration_ms=self.duration_ms, results=self.results,
-            error=None if error is None else str(error))
+            error=None if error is None else str(error),
+            checks_evaluated=self.context["checks_evaluated"])
 
     def _record(self, result: Result) -> None:
         self.context["results"].append(result)
@@ -917,6 +919,7 @@ class Executor:
                                          line=stmt.line, file=stmt.file),
                           right=stmt.expected, line=stmt.line, col=stmt.col, file=stmt.file)
         passed, operands, unusable = self._judge(cond, stmt)
+        self.context["checks_evaluated"] += 1
         comparison = isinstance(cond, Binary) and cond.op in memory._COMPARE
         actual = operands[0] if comparison else None
         if comparison:
@@ -962,6 +965,7 @@ class Executor:
 
     def _do_check(self, stmt: CheckStmt) -> None:
         passed, operands, unusable = self._judge(stmt.cond, stmt)
+        self.context["checks_evaluated"] += 1
         message = None
         if not passed:
             message = interpolate(stmt.message, self._lookup, short_repr) or None

@@ -18,8 +18,9 @@ from pixlang.parser import PixAssertionError
 
 REPORT_SCHEMA = 1
 DURATION_DIGITS = 1
-CSV_FIXED_COLUMNS = ("input", "verdict", "failed_checks", "error")
+CSV_FIXED_COLUMNS = ("input", "verdict", "checks_evaluated", "failed_checks", "error")
 FAILED_CHECK_SEPARATOR = "; "
+NO_CHECKS_WARNING = "warning: no CHECK or ASSERT was evaluated — this PASS proves nothing"
 NAN_TEXT = "NaN"
 NOT_MEASURED_NOTE = "not measured (NaN)"
 
@@ -78,7 +79,10 @@ def format_summary(report: RunReport, style: Optional[Style] = None) -> str:
         else:
             lines.append(f"  {style.paint('✗', 'red')}  {_failure_text(result)}")
     verdict = style.paint(report.verdict.value, _VERDICT_COLOUR[report.verdict], "bold")
-    lines.append(f"  Verdict: {verdict}")
+    plural = "" if report.checks_evaluated == 1 else "s"
+    lines.append(f"  Verdict: {verdict} ({report.checks_evaluated} check{plural})")
+    if report.verdict is Verdict.PASS and report.checks_evaluated == 0:
+        lines.append("  " + style.paint(NO_CHECKS_WARNING, "yellow"))
     return "\n".join(lines) + "\n"
 
 
@@ -170,6 +174,7 @@ def report_dict(report: RunReport) -> Dict[str, Any]:
         "duration_ms": round(report.duration_ms, DURATION_DIGITS),
         "results": [{"name": m.name, "value": _json_value(m.value), "unit": m.unit or None,
                      "line": m.line, "file": where(m)} for m in report.measurements],
+        "checks_evaluated": report.checks_evaluated,
         "checks": [{"text": c.text, "passed": c.passed, "message": c.message,
                     "operands": [_json_value(v) for v in c.operands],
                     "line": c.line, "file": where(c)} for c in report.checks],
@@ -208,12 +213,13 @@ def _render_csv(reports: Sequence[RunReport], as_list: bool) -> str:
     names = _csv_columns(reports)
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(["input", "verdict", *map(_csv_header, names), "failed_checks", "error"])
+    writer.writerow(["input", "verdict", "checks_evaluated", *map(_csv_header, names),
+                     "failed_checks", "error"])
     for report in reports:
         last = {m.name: m.value for m in report.measurements}
         failed = FAILED_CHECK_SEPARATOR.join(c.message or c.text for c in report.failed_checks)
         error = (report.error or "").splitlines()[0] if report.error else ""
-        writer.writerow([report.input or "", report.verdict.value,
+        writer.writerow([report.input or "", report.verdict.value, report.checks_evaluated,
                          *(_csv_value(last[n]) if n in last else "" for n in names),
                          failed, error])
     return out.getvalue()

@@ -56,19 +56,19 @@ def with_plugin(tmp_path, registry, source, *, trusted):
 
 
 def test_a_deterministic_pipeline_is_stable_over_many_runs(bars):
-    result = run_dataset(BAR_PIPELINE, bars, repeat=5)
+    result = run_dataset(BAR_PIPELINE, bars, repeat=5, allow_no_checks=True)
     assert result.ok
     repeat = result.images[0].repeat
     assert repeat.runs == 5 and repeat.deterministic and repeat.unstable == ()
 
 
 def test_single_run_has_no_repeat_section(bars):
-    assert run_dataset(BAR_PIPELINE, bars).images[0].repeat is None
+    assert run_dataset(BAR_PIPELINE, bars, allow_no_checks=True).images[0].repeat is None
 
 
 def test_random_measure_fails_the_test_with_spread(tmp_path, registry, bars):
     pipeline, loader = with_plugin(tmp_path, registry, MEASURE_JITTER, trusted=True)
-    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=6)
+    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=6, allow_no_checks=True)
     assert result.exit_code == 1
     image = result.images[0]
     assert [m.kind for m in image.mismatches] == [KIND_REPEAT]
@@ -82,7 +82,7 @@ def test_random_measure_fails_the_test_with_spread(tmp_path, registry, bars):
 
 def test_a_varying_final_image_is_reported(tmp_path, registry, bars):
     pipeline, loader = with_plugin(tmp_path, registry, "LOAD $input\nNOISY_IMAGE\n", trusted=True)
-    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=3)
+    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=3, allow_no_checks=True)
     assert result.exit_code == 1
     assert not result.images[0].repeat.image_stable
     assert "final image varied" in result.images[0].mismatches[0].message
@@ -90,7 +90,7 @@ def test_a_varying_final_image_is_reported(tmp_path, registry, bars):
 
 def test_untrusted_plugin_is_not_loaded_so_its_commands_are_unknown(tmp_path, registry, bars):
     pipeline, loader = with_plugin(tmp_path, registry, MEASURE_JITTER, trusted=False)
-    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=2)
+    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=2, allow_no_checks=True)
     assert result.exit_code == 2
     assert result.images[0].mismatches[0].kind == KIND_ERROR
     assert "JITTER_WIDTH" in result.images[0].mismatches[0].message
@@ -100,11 +100,11 @@ def test_every_run_starts_with_a_fresh_context(tmp_path, registry):
     bars = make_bars(tmp_path / "bars", good=(60, 61), bad=(48,))
     pipeline, loader = with_plugin(
         tmp_path, registry, "LOAD $input\nPROBE\nMEASURE probe $probe\n", trusted=True)
-    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=3)
+    result = run_dataset(pipeline, bars, plugin_loader=loader, registry=registry, repeat=3, allow_no_checks=True)
     assert [i.measures["probe"] for i in result.images] == [1, 1, 1]
     assert result.images[0].repeat.deterministic
 
 
 def test_repeat_must_be_positive(bars):
     with pytest.raises(DatasetError, match="--repeat"):
-        run_dataset(BAR_PIPELINE, bars, repeat=0)
+        run_dataset(BAR_PIPELINE, bars, repeat=0, allow_no_checks=True)
