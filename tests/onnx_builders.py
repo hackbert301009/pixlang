@@ -69,3 +69,17 @@ def endless_loop(path: Path, trips: int = 2 ** 40) -> Path:
     model = helper.make_model(
         graph, opset_imports=[helper.make_opsetid("", demo.OPSET)], ir_version=demo.IR_VERSION)
     return save(model, path)
+
+
+def amplifier(path: Path, dims=(1, 3, 20000, 20000)) -> Path:
+    """A tiny model whose single ConstantOfShape node produces an enormous output."""
+    shape = onnx.numpy_helper.from_array(np.array(dims, np.int64))
+    zero = onnx.numpy_helper.from_array(np.zeros(1, np.float32))
+    graph = helper.make_graph(
+        [helper.make_node("Constant", [], ["shape"], value=shape),
+         helper.make_node("ConstantOfShape", ["shape"], ["output0"], value=zero)], "amplifier",
+        [helper.make_tensor_value_info("images", onnx.TensorProto.FLOAT, list(demo.INPUT_SHAPE))],
+        [helper.make_tensor_value_info("output0", onnx.TensorProto.FLOAT, None)])
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", demo.OPSET)], ir_version=demo.IR_VERSION)
+    return save(model, path)

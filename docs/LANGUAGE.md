@@ -989,3 +989,21 @@ every image of a batch; it is loaded again when the file changes. No model is
 shipped with PixLang. `python scripts/make_demo_onnx.py models/demo.onnx`
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
+
+**A model is code, not data.** onnxruntime executes the graph, so run only
+models you trust. What PixLang bounds: the model path is confined to the
+workspace in the editor; a model whose *declared* output shape already needs
+more than the per-array limit (64 Mpx values / 512 MiB, lower in the editor)
+is refused before it runs; the labels file may hold at most 1 MiB and 10 000
+lines; the editor's time limit stops a model between nodes and inside `Loop`
+iterations (`RunOptions.terminate`). What it does not bound: memory that a
+model allocates *during* the run for tensors whose size depends on the input
+or is not declared (an `Expand`, `ConstantOfShape` or `Tile` feeding a
+reduction), and the time a single huge node takes before the stop is seen.
+onnxruntime offers no per-run memory limit, and `RLIMIT_AS` is process-wide, so
+a hostile model can still use a lot of memory. External weights
+(`external_data` locations) are resolved by onnxruntime: releases before 1.24.1
+follow `..` and absolute locations out of the model's folder (checked against
+1.19.2, 1.21.1, 1.22.1 and 1.23.2; 1.24.1 and later reject them). onnxruntime 1.24.1 and later need Python 3.11 or newer, so on
+Python 3.9 and 3.10 only the unpatched releases can be installed: do not
+load models from untrusted sources there.

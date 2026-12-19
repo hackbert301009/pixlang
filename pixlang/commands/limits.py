@@ -90,6 +90,16 @@ def check_blob_count(cmd: str, count: int) -> None:
                  f"first or raise min_area so noise is not counted as blobs")
 
 
+def check_elements(cmd: str, what: str, count: int, itemsize: int) -> None:
+    """Raise when *count* elements of *itemsize* bytes would exceed the per-array limits."""
+    limits = _current.get()
+    nbytes = int(count) * int(itemsize)
+    if count > limits.max_pixels or nbytes > limits.max_bytes:
+        raise CommandError(
+            cmd, f"{what} would hold {int(count):,} values ({nbytes / MIB:,.0f} MiB), more than the "
+                 f"limit of {limits.max_pixels:,} values / {limits.max_bytes // MIB} MiB per array")
+
+
 def check_image_file(cmd: str, path: str) -> None:
     """Reject an oversized image from its header, before the decoder allocates it."""
     size = read_image_size(path)

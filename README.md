@@ -239,6 +239,14 @@ Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}`
 image's metadata; the image itself is unchanged. It needs onnxruntime, which
 is not installed by default: `pip install "pixlang[ml]"`.
 
+A model is code, so run only models you trust (details and what is bounded in
+[docs/LANGUAGE.md](docs/LANGUAGE.md#models-and-files)). onnxruntime before
+1.24.1 lets a model's external-weights path leave its folder; 1.24.1 and later
+reject that but need Python 3.11+, so the `ml` extra installs the patched
+release there and an older, unpatched one on Python 3.9 and 3.10. Checked by
+loading a model with an escaping path: 1.19.2, 1.21.1, 1.22.1 and 1.23.2 load
+it, 1.24.1 and later refuse it; 1.24.0 was not tested.
+
 ```
 LOAD "frame.jpg"
 INFER "yolov8n.onnx" 0.30 0.45 "coco.names"   # model [conf] [iou] [labels file]
