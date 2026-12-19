@@ -8,7 +8,7 @@ Commands:
                           [--report FILE ...]
     batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
                           [--report FILE ...]
-    test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
+    test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--follow-symlinks]
                           [--var k=v ...] [--report FILE ...] [--trust-plugins]
     lint     pipeline.pxl
     watch    pipeline.pxl [--verbose] [--interval 0.5] [--trust-plugins] [--var k=v ...]
@@ -82,6 +82,8 @@ def _add_test_options(p: argparse.ArgumentParser) -> None:
                    help="CSV input,measure,expected,tol pinning measurements per image")
     p.add_argument("--repeat", type=int, default=1, metavar="N",
                    help="Run every image N times and require identical results")
+    p.add_argument("--follow-symlinks", action="store_true",
+                   help="Accept dataset files that are links to files outside the dataset")
     p.add_argument("--golden", metavar="DIR", help="Compare each final image with a stored PNG")
     p.add_argument("--update-golden", action="store_true",
                    help="Write the golden images instead of comparing")
@@ -322,7 +324,8 @@ def _cmd_test(args):
             golden=Path(args.golden) if args.golden else None,
             update_golden=args.update_golden, max_diff=args.max_diff,
             max_changed_pct=args.max_changed_pct,
-            artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat)
+            artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat,
+            follow_symlinks=args.follow_symlinks)
     except DatasetError as exc:
         _error(str(exc), EXIT_ERROR)
     print(format_console(result, Style()), end="")

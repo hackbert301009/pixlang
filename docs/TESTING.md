@@ -7,6 +7,7 @@ OpenCV build that flips a verdict fails the build instead of reaching the line.
 
 ```
 pixlang test PIPELINE --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
+                      [--follow-symlinks]
                       [--var k=v] [--report FILE] [--trust-plugins] [--input-var NAME]
 ```
 
@@ -32,6 +33,14 @@ ASSERT $blobs_n == 1 "expected one part, found $blobs_n"
 MEASURE width_px (blobs[0, 2]) px
 CHECK 58 <= $width_px <= 62 "width $width_px px is out of tolerance"
 ```
+
+A symbolic link inside `pass/` or `fail/` is listed, labelled and matched by
+`--expect` and `--golden` under its own name, not its target's. A link whose
+target lies outside the dataset folder is an error (exit 2) naming the file,
+so a planted link cannot pull arbitrary files into a run; pass
+`--follow-symlinks` to accept such links. File names must be valid UTF-8.
+`--repeat N` keeps the first run's final image and a hash of the others, so
+memory does not grow with N.
 
 Every image gets a fresh executor: no variable, buffer or result survives from
 one image to the next. `--var` and `pixlang.toml` variables apply to all of

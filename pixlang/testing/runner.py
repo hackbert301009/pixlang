@@ -60,7 +60,8 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 max_diff: int = 0,
                 max_changed_pct: float = 0.0,
                 artifacts: Optional[Path] = None,
-                repeat: int = 1) -> DatasetResult:
+                repeat: int = 1,
+                follow_symlinks: bool = False) -> DatasetResult:
     """Run *pipeline* once per image of *dataset* and judge each verdict against its folder.
 
     Every run gets a new executor, so nothing leaks from one image to the next.
@@ -69,7 +70,7 @@ def run_dataset(pipeline: Path, dataset: Path, *,
     if repeat < 1:
         raise DatasetError(f"--repeat must be at least 1, got {repeat}")
     pipeline = Path(pipeline)
-    samples = collect_samples(dataset)
+    samples = collect_samples(dataset, follow_symlinks=follow_symlinks)
     expectations: List[Expectation] = []
     if expect is not None:
         expectations = load_expectations(expect)

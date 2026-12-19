@@ -142,3 +142,37 @@ def test_the_measures_of_a_run_are_kept(bars):
     result = run_dataset(BAR_PIPELINE, bars)
     widths = {i.sample.name: i.measures["width_px"] for i in result.images}
     assert widths["bar_00_w48.png"] == 48 and widths["bar_03_w72.png"] == 72
+
+
+def link_into(bars, target, name):
+    link = bars / "pass" / name
+    link.symlink_to(target)
+    return link
+
+
+def test_a_symlinked_sample_keeps_the_name_it_has_in_the_dataset(tmp_path):
+    bars = make_bars(tmp_path / "bars", good=(60,), bad=())
+    link_into(bars, bars / "pass" / "bar_00_w60.png", "alias.png")
+    result = run_dataset(BAR_PIPELINE, bars)
+    assert [i.sample.label for i in result.images] == ["pass/alias.png", "pass/bar_00_w60.png"]
+
+
+def test_a_symlink_leaving_the_dataset_is_an_error_unless_allowed(tmp_path):
+    bars = make_bars(tmp_path / "bars", good=(60,), bad=())
+    outside = make_bars(tmp_path / "other", good=(62,), bad=())
+    link_into(bars, outside / "pass" / "bar_00_w62.png", "alias.png")
+    with pytest.raises(DatasetError, match="alias.png.*outside the dataset.*--follow-symlinks"):
+        run_dataset(BAR_PIPELINE, bars)
+    result = run_dataset(BAR_PIPELINE, bars, follow_symlinks=True)
+    assert [i.sample.label for i in result.images] == ["pass/alias.png", "pass/bar_00_w60.png"]
+
+
+def test_cli_follow_symlinks_flag(tmp_path, capsys):
+    from pixlang.cli import main
+    bars = make_bars(tmp_path / "bars", good=(60,), bad=())
+    outside = make_bars(tmp_path / "other", good=(62,), bad=())
+    link_into(bars, outside / "pass" / "bar_00_w62.png", "alias.png")
+    with pytest.raises(SystemExit) as refused:
+        main(["test", str(BAR_PIPELINE), "--dataset", str(bars)])
+    assert refused.value.code == 2
+    assert main(["test", str(BAR_PIPELINE), "--dataset", str(bars), "--follow-symlinks"]) is None
