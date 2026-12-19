@@ -140,6 +140,9 @@ def _session(ctx: dict, model: str):
         return cached[1], ort_errors
     options = ort.SessionOptions()
     options.log_severity_level = ORT_LOG_ERRORS_ONLY
+    # Folding runs at load time, before any output shape can be checked; older
+    # releases fold a ConstantOfShape of any size and exhaust memory right there.
+    options.add_session_config_entry("optimization.disable_specified_optimizers", "ConstantFolding")
     try:
         session = ort.InferenceSession(key, sess_options=options,
                                        providers=["CPUExecutionProvider"])
