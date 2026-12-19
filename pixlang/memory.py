@@ -244,6 +244,12 @@ def compare(op: str, a: Any, b: Any) -> Any:
         ) from None
 
 
+def _integral(v: Any) -> bool:
+    """True for integer and bool scalars and buffers: the result of // and % stays integer."""
+    dt = v.dtype if isinstance(v, (np.ndarray, np.generic)) else np.asarray(v).dtype
+    return bool(np.issubdtype(dt, np.integer) or dt == np.bool_)
+
+
 def binop(op: str, a: Any, b: Any) -> Any:
     """Arithmetic / bitwise operator with PixLang semantics."""
     if op in _COMPARE:
@@ -278,6 +284,8 @@ def binop(op: str, a: Any, b: Any) -> Any:
             dt = v.dtype if isinstance(v, (np.ndarray, np.generic)) else np.asarray(v).dtype
             if not (np.issubdtype(dt, np.integer) or dt == np.bool_):
                 raise TypeError(f"bitwise '{op}' needs integer buffers, got {dtype_name(dt)}")
+    if op in ("//", "%") and _integral(a) and _integral(b) and np.any(np.asarray(b) == 0):
+        raise ZeroDivisionError("division by zero")
     with np.errstate(all="ignore"):
         try:
             return _ARITH[op](a, b)

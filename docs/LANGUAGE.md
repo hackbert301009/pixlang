@@ -563,7 +563,9 @@ Python int operand is converted to the buffer dtype first, so `u8 250 + 10`
 is `4`, `i16 32767 + 1` is `-32768`, `u8 0x81 << 1` is `2`. Bitwise operators
 require integer buffers. Comparisons give boolean masks; a multi-element
 buffer has no truth value (use `any()` / `all()`). Shape mismatches raise a
-clear error.
+clear error. `//` and `%` of integer buffers by zero (a zero element of the
+divisor included) raise `division by zero` like the scalar operators; float
+buffers keep NumPy's `inf` / `nan`, and `/` is always a float division.
 
 ## 9. Builtin functions
 
