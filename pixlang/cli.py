@@ -68,6 +68,12 @@ def _add_report_option(p: argparse.ArgumentParser) -> None:
                         "path write one file per input")
 
 
+def _add_input_var_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--input-var", default="input", metavar="NAME",
+                   help="Variable that holds the image path: `pixlang test` sets it for each "
+                        "image, `run` records its value as the report's input (default: input)")
+
+
 def _add_require_checks_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--require-checks", type=int, default=0, metavar="N",
                    help="Make a PASS with fewer than N evaluated CHECK/ASSERT statements an ERROR "
@@ -82,8 +88,6 @@ def _add_var_option(p: argparse.ArgumentParser) -> None:
 def _add_test_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--dataset", required=True, metavar="DIR",
                    help="Folder with pass/ (must pass) and fail/ (must be rejected) images")
-    p.add_argument("--input-var", default="input", metavar="NAME",
-                   help="Variable that receives each image path (default: input)")
     p.add_argument("--allow-no-checks", action="store_true",
                    help="Do not treat an image whose run evaluated no CHECK or ASSERT as a mismatch")
     p.add_argument("--expect", metavar="FILE",
@@ -112,16 +116,19 @@ def main(argv=None):
     rp = sub.add_parser("run",      help="Execute a .pxl pipeline")
     _add_run_options(rp)
     _add_report_option(rp)
+    _add_input_var_option(rp)
     _add_require_checks_option(rp)
 
     bp = sub.add_parser("batch",    help="Run a LOAD_GLOB pipeline once per matched file")
     _add_run_options(bp)
     _add_report_option(bp)
+    _add_input_var_option(bp)
     _add_require_checks_option(bp)
 
     tp = sub.add_parser("test", help="Check a pipeline against a pass/ and fail/ image dataset")
     _add_run_options(tp)
     _add_report_option(tp)
+    _add_input_var_option(tp)
     _add_test_options(tp)
 
     lp = sub.add_parser("lint",     help="Lint a pipeline without running it")
@@ -306,7 +313,10 @@ def _cmd_run(args, force_batch: bool = False):
         failure = e
         _print_error(_failure_message(e, verbose))
 
-    report = enforce_required_checks(report_for(ex, failure), args.require_checks)
+    given = ex.context["vars"].get(args.input_var)
+    report = enforce_required_checks(
+        report_for(ex, failure, input_path=given if isinstance(given, str) and given else None),
+        args.require_checks)
     if failure is None and report.error:
         _print_error(report.error)
     print()

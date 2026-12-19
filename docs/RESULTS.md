@@ -132,7 +132,7 @@ runs, one CSV with a row per input, one text file with every summary. For
 |-------|---------|
 | `schema` | integer; incremented only when a field changes meaning or is removed |
 | `pipeline` | the pipeline path as given on the command line |
-| `input` | the batch input file, `null` for `run` |
+| `input` | the batch input file; for `run` the value of the variable `input` (`--var input=part.png`, or another name with `--input-var NAME`), `null` when it is not set |
 | `verdict` | `"PASS"`, `"FAIL"` or `"ERROR"` |
 | `duration_ms` | wall time of the run, one decimal |
 | `checks_evaluated` | how many `CHECK` and `ASSERT` statements were reached (a passed `ASSERT` is counted although it leaves no entry in `checks[]`); 0 means the PASS rests on no evidence |

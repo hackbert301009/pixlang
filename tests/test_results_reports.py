@@ -276,3 +276,23 @@ def test_require_checks_turns_a_thin_pass_into_an_error(tmp_path, capsys):
 
 def test_require_checks_does_not_hide_a_rejection(tmp_path):
     assert run_cli(tmp_path, "MEASURE w 5\nCHECK $w > 6\n", "--require-checks", "3") == 1
+
+
+def test_the_report_records_the_image_passed_in_the_input_variable(tmp_path, capsys):
+    source = 'LOAD $input\nCHECK _.width == 4\n'
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    image = tmp_path / "part.png"
+    cv2.imwrite(str(image), np.zeros((3, 4), np.uint8))
+    assert run_cli(tmp_path, source, "--var", f"input={image}",
+                   "--report", str(tmp_path / "r.json"), "--report", str(tmp_path / "r.csv"),
+                   "--report", str(tmp_path / "r.txt")) == 0
+    assert json.loads((tmp_path / "r.json").read_text())["input"] == str(image)
+    assert (tmp_path / "r.csv").read_text().splitlines()[1].startswith(str(image))
+    assert (tmp_path / "r.txt").read_text().startswith(f"Input: {image}")
+
+
+def test_the_input_variable_name_is_configurable(tmp_path):
+    source = 'SET frame "f.png"\nCHECK 1 == 1\n'
+    run_cli(tmp_path, source, "--input-var", "frame", "--report", str(tmp_path / "r.json"))
+    assert json.loads((tmp_path / "r.json").read_text())["input"] == "f.png"
