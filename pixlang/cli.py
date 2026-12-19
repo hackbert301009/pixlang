@@ -237,6 +237,7 @@ def _make_loader(args, path: Path, cfg):
 def _cmd_run(args, force_batch: bool = False):
     from pixlang import Executor, registry
     from pixlang.batch.engine import BatchRunner, find_glob_commands
+    from pixlang.commands.templates import TemplateError
     from pixlang.config import load_config
     from pixlang.executor.reports import (
         ReportError,
@@ -275,6 +276,12 @@ def _cmd_run(args, force_batch: bool = False):
         runner = BatchRunner(pipeline, registry, verbose=verbose,
                              plugin_loader=loader, pipeline_path=path,
                              variables=variables, require_checks=args.require_checks)
+        try:
+            runner.check_outputs(args.report)
+        except (ReportError, TemplateError) as exc:
+            _error(str(exc), EXIT_ERROR)
+        except (FileNotFoundError, RuntimeError):
+            pass                    # run() explains a pattern that matches nothing or is unusable
         try:
             runner.run()
         except Exception as e:      # CLI boundary: any failure becomes an exit code

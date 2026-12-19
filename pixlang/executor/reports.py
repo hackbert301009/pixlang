@@ -12,6 +12,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from pixlang._style import Style
 from pixlang.commands.confine import PathGuard
+from pixlang.commands.templates import (
+    TemplateError,
+    common_base,
+    input_fields,
+    refuse_collisions,
+    render_template,
+)
 from pixlang.executor.engine import display_value
 from pixlang.executor.results import Check, Measurement, RunReport, Verdict
 from pixlang.parser import PixAssertionError
@@ -108,16 +115,23 @@ def write_reports(specs: Iterable[str], reports: Sequence[RunReport], *, batch: 
                   guard: Optional[PathGuard] = None) -> List[Path]:
     """Write *reports* to every path in *specs*; returns what was written.
 
-    A spec holding ``{stem}``-style fields becomes one file per report;
-    otherwise all reports share the file. With a *guard*, every path is
+    A spec holding ``{stem}``-style fields becomes one file per report (two
+    reports that would share a file are refused); otherwise all reports share
+    the file. With a *guard*, every path is
     confined after the fields are filled in.
     """
     written: List[Path] = []
+    base = common_base(r.input for r in reports if r.input)
+    plans = []
     for spec in specs:
         validate_report_spec(spec)
         grouped: Dict[str, List[RunReport]] = {}
         for index, report in enumerate(reports):
-            grouped.setdefault(_expand(spec, report, index), []).append(report)
+            grouped.setdefault(_expand(spec, report, index, base), []).append(report)
+        if "{" in spec:
+            _refuse_shared_files(spec, [r.input or r.pipeline for r in reports])
+        plans.append((spec, grouped))
+    for spec, grouped in plans:
         for target, group in grouped.items():
             as_list = batch and target == spec
             text = _RENDERERS[Path(target).suffix.lower()](group, as_list)
@@ -125,17 +139,37 @@ def write_reports(specs: Iterable[str], reports: Sequence[RunReport], *, batch: 
     return written
 
 
-def _expand(spec: str, report: RunReport, index: int) -> str:
+def check_report_templates(specs: Iterable[str], inputs: Sequence[str]) -> None:
+    """Raise ReportError when a templated report path would give two *inputs* one file.
+
+    Run before a batch starts, so a collision costs no run time.
+    """
+    for spec in specs:
+        if "{" in spec:
+            _refuse_shared_files(spec, inputs)
+
+
+def _refuse_shared_files(spec: str, inputs: Sequence[str]) -> None:
+    base = common_base(inputs)
+    targets = [_expand_input(spec, source, i, base) for i, source in enumerate(inputs)]
+    try:
+        refuse_collisions(targets, inputs, spec, "Report")
+    except TemplateError as exc:
+        raise ReportError(str(exc)) from None
+
+
+def _expand(spec: str, report: RunReport, index: int, base: Optional[Path] = None) -> str:
     if "{" not in spec:
         return spec
-    source = Path(report.input if report.input else report.pipeline)
-    fields = {"name": source.stem, "stem": source.stem, "ext": source.suffix,
-              "dir": str(source.parent), "index": index, "index1": index + 1}
+    return _expand_input(spec, report.input if report.input else report.pipeline, index, base)
+
+
+def _expand_input(spec: str, source: str, index: int, base: Optional[Path]) -> str:
+    fields = input_fields(source, index, base)
     try:
-        return spec.format(**fields)
-    except (KeyError, ValueError, IndexError) as exc:
-        raise ReportError(f"Template error in report path {spec!r}: {exc}. "
-                          f"Fields: {', '.join(fields)}") from None
+        return render_template(spec, fields)
+    except TemplateError as exc:
+        raise ReportError(f"Template error in report path {spec!r}: {exc}") from None
 
 
 def write_atomic(target: str, text: str, guard: Optional[PathGuard] = None) -> Path:

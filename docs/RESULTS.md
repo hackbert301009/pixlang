@@ -95,8 +95,15 @@ never sees half a report. A pipeline cannot name a report path; only the
 command line can.
 
 In a batch, `{stem}`, `{name}` (the input file name without extension),
-`{ext}`, `{dir}`, `{index}` (zero-based) and `{index1}` in the path write one
-file per input. Without a field, the batch writes one file: a JSON array of
+`{ext}`, `{dir}`, `{parent}` (the name of the input's directory), `{path}` (the
+input's path below the common folder of the batch with separators written as
+`__`, so `in/a/x.png` is `a__x.png`), `{hash}` (the first 8 hex digits of the
+SHA-256 of the resolved input path), `{index}` (zero-based) and `{index1}` in
+the path write one file per input. Two inputs that would be written to the same
+file (`rep/{stem}.json` for `in/a/x.png` and `in/b/x.png`) are refused before
+anything runs, with exit 2 and the inputs and the shared target listed; use
+`{parent}`, `{path}` or `{hash}`. `SAVE_EACH` templates follow the same rules
+and fields. `pixlang test` writes one file per `--report` and takes no fields. Without a field, the batch writes one file: a JSON array of
 runs, one CSV with a row per input, one text file with every summary. For
 `run`, the fields refer to the pipeline file.
 
