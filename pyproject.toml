@@ -41,6 +41,7 @@ dev = [
     "ruff==0.16.8",
     "onnxruntime>=1.17",    # so CI runs the ML tests; they skip without it
     "onnx>=1.14",
+    "hypothesis>=6.100",     # property tests; 6.100 still installs on Python 3.9
 ]
 editor = [
     "flask>=3.0",
