@@ -357,7 +357,16 @@ class _Parser:
         if tok.type == "OP" and tok.value == "(":
             return literal_value(self._parse_primary())
         if tok.type in ("INT", "FLOAT", "STRING", "VAR"):
-            return literal_value(self._parse_primary())
+            value = literal_value(self._parse_primary())
+            glued = self._peek()
+            if tok.type in ("INT", "FLOAT") and glued is not None \
+                    and glued.type in ("IDENT", "COMMAND") and not glued.space_before:
+                # "1_000" lexes as 1 and _000; SET refuses it, so must the arguments
+                raise self._error(
+                    f"unexpected {self._describe(glued)} directly after a number "
+                    f"(underscores are only allowed in hex and binary literals; "
+                    f"put a space between separate arguments)", glued)
+            return value
         if tok.type in ("IDENT", "COMMAND"):
             self._advance()
             return BareIdent(name=tok.value, **self._loc(tok))
