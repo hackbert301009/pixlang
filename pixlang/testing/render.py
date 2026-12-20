@@ -36,13 +36,19 @@ _OUTCOME_LABEL = {
 }
 
 
-def format_console(result: DatasetResult, style: Optional[Style] = None) -> str:
-    """False accepts first, then every other image in dataset order, then the totals."""
+def format_console(result: DatasetResult, style: Optional[Style] = None, *,
+                   quiet: bool = False) -> str:
+    """False accepts first, then every other image in dataset order, then the totals.
+
+    *quiet* leaves out the images that matched; the totals still count them.
+    """
     style = style if style is not None else plain_style()
     dangerous = [i for i in result.images if i.outcome is Outcome.FALSE_ACCEPT]
     ordered = dangerous + [i for i in result.images if i.outcome is not Outcome.FALSE_ACCEPT]
     lines: List[str] = []
     for image in ordered:
+        if quiet and image.matched:
+            continue
         lines.extend(_image_lines(image, style))
     for path in result.golden_written:
         lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_controls(path)}")

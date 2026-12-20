@@ -7,7 +7,7 @@ import statistics
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -63,10 +63,12 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 artifacts: Optional[Path] = None,
                 repeat: int = 1,
                 follow_symlinks: bool = False,
-                allow_no_checks: bool = False) -> DatasetResult:
+                allow_no_checks: bool = False,
+                on_image: Optional[Callable[[int, int, ImageResult], None]] = None) -> DatasetResult:
     """Run *pipeline* once per image of *dataset* and judge each verdict against its folder.
 
     Every run gets a new executor, so nothing leaks from one image to the next.
+    *on_image* is called with (images done, total, result) after each image.
     Raises DatasetError when the test itself cannot be set up.
     """
     if repeat < 1:
@@ -127,8 +129,10 @@ def run_dataset(pipeline: Path, dataset: Path, *,
             stability = _repeatability(runs)
             if not stability.deterministic:
                 mismatches.append(Mismatch(KIND_REPEAT, _describe_instability(stability)))
-        images.append(ImageResult(sample, first.report, tuple(mismatches), stability,
-                                  golden_status))
+        image = ImageResult(sample, first.report, tuple(mismatches), stability, golden_status)
+        images.append(image)
+        if on_image is not None:
+            on_image(len(images), len(samples), image)
     return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written))
 
 

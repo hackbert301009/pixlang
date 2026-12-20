@@ -7,7 +7,7 @@ OpenCV build that flips a verdict fails the build instead of reaching the line.
 
 ```
 pixlang test PIPELINE --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
-                      [--follow-symlinks]
+                      [--follow-symlinks] [--progress {auto,always,never}] [--quiet]
                       [--var k=v] [--report FILE] [--trust-plugins] [--input-var NAME]
 ```
 
@@ -77,6 +77,26 @@ operands, or the error.
 | 0 | every image got its expected verdict and every other check below passed |
 | 1 | at least one mismatch: false accept or reject, an image whose run evaluated no `CHECK` or `ASSERT` (`no_checks`; `--allow-no-checks` accepts it), a measurement outside its tolerance, a golden image that differs, a result that is not repeatable |
 | 2 | an image ended in `ERROR`, a measurement named in `--expect` was never recorded, or the test cannot run (no dataset, missing `pass/` or `fail/`, no images, a bad expectation file, an unknown report format) |
+
+## Progress on large datasets
+
+While images run, progress goes to **stderr**; stdout carries only the report, so
+`pixlang test ... > report.txt` and `--report` files stay byte-identical with or
+without progress.
+
+* On a terminal: one line that is rewritten for every image,
+  `[ 37/120] pass/bar_03.png  ✓ 36 ✗ 1  ETA 0:12`, shortened to the width of the
+  terminal and removed when the run ends.
+* Where stderr is not a terminal (CI logs): plain lines, one per 10 images and one
+  for every mismatch (marked `MISMATCH`), without an ETA, so the log is the same on
+  every run.
+
+`--progress auto` (default) shows the live line on a terminal and plain lines for
+datasets of more than 10 images; `always` also prints plain lines for short
+datasets; `never` prints nothing. `--quiet` turns progress off and lists only the
+images that did not match in the console output (the totals still count all of
+them). File names are shown with control characters written out (`\x1b`), so an
+odd name cannot steer the terminal.
 
 ## Pinning measurements: `--expect`
 
