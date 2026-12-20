@@ -420,7 +420,7 @@ pixlang editor --workspace ./proj   # confine file access to a directory
 pixlang editor --timeout 60 --no-plugins
 ```
 
-- **Editor:** syntax highlighting, autocomplete (commands with argument snippets, keywords, `$variables` including those commands write such as `$cal_n`, buffers, `FUNC` names), hover docs, live lint markers and search (CodeMirror 6).
+- **Editor:** syntax highlighting, autocomplete (commands with argument snippets, keywords, `$variables` including those commands write such as `$cal_n`, buffers, `FUNC` names), hover docs for commands and for every argument (type, default, unit, choices), signature help while typing a call, live lint markers and search (CodeMirror 6).
 - **Running:** `Ctrl/Cmd+Enter` or *Auto* re-run. The preview supports zoom/pan, a before/after compare slider and a strip of every `CHECKPOINT`/buffer.
 - **Feedback:** Problems panel (lint + runtime errors with line/col, click to jump), Output and per-command Timing.
 - **Flow:** live flow diagram with nested `IF/ELIF/ELSE`, loops, `ROI`/`WITH` and `FUNC` blocks and per-step timing.
