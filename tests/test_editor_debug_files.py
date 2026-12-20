@@ -247,6 +247,13 @@ class TestFileBreakpoints:
         snap = step(client, snap, "continue")
         assert where(snap) == (LIB_ID, 4)
 
+    def test_breakpoint_in_a_module_initialiser_pauses_before_the_edited_file_runs(self, client, ws):
+        snap = debug_main(client, ws, file_breakpoints={LIB_ID: [1]})
+        assert where(snap) == (LIB_ID, 1)
+        assert [f["kind"] for f in snap["stack"]] == ["init", "main"]
+        snap = step(client, snap, "continue")
+        assert snap["state"] == "finished"
+
     def test_conditional_breakpoint_in_an_imported_file(self, client, ws):
         put(ws, {"main.pxl": MAIN.replace("SMOOTH 2", "SMOOTH 2\nSMOOTH 5"),
                  "lib/filters.pxl": LIB})
