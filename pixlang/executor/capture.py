@@ -50,7 +50,7 @@ class CapturingExecutor(Executor):
         return cmd
 
     def after_command(self, cmd: Command, elapsed_ms: float) -> None:
-        if self.include_depth == 0 and cmd.line:
+        if cmd.file is None and cmd.line:      # a line number means nothing without its file
             rec = self.line_times.setdefault(cmd.line, {"ms": 0.0, "count": 0, "name": cmd.name})
             rec["ms"] += elapsed_ms
             rec["count"] += 1
