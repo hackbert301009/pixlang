@@ -762,6 +762,14 @@ def _register_color_spaces(r: CommandRegistry):
 
         For single-channel images use ``IN_RANGE low high``.
 
+        Args:
+            l1: lower bound of the first channel (the only one for a gray image).
+            l2: upper bound for a gray image, lower bound of the second channel for three channels.
+            l3: lower bound of the third channel; leave out for a gray image.
+            h1: upper bound of the first channel; leave out for a gray image.
+            h2: upper bound of the second channel; leave out for a gray image.
+            h3: upper bound of the third channel; leave out for a gray image.
+
         Examples:
             CVT_COLOR hsv
             IN_RANGE 35 50 50 85 255 255    # green
@@ -811,6 +819,10 @@ def _register_convolution(r: CommandRegistry):
         Values are separated by spaces, commas or semicolons; the count must be
         a perfect square. With normalize, the kernel is divided by its sum.
 
+        Args:
+            kernel: the kernel values row by row, separated by spaces, commas or semicolons; a square count (9, 25, ...).
+            normalize: divide the kernel by its sum, so the overall brightness stays.
+
         Examples:
             FILTER2D "0 -1 0 -1 5 -1 0 -1 0"
             FILTER2D "1 2 1 2 4 2 1 2 1" true
@@ -840,7 +852,13 @@ def _register_convolution(r: CommandRegistry):
 
     @_command(r, "SOBEL")
     def cmd_sobel(image, dx: int = 1, dy: int = 0, ksize: int = 3):
-        """SOBEL [dx dy ksize]  — Sobel derivative of the gray image (|result|, uint8 for int input)."""
+        """SOBEL [dx dy ksize]  — Sobel derivative of the gray image (|result|, uint8 for int input).
+
+        Args:
+            dx: order of the derivative along x.
+            dy: order of the derivative along y; dx and dy cannot both be 0.
+            ksize (px): size of the Sobel kernel: 1, 3, 5 or 7.
+        """
         require_image("SOBEL", image)
         if dx < 0 or dy < 0 or dx + dy == 0:
             raise CommandError("SOBEL", f"need dx, dy ≥ 0 and dx + dy > 0, got {dx}, {dy}")
@@ -853,7 +871,11 @@ def _register_convolution(r: CommandRegistry):
 
     @_command(r, "LAPLACIAN")
     def cmd_laplacian(image, ksize: int = 1):
-        """LAPLACIAN [ksize]  — Laplacian of the gray image (|result|, uint8 for int input)."""
+        """LAPLACIAN [ksize]  — Laplacian of the gray image (|result|, uint8 for int input).
+
+        Args:
+            ksize (px): size of the Laplacian kernel: 1, 3, 5 or 7.
+        """
         require_image("LAPLACIAN", image)
         if ksize not in (1, 3, 5, 7):
             raise CommandError("LAPLACIAN", f"ksize must be 1, 3, 5 or 7, got {ksize}")
@@ -871,7 +893,13 @@ def _register_morphology(r: CommandRegistry):
 
     @_command(r, "MORPH", choices={"op": tuple(_MORPH_OPS), "shape": tuple(_SHAPES)})
     def cmd_morph(image, op: str, k: int = 3, shape: str = "rect"):
-        """MORPH <open|close|gradient|tophat|blackhat> [k] [rect|ellipse|cross]  — morphology."""
+        """MORPH <open|close|gradient|tophat|blackhat> [k] [rect|ellipse|cross]  — morphology.
+
+        Args:
+            op: which morphological operation to apply.
+            k (px): side of the structuring element; 1 or more.
+            shape: shape of the structuring element.
+        """
         require_image("MORPH", image)
         o, s = str(op).lower(), str(shape).lower()
         if o not in _MORPH_OPS:
@@ -894,7 +922,16 @@ def _register_geometry(r: CommandRegistry):
     @_command(r, "PAD", choices={"mode": tuple(_BORDERS)})
     def cmd_pad(image, top: int, bottom: int, left: int, right: int,
                 mode: str = "constant", value: float = 0):
-        """PAD top bottom left right [constant|reflect|reflect101|replicate|wrap] [value]  — add a border."""
+        """PAD top bottom left right [constant|reflect|reflect101|replicate|wrap] [value]  — add a border.
+
+        Args:
+            top (px): rows added above.
+            bottom (px): rows added below.
+            left (px): columns added on the left.
+            right (px): columns added on the right.
+            mode: how the border is filled; constant uses value.
+            value: fill value for mode constant, in the image's own units.
+        """
         require_image("PAD", image)
         if min(top, bottom, left, right) < 0:
             raise CommandError("PAD", "padding values must be ≥ 0")
@@ -925,7 +962,20 @@ def _register_geometry(r: CommandRegistry):
     def cmd_warp_perspective(image, x1: float, y1: float, x2: float, y2: float,
                              x3: float, y3: float, x4: float, y4: float,
                              w: int, h: int):
-        """WARP_PERSPECTIVE x1 y1 x2 y2 x3 y3 x4 y4 w h  — map a quad (TL, TR, BR, BL) to a w×h rectangle."""
+        """WARP_PERSPECTIVE x1 y1 x2 y2 x3 y3 x4 y4 w h  — map a quad (TL, TR, BR, BL) to a w×h rectangle.
+
+        Args:
+            x1 (px): top-left corner of the source quad, x.
+            y1 (px): top-left corner of the source quad, y.
+            x2 (px): top-right corner, x.
+            y2 (px): top-right corner, y.
+            x3 (px): bottom-right corner, x.
+            y3 (px): bottom-right corner, y.
+            x4 (px): bottom-left corner, x.
+            y4 (px): bottom-left corner, y.
+            w (px): width of the output rectangle.
+            h (px): height of the output rectangle.
+        """
         require_image("WARP_PERSPECTIVE", image)
         if w <= 0 or h <= 0:
             raise CommandError("WARP_PERSPECTIVE", f"w and h must be > 0, got {w}x{h}")

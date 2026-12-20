@@ -162,6 +162,14 @@ them after `name=`. For every other text parameter the old rule stays, and the
 linter warns (PX018) when a bare word there is also a variable: write `$name`
 or `"name"`.
 
+**Parameter documentation.** A command's docstring can describe its
+parameters in an `Args:` section, one `name (unit): sentence` entry each (the
+unit is optional). `/api/language` sends each parameter's `doc`, `unit`,
+`choices`, type and default. In the editor, hovering any argument of a call
+(by position, or as `name=value`) shows that card, and so does typing in a
+call: a small card above the line marks the parameter being filled (Escape
+closes it). `FUNC` parameters show their declared default.
+
 ## 4. Statements
 
 | Statement | Meaning |
