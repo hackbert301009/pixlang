@@ -916,7 +916,7 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
 |---------|--------|
 | `CALIBRATE <mm_per_px>` | `mm_per_px`, `px_per_mm` |
 | `CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm>` | same, from two points a known distance apart |
-| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1]` | `cal_n`, `cal_pos1`, `cal_pos2` (two strongest edges in scan order), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
+| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] [edges=strongest]` | `cal_n`, `cal_pos1`, `cal_pos2` (the two edges `edges` selects, in scan order), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
 | `LINE_PROFILE <x1> <y1> <x2> <y2> [width=1]` | buffer `profile` (1 x N, read `profile[0, i]`), `profile_len`, `profile_min`, `profile_max`, `profile_mean` |
 | `FIT_RECT` | `rect_cx`, `rect_cy`, `rect_w` (>= `rect_h`), `rect_h`, `rect_angle` in (-90, 90] |
 | `FIT_CIRCLE` | `circle_cx`, `circle_cy`, `circle_r`, `circle_err` |
@@ -928,7 +928,16 @@ takes the peaks of the gradient that reach `threshold` gray levels per pixel;
 each peak is refined to sub-pixel with a parabola. Polarity is along the scan
 direction: `dark_to_bright` is a rising intensity. The gradient peak of a
 step of height H is about 0.4 H / sigma, so lower the threshold when raising
-sigma. `cal_edges` is removed when no edge is found. On clean synthetic edges
+sigma. `cal_edges` is removed when no edge is found.
+
+`edges` chooses which two of the found edges become `cal_pos1` and `cal_pos2`:
+`strongest` (default) takes the two with the highest gradient, `outer` the
+first and the last edge, `first` the two nearest to the start of the scan line
+and `last` the two nearest to its end. Use `outer` to measure the width of a
+part between its outermost edges when something inside it (a hole, a step, a
+print) has stronger edges than the outline; `cal_n` and `cal_edges` still hold
+every edge. With fewer than two edges `cal_pos2` and `cal_dist` are NaN, as
+for any selection, and `CHECK` on them fails. On clean synthetic edges
 the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
 stays below 0.01 and 0.03 px.
 

@@ -43,6 +43,7 @@ SQUARE_TOLERANCE_PX = 0.5        # sides this close are a square: the long side 
 PIXEL_HALF = 0.5
 EDGE_POLARITIES = ("any", "dark_to_bright", "bright_to_dark")
 SCAN_DIRECTIONS = ("h", "v")
+EDGE_SELECTIONS = ("strongest", "outer", "first", "last")
 
 
 def _vars(cmd: str, ctx: Optional[dict]) -> dict:
@@ -120,6 +121,18 @@ def find_edges(profile: np.ndarray, sigma: float, threshold: float, polarity: st
     return np.array(rows, dtype=np.float64).reshape(-1, 3)
 
 
+def select_edges(edges: np.ndarray, how: str) -> np.ndarray:
+    """The (up to) two edges that `how` names, in scan order."""
+    if how == "strongest":
+        chosen = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
+        return chosen[np.argsort(chosen[:, 0])]
+    if how == "first":
+        return edges[:2]
+    if how == "last":
+        return edges[-2:]
+    return edges if len(edges) < 2 else edges[[0, -1]]
+
+
 def _largest_blob(cmd: str, image: Any):
     """Contour and pixel-edge corner hull of the largest connected foreground (nonzero) blob."""
     require_image(cmd, image)
@@ -177,14 +190,15 @@ def register(r):
             raise CommandError("CALIBRATE_FROM", f"known_mm must be > 0, got {known_mm!r}")
         return cmd_calibrate(image, known_mm / length, _ctx=_ctx)
 
-    @_command(r, "CALIPER", choices={"direction": SCAN_DIRECTIONS, "polarity": EDGE_POLARITIES},
+    @_command(r, "CALIPER", choices={"direction": SCAN_DIRECTIONS, "polarity": EDGE_POLARITIES,
+                                     "edges": EDGE_SELECTIONS},
               buffers=("cal_edges",), points=(("x", "y"),),
               defines=("cal_n", "cal_pos1", "cal_pos2", "cal_dist", "cal_dist_mm",
                        "cal_score1", "cal_score2"))
     def cmd_caliper(image, x: int, y: int, w: int, h: int, direction: str = "h",
                     polarity: str = "any", threshold: float = 20.0, sigma: float = 1.0,
-                    min_edges: int = 1, _ctx: dict = None):
-        """CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] — sub-pixel edge positions in a rectangle.
+                    min_edges: int = 1, edges: str = "strongest", _ctx: dict = None):
+        """CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] [edges=strongest] — sub-pixel edge positions in a rectangle.
 
         The rectangle is averaged across the scan direction (h: left to right,
         v: top to bottom), smoothed with a Gaussian of `sigma` pixels and
@@ -192,7 +206,13 @@ def register(r):
         pixel (0-255 scale; peak height scales with 1/sigma). polarity is
         any, dark_to_bright or bright_to_dark along the scan direction.
 
-        Writes $cal_n, $cal_pos1 / $cal_pos2 (the two strongest edges in scan
+        `edges` picks the two edges that become $cal_pos1 / $cal_pos2:
+        strongest (the two with the highest gradient), outer (the first and
+        the last edge, so a part is measured between its outermost edges
+        whatever structure lies between them), first or last (the two
+        nearest to either end of the scan line).
+
+        Writes $cal_n, $cal_pos1 / $cal_pos2 (the selected edges in scan
         order, image pixels), $cal_dist, $cal_dist_mm (only while $mm_per_px
         is set), $cal_score1 / $cal_score2 and the buffer cal_edges (rows of
         position, strength, polarity +1 for dark_to_bright). A value that
@@ -207,6 +227,7 @@ def register(r):
         img, _ = unwrap(image)
         direction = _choice("CALIPER", "direction", direction, SCAN_DIRECTIONS)
         polarity = _choice("CALIPER", "polarity", polarity, EDGE_POLARITIES)
+        selection = _choice("CALIPER", "edges", edges, EDGE_SELECTIONS)
         if threshold <= 0 or sigma < 0:
             raise CommandError("CALIPER", "threshold must be > 0 and sigma >= 0")
         ih, iw = img.shape[:2]
@@ -219,20 +240,19 @@ def register(r):
         origin, profile = (x, region.mean(axis=0)) if direction == "h" else (y, region.mean(axis=1))
         if len(profile) < 3:
             raise CommandError("CALIPER", f"the region is only {len(profile)} px long along the scan direction (need 3)")
-        edges = find_edges(profile, sigma, threshold, polarity)
-        edges[:, 0] += origin
-        if len(edges) < min_edges:
-            raise CommandError("CALIPER", f"found {len(edges)} edge(s), expected at least {min_edges} "
+        found = find_edges(profile, sigma, threshold, polarity)
+        found[:, 0] += origin
+        if len(found) < min_edges:
+            raise CommandError("CALIPER", f"found {len(found)} edge(s), expected at least {min_edges} "
                                           f"(threshold {threshold:g}, polarity {polarity}); lower the threshold "
                                           f"or check the fixture position")
 
-        strongest = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
-        strongest = strongest[np.argsort(strongest[:, 0])]
-        pos = [float(e[0]) for e in strongest] + [MISSING] * (2 - len(strongest))
-        score = [float(e[1]) for e in strongest] + [MISSING] * (2 - len(strongest))
-        both = len(strongest) == 2
+        chosen = select_edges(found, selection)
+        pos = [float(e[0]) for e in chosen] + [MISSING] * (2 - len(chosen))
+        score = [float(e[1]) for e in chosen] + [MISSING] * (2 - len(chosen))
+        both = len(chosen) == 2
         dist = pos[1] - pos[0] if both else MISSING
-        v.update(cal_n=len(edges), cal_pos1=pos[0], cal_pos2=pos[1], cal_dist=dist,
+        v.update(cal_n=len(found), cal_pos1=pos[0], cal_pos2=pos[1], cal_dist=dist,
                  cal_score1=score[0], cal_score2=score[1])
         scale = v.get("mm_per_px")
         if isinstance(scale, (int, float)) and not isinstance(scale, bool) and scale > 0:
@@ -240,10 +260,10 @@ def register(r):
         else:
             v.pop("cal_dist_mm", None)
         if not both:
-            reason = "no edge was found" if not len(strongest) else "only one edge was found"
+            reason = "no edge was found" if not len(chosen) else "only one edge was found"
             _mark_missing(_ctx, ("cal_pos2", "cal_dist", "cal_dist_mm", "cal_score2")
-                          + (("cal_pos1", "cal_score1") if not len(strongest) else ()), reason)
-        _store_buffer(_ctx, "cal_edges", edges if len(edges) else None)
+                          + (("cal_pos1", "cal_score1") if not len(chosen) else ()), reason)
+        _store_buffer(_ctx, "cal_edges", found if len(found) else None)
         return image
 
     @_command(r, "LINE_PROFILE", buffers=("profile",), points=(("x1", "y1"), ("x2", "y2")),

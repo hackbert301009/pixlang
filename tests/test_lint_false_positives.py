@@ -69,7 +69,7 @@ def test_real_duplicates_in_one_block_are_still_reported():
 def test_too_few_positional_arguments_are_an_error_before_the_run():
     (diag,) = lint("CALIPER 10 20 300\n", "PX017")
     assert diag.severity is Severity.ERROR
-    assert "CALIPER expects 4-9 argument(s), got 3" in diag.message and "\n" not in diag.message
+    assert "CALIPER expects 4-10 argument(s), got 3" in diag.message and "\n" not in diag.message
     assert diag.line == 2
 
 

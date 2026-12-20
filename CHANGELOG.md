@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Added
+- `CALIPER ... edges=outer` (also `strongest`, the default and today's behaviour, `first`, `last`) chooses which two edges become `cal_pos1` / `cal_pos2`. `outer` measures a part between its outermost edges even when inner structure has stronger ones. See `docs/LANGUAGE.md` section 16.
 - Linter rule PX020 (warning): a `WHILE` whose condition holds only variables and literals, where nothing in the body sets those variables and there is no `BREAK`, `RETURN` or call that could, never ends (the run stops at the iteration limit).
 - Linter rule PX014 also reports a `MEASURE` name that an enclosing block already recorded (`MEASURE a` before a loop, `IF` or `ROI` that measures `a` again). Sibling branches and a name recorded in only one branch are still fine.
 - Linter rule PX019 (warning): a statement after `BREAK`, `CONTINUE` or `RETURN` in the same block, or after an `IF` ... `ELSE` whose every arm leaves, can never run.

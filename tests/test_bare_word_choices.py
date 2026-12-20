@@ -121,7 +121,8 @@ def test_language_payload_lists_choices(tmp_path):
         client.environ_base["HTTP_X_PIXLANG_TOKEN"] = "t"
         commands = {c["name"]: c for c in client.get("/api/language").get_json()["commands"]}
     assert commands["CALIPER"]["choices"] == {"direction": ["h", "v"],
-                                              "polarity": ["any", "dark_to_bright", "bright_to_dark"]}
+                                              "polarity": ["any", "dark_to_bright", "bright_to_dark"],
+                                              "edges": ["strongest", "outer", "first", "last"]}
     assert commands["LOAD"]["choices"] == {}
 
 
