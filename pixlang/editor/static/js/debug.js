@@ -29,6 +29,13 @@ const REASONS = {
   condition_error: "Breakpoint condition failed", end: "End of program",
 };
 
+/** The line of the edited file a snapshot points at: where the program is, or the call that led into another file. */
+function editedLine(snap) {
+  const loc = snap && snap.location;
+  if (!loc) return null;
+  return loc.file ? (loc.entry_site && loc.entry_site.line) || null : loc.line;
+}
+
 /** "mod+shift+d" -> "Control+Shift+D Meta+Shift+D" (aria-keyshortcuts syntax). */
 function ariaKeys(spec) {
   const part = (p, mod) => (p === "mod" ? mod : p === "shift" ? "Shift" : p.toUpperCase());
@@ -253,7 +260,7 @@ export function createDebugger(deps) {
 
   function afterPause(snap) {
     const loc = snap.location;
-    const line = loc && loc.line;
+    const line = editedLine(snap);
     if (line) {
       setDebugLine(view(), line);
       scrollToLine(view(), line);
@@ -464,7 +471,7 @@ export function createDebugger(deps) {
 
   function stateLabel() {
     const s = D.snap;
-    const line = s && s.location && s.location.line;
+    const line = editedLine(s);
     switch (D.state) {
       case "starting": return { title: "Starting…", sub: "Launching the debug session" };
       case "running": return { title: "Running", sub: "Executing until the next breakpoint" };
@@ -503,7 +510,7 @@ export function createDebugger(deps) {
     const el = $("#pv-debug");
     if (!el) return;
     const s = D.snap;
-    const line = s && s.location && s.location.line;
+    const line = editedLine(s);
     if (D.state === "paused") { el.hidden = false; el.dataset.state = "paused"; el.querySelector(".pv-debug-text").textContent = line ? `Paused at line ${line}` : "Paused"; }
     else if (D.state === "running" || D.state === "starting") { el.hidden = false; el.dataset.state = "running"; el.querySelector(".pv-debug-text").textContent = "Running…"; }
     else el.hidden = true;
@@ -512,7 +519,7 @@ export function createDebugger(deps) {
   function renderStatusBar() {
     const sb = $("#sb-run");
     const s = D.snap;
-    const line = s && s.location && s.location.line;
+    const line = editedLine(s);
     if (D.state === "paused") { sb.className = "sb-item sb-run dbg"; sb.replaceChildren(icon("bug", "icon-xs"), line ? `Paused at line ${line}` : "Paused"); }
     else if (D.state === "running" || D.state === "starting") { sb.className = "sb-item sb-run dbg"; sb.replaceChildren(icon("loader", "icon-xs spin"), "Debugging…"); }
   }
@@ -559,7 +566,7 @@ export function createDebugger(deps) {
   function selectFrame(i) {
     D.sel = i;
     const f = D.snap.stack[i];
-    const cur = D.snap.location && D.snap.location.line;
+    const cur = editedLine(D.snap);
     if (f && f.line && !f.file) {
       setDebugLine(view(), cur, i === 0 ? null : f.line);
       scrollToLine(view(), f.line, { center: false });
@@ -896,7 +903,7 @@ export function createDebugger(deps) {
     isFinal: () => FINAL.has(D.state),
     refreshFlow() {
       if (D.state === "paused" && D.snap) {
-        markDebug(deps.flowSvg(), { current: D.snap.location && D.snap.location.line, visited: new Set(D.snap.visited_lines || []) });
+        markDebug(deps.flowSvg(), { current: editedLine(D.snap), visited: new Set(D.snap.visited_lines || []) });
       }
     },
     refreshBreakpointsView: renderBreakpointsList,
