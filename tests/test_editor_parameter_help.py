@@ -71,6 +71,48 @@ def test_other_statements_have_no_parameter_help(page):
     assert page.locator(".px-doc").count() == 0
 
 
+def type_at_end(page, text):
+    page.click(".cm-content")
+    page.keyboard.press("Control+End")
+    page.keyboard.type(text)
+
+
+def signature(page):
+    page.wait_for_selector(".px-doc-compact")
+    return page.locator(".px-doc-compact .px-doc-active").inner_text()
+
+
+def test_typing_in_a_call_marks_the_parameter_being_filled(page):
+    type_at_end(page, "CALIPER 1 2 ")
+    assert signature(page) == "<w>"
+    assert "width of the search rectangle" in page.inner_text(".px-doc-compact")
+    page.keyboard.type("3 4 5")
+    page.wait_for_function("document.querySelector('.px-doc-compact .px-doc-active')"
+                           ".textContent.startsWith('[direction')")
+    assert page.locator(".px-doc-compact .px-doc-choices").inner_text().split() == ["h", "v"]
+
+
+def test_a_name_being_typed_marks_that_parameter(page):
+    type_at_end(page, "CALIPER 1 2 3 4 pol")
+    assert signature(page).startswith("[polarity")
+
+
+def test_signature_help_goes_away_on_escape_and_in_comments(page):
+    type_at_end(page, "BLUR ")
+    assert signature(page) == "[ksize=5]"
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".px-doc-compact", state="detached")
+    page.keyboard.type("# note ")
+    page.wait_for_timeout(400)
+    assert page.locator(".px-doc-compact").count() == 0
+
+
+def test_signature_help_is_not_shown_on_the_command_word_itself(page):
+    type_at_end(page, "BLU")
+    page.wait_for_timeout(400)
+    assert page.locator(".px-doc-compact").count() == 0
+
+
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_the_card_fits_a_phone_screen(chromium, serve_editor, theme):
     page = open_editor(chromium, serve_editor({"p.pxl": SOURCE}), "p.pxl",

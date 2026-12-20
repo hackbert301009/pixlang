@@ -11,7 +11,7 @@ import {
 } from "../vendor/cm6.js";
 
 import {
-  pixlangSupport, pixlangTheme, pixlangCompletion, pixlangHover, pixlangLinter,
+  pixlangSupport, pixlangTheme, pixlangCompletion, pixlangHover, pixlangSignatureHelp, pixlangLinter,
   runtimeErrorField, setRuntimeError, flashField, jumpTo, forceLinting,
 } from "./lang.js";
 import { renderFlowchart, setActiveLine } from "./flowchart.js";
@@ -94,6 +94,7 @@ function createEditor(doc) {
         pixlangSupport(S.lang),
         pixlangTheme,
         pixlangHover(S.lang),
+        pixlangSignatureHelp(S.lang),
         pixlangLinter({ getRuntime: () => S.runtime, onResult: onLintResult }),
         runtimeErrorField,
         flashField,

@@ -7,7 +7,8 @@
 import {
   StreamLanguage, HighlightStyle, syntaxHighlighting, LanguageSupport, indentUnit,
   tags as t, EditorView, hoverTooltip, Decoration, StateField, StateEffect,
-  snippetCompletion, linter, lintGutter, forceLinting, } from "../vendor/cm6.js";
+  snippetCompletion, linter, lintGutter, forceLinting, showTooltip, ViewPlugin,
+} from "../vendor/cm6.js";
 import { api, h, catVar } from "./util.js";
 import { declaredNames } from "./declared.js";
 import {
@@ -464,6 +465,78 @@ export function pixlangHover(lang) {
       create: () => ({ dom: commandDoc(cmd) }),
     };
   }, { hoverTime: 350 });
+}
+
+/** The parameter a call is at: by name, by position, or the free one whose name the typed word begins. */
+function activeParameter(command, at, text) {
+  if (at.kind === "argument" && at.name === null && /^[a-z_]\w*$/.test(at.span.text)) {
+    const typed = freeParameters(command, text.slice(0, at.span.start))
+      .find(p => p.name.startsWith(at.span.text));
+    if (typed) return { param: typed, index: command.params.indexOf(typed) };
+  }
+  return parameterFor(command, at);
+}
+
+const focusChanged = StateEffect.define();
+const signatureDismissed = StateEffect.define();
+
+/**
+ * While the cursor is in the arguments of a call, a small card above the line shows
+ * the call's parameters with the current one marked, and what that one is. Escape hides it
+ * until the next edit or cursor move.
+ */
+export function pixlangSignatureHelp(lang) {
+  const byName = new Map((lang.commands || []).map(c => [c.name, c]));
+  const keywords = new Set(lang.keywords || []);
+
+  function build(state, previous) {
+    const doc = state.doc, pos = state.selection.main.head;
+    const where = logicalLine(doc, pos);
+    const at = argumentAt(where.text, where.offset);
+    if (!at || at.kind === "command") return null;
+    const command = calledCommand(doc, where.text, byName, keywords);
+    const found = command && activeParameter(command, at, where.text);
+    if (!found) return null;
+    const line = doc.lineAt(pos);
+    const anchor = line.from + (line.text.length - line.text.trimStart().length);
+    const key = `${command.name}|${found.param.name}|${anchor}`;
+    if (previous && previous.key === key) return previous;
+    return {
+      key, pos: anchor, above: true, strictSide: true,
+      create: () => ({ dom: paramDoc(command, found.param, found.index, { compact: true }) }),
+    };
+  }
+
+  const field = StateField.define({
+    create: () => ({ focused: false, hidden: false, tip: null }),
+    update(value, tr) {
+      let { focused, hidden } = value;
+      for (const e of tr.effects) {
+        if (e.is(focusChanged)) focused = e.value;
+        if (e.is(signatureDismissed)) hidden = true;
+      }
+      if (tr.docChanged || tr.selection) hidden = false;
+      const visible = focused && !hidden && tr.state.selection.main.empty;
+      return { focused, hidden, tip: visible ? build(tr.state, value.tip) : null };
+    },
+    provide: f => showTooltip.from(f, value => value.tip),
+  });
+
+  return [
+    field,
+    EditorView.focusChangeEffect.of((_state, focusing) => focusChanged.of(focusing)),
+    // Watches the key in the capture phase instead of binding it: an open completion list
+    // takes Escape through its own keymap and would never pass it on, and one Escape should close both.
+    ViewPlugin.define(view => {
+      const onKey = (event) => {
+        if (event.key === "Escape" && view.state.field(field).tip) {
+          view.dispatch({ effects: signatureDismissed.of(null) });
+        }
+      };
+      view.dom.addEventListener("keydown", onKey, true);
+      return { destroy: () => view.dom.removeEventListener("keydown", onKey, true) };
+    }),
+  ];
 }
 
 // ── Autocomplete ────────────────────────────────────────────────────────────
