@@ -285,6 +285,11 @@ def _register_threshold(r: CommandRegistry):
         Note: CALIPER's threshold is always on the 0-255 scale, whatever the
         depth, so the two numbers differ on 16-bit and float images.
 
+        Args:
+            value: level in the image's own units; pixels above it count as "on".
+            mode: what happens to pixels above and below the level; binary turns
+                them on and the rest off, inv the opposite.
+
         Examples:
             THRESHOLD 120
             THRESHOLD 120 inv
@@ -336,7 +341,11 @@ def _register_threshold(r: CommandRegistry):
 def _register_filters(r: CommandRegistry):
     @_command(r, "BLUR")
     def cmd_blur(image, ksize: int = 5):
-        """BLUR 5  — Gaussian blur with kernel size ksize×ksize (even sizes round up)."""
+        """BLUR 5  — Gaussian blur with kernel size ksize×ksize (even sizes round up).
+
+        Args:
+            ksize (px): side of the square kernel; larger blurs more. Even values round up to odd.
+        """
         require_image("BLUR", image)
         img, _ = unwrap(image)
         k = _odd_kernel("BLUR", ksize)

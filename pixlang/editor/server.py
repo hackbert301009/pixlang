@@ -40,7 +40,7 @@ from flask.json.provider import DefaultJSONProvider
 
 from pixlang.commands import registry as pxl_registry
 from pixlang.commands.confine import PathGuard, is_within
-from pixlang.commands.registry import CommandInfo, CommandRegistry
+from pixlang.commands.registry import CommandInfo, CommandRegistry, split_param_docs
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.linter import Linter
 from pixlang.parser import parse as pxl_parse
@@ -493,15 +493,19 @@ def _serialize_stmts(stmts: list) -> tuple[list, list, str | None, str | None]:
 
 def _param_list(info: CommandInfo) -> list[dict]:
     out = []
+    docs = info.param_docs
     for p, (_name, type_name, _default) in zip(info.arguments, info.params):
         variadic = p.kind is p.VAR_POSITIONAL
         has_default = p.default is not inspect.Parameter.empty
+        doc = docs.get(p.name)
         out.append({"name": p.name + ("…" if variadic else ""),
                     "type": type_name,
                     "default": fmt_default(p.default) if has_default and p.default is not None
                     else None,
                     "optional": has_default or variadic,
-                    "doc": ""})
+                    "choices": list(info.choices.get(p.name, ())),
+                    "unit": doc.unit if doc else "",
+                    "doc": doc.text if doc else ""})
     return out
 
 
@@ -514,7 +518,7 @@ def fmt_default(v: Any) -> str:
 
 
 def _command_meta(info: Any) -> dict:
-    full_doc = inspect.cleandoc(info.fn.__doc__ or "") if getattr(info, "fn", None) else ""
+    full_doc = split_param_docs(info.fn.__doc__ or "")[0] if getattr(info, "fn", None) else ""
     lines = [ln.strip() for ln in full_doc.splitlines() if ln.strip()]
     first = lines[0] if lines else ""
     usage = getattr(info, "usage", None)

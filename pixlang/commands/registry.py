@@ -49,9 +49,50 @@ UNTRANSLATABLE_META_KEYS = ("labels",)
 _SKIP_PARAMS = ("image", "_ctx")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
+_PARAM_DOC = re.compile(r"(\w+)(?:\s*\(([^)]*)\))?\s*:\s*(.*)$")
 _TYPE_NAMES = {int: "int", float: "float", str: "str", bool: "bool"}
 _TRUE = {"true", "yes", "on", "1"}
 _FALSE = {"false", "no", "off", "0"}
+
+
+@dataclass(frozen=True)
+class ParamDoc:
+    """What a docstring says about one parameter: a unit (``px``, ``deg``) and a sentence."""
+    unit: str
+    text: str
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def split_param_docs(docstring: str) -> Tuple[str, Dict[str, ParamDoc]]:
+    """The docstring without its ``Args:`` section, and that section as ``{name: ParamDoc}``.
+
+    Each entry reads ``name (unit): sentence`` (the unit is optional); a
+    deeper-indented line continues the sentence. The editor shows these when
+    the user hovers an argument, so a sentence has to stand without the
+    command's own description.
+    """
+    lines = inspect.cleandoc(docstring or "").splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == "Args:"), None)
+    if start is None:
+        return "\n".join(lines), {}
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or _indent(lines[end]) > _indent(lines[start])):
+        end += 1
+    docs: Dict[str, ParamDoc] = {}
+    current, entry_indent = None, 0
+    for ln in lines[start + 1:end]:
+        if not ln.strip():
+            continue
+        m = _PARAM_DOC.match(ln.strip())
+        if m and (current is None or _indent(ln) <= entry_indent):
+            current, entry_indent = m.group(1), _indent(ln)
+            docs[current] = ParamDoc((m.group(2) or "").strip(), m.group(3).strip())
+        elif current is not None:
+            docs[current] = ParamDoc(docs[current].unit, f"{docs[current].text} {ln.strip()}")
+    return "\n".join(lines[:start] + lines[end:]).rstrip(), docs
 
 
 @dataclass
@@ -85,6 +126,11 @@ class CommandInfo:
             if name not in _SKIP_PARAMS
             and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL)
         ]
+
+    @property
+    def param_docs(self) -> Dict[str, ParamDoc]:
+        """Per-parameter descriptions from the docstring's ``Args:`` section."""
+        return split_param_docs(self.fn.__doc__ or "")[1]
 
     @property
     def arguments(self) -> List[inspect.Parameter]:
