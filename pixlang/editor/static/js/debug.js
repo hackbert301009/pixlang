@@ -6,6 +6,7 @@
 import { $, $$, h, icon, api, apiKeepalive, store, toast, fmtMs, fmtKeys, debounce } from "./util.js";
 import { showSide } from "./layout.js";
 import { markDebug } from "./flowchart.js";
+import { createFileViewer } from "./debug-files.js";
 import {
   getBreakpoints, setBreakpoints, toggleBreakpoint, setDebugLine, scrollToLine, setReadOnly,
 } from "./debug-editor.js";
@@ -62,6 +63,32 @@ export function createDebugger(deps) {
   const view = () => deps.view();
   const app = () => $("#app");
 
+  // The read-only view of imported / included files the program is paused in.
+  const files = createFileViewer({
+    sessionId: () => D.sid,
+    languageExtensions: () => deps.fileExtensions(),
+    loadBreakpoints: (id) => loadMap("breakpoints")[id] || [],
+    saveBreakpoints: (id, list) => saveMap("breakpoints", id, list.map(({ line, condition }) => ({ line, condition }))),
+    onBreakpointsChanged: (id, line, on) => {
+      renderBreakpointsList();
+      sendBreakpoints();
+      if (line) announce(on ? `Breakpoint set on line ${line} of ${fileName(id)}` : `Breakpoint removed from line ${line} of ${fileName(id)}`);
+    },
+    editCondition: (id, line) => editCondition(line, id),
+    editedName: () => deps.fileName(),
+    onShown: () => {},
+  });
+
+  const fileInfo = (id) => ((D.snap && D.snap.files) || {})[id] || files.cached(id) || null;
+  const fileName = (id) => (fileInfo(id) || {}).name || String(id).split("/").pop();
+  const filePath = (id) => (fileInfo(id) || {}).path || String(id).replace(/^[^:]+:/, "");
+
+  /** "line 12" in the edited file, "filters.pxl:7" in another. */
+  function placeText(loc) {
+    if (!loc || !loc.line) return "";
+    return loc.file ? `${fileName(loc.file)}:${loc.line}` : `line ${loc.line}`;
+  }
+
   // ── Persistence (per file) ────────────────────────────────────────────────
   const loadMap = (name) => store.getObject(name);
   function saveMap(name, key, value) {
@@ -111,10 +138,7 @@ export function createDebugger(deps) {
       await stopQuietly();
       resetSession();
       const code = v.state.doc.toString();
-      const body = {
-        code, breakpoints: getBreakpoints(v.state).map(({ line, condition }) => ({ line, condition })),
-        watch: D.watch, ...deps.runBody(),
-      };
+      const body = { code, ...breakpointBody(), watch: D.watch, ...deps.runBody() };
       D.code = code;
       D.startedAt = Date.now();
       setState("starting");
@@ -151,6 +175,7 @@ export function createDebugger(deps) {
     D.sid = null; D.snap = null; D.seq = 0; D.sel = 0; D.outText = ""; D.pauseN = -1;
     D.changed = new Set(); D.prevVals = new Map();
     setDebugLine(view(), null);
+    files.reset();
     markDebug(deps.flowSvg(), null);
   }
 
@@ -171,6 +196,7 @@ export function createDebugger(deps) {
     D.loop += 1;
     toast(message, "err");
     lockEditor(false);
+    files.hide();
     setDebugLine(view(), null);
     setState("stopped");
   }
@@ -238,6 +264,7 @@ export function createDebugger(deps) {
       setState(snap.state);
       renderBreakpointsList();
       syncGutterFlags(snap);
+      files.applyFlags(snap.file_breakpoints || []);
       clearTimeout(D.clearTimer);
       // Keep the band for quick steps; drop it (and dim the stale panels) if the program keeps running.
       D.clearTimer = setTimeout(() => {
@@ -261,12 +288,21 @@ export function createDebugger(deps) {
   function afterPause(snap) {
     const loc = snap.location;
     const line = editedLine(snap);
-    if (line) {
-      setDebugLine(view(), line);
-      scrollToLine(view(), line);
-      $("#sb-cursor").textContent = `Ln ${line}, Col ${(loc.col || 1)}`;
+    if (loc && loc.file) {
+      // Keep the call site marked in the edited file for when the user goes back to it.
+      setDebugLine(view(), null, line);
+      files.show(loc.file, loc.line);
+      $("#sb-cursor").textContent = `${fileName(loc.file)} Ln ${loc.line}, Col ${loc.col || 1}`;
+    } else {
+      files.hide();
+      if (line) {
+        setDebugLine(view(), line);
+        scrollToLine(view(), line);
+        $("#sb-cursor").textContent = `Ln ${line}, Col ${(loc.col || 1)}`;
+      }
     }
-    const text = line ? `Paused at line ${line}${snap.reason ? ", " + (REASONS[snap.reason] || snap.reason).toLowerCase() : ""}` : "Paused";
+    const where = placeText(loc);
+    const text = where ? `Paused at ${where}${snap.reason ? ", " + (REASONS[snap.reason] || snap.reason).toLowerCase() : ""}` : "Paused";
     announce(text);
     markDebug(deps.flowSvg(), { current: line, visited: new Set(snap.visited_lines || []) });
     deps.onTiming && deps.onTiming(snap.stats);
@@ -277,6 +313,10 @@ export function createDebugger(deps) {
 
   function finish(snap) {
     const r = snap.result;
+    const loc = snap.location;
+    // An error inside an imported FUNC is shown where it happened, not at the call.
+    if (snap.state === "error" && loc && loc.file) files.show(loc.file, loc.line);
+    else files.hide();
     appendStdout((r && r.stdout) || snap.stdout || "");
     markDebug(deps.flowSvg(), null);
     if (!r) return;
@@ -288,7 +328,7 @@ export function createDebugger(deps) {
       announce(snap.state === "error" ? `Debug session failed${r.error_info && r.error_info.line ? " at line " + r.error_info.line : ""}` : "Debug session finished");
       deps.onFinal(r, D.code, { debug: true, quiet: false });
       const ei = r.error_info;
-      if (ei && ei.line && ei.kind !== "syntax") scrollToLine(view(), ei.line, { center: true });
+      if (ei && ei.line && ei.kind !== "syntax" && !files.shown()) scrollToLine(view(), ei.line, { center: true });
     }
   }
 
@@ -363,18 +403,49 @@ export function createDebugger(deps) {
   }
 
   // ── Breakpoints ───────────────────────────────────────────────────────────
+  const FILE_ID = /^(ws|ro\d+):/;
+
+  /** Breakpoints of every file but the edited one, as remembered per file. */
+  function otherFileBreakpoints() {
+    const here = deps.fileKey();
+    const out = [];
+    for (const [id, list] of Object.entries(loadMap("breakpoints"))) {
+      if (id === here || !FILE_ID.test(id) || !Array.isArray(list)) continue;
+      for (const b of list) out.push({ file: id, line: b.line, condition: b.condition || null });
+    }
+    return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  }
+
+  function breakpointBody() {
+    const file_breakpoints = {};
+    for (const { file, line, condition } of otherFileBreakpoints()) (file_breakpoints[file] = file_breakpoints[file] || []).push({ line, condition });
+    return {
+      breakpoints: getBreakpoints(view().state).map(({ line, condition }) => ({ line, condition })),
+      file_breakpoints,
+    };
+  }
+
+  function sendBreakpoints() {
+    if (!(D.sid && isActive())) return;
+    api(`/api/debug/${D.sid}/breakpoints`, breakpointBody())
+      .then((snap) => {
+        if (snap.session_id !== D.sid) return;
+        syncGutterFlags(snap);
+        files.applyFlags(snap.file_breakpoints || []);
+        D.snap = { ...D.snap, breakpoints: snap.breakpoints, file_breakpoints: snap.file_breakpoints };
+        renderBreakpointsList();
+      })
+      .catch(() => { /* session ended meanwhile */ });
+  }
+
   function bpChanged() {
     persistBreakpoints();
     renderBreakpointsList();
-    if (D.sid && isActive()) {
-      const list = getBreakpoints(view().state).map(({ line, condition }) => ({ line, condition }));
-      api(`/api/debug/${D.sid}/breakpoints`, { breakpoints: list })
-        .then((snap) => { if (snap.session_id === D.sid) { syncGutterFlags(snap); D.snap = { ...D.snap, breakpoints: snap.breakpoints }; renderBreakpointsList(); } })
-        .catch(() => { /* session ended meanwhile */ });
-    }
+    sendBreakpoints();
   }
 
   function toggleLine(line) {
+    if (files.shown()) { files.toggleLine(line); return; }
     const list = toggleBreakpoint(view(), line);
     const bp = list.find((b) => b.line === line);
     if (bp) {
@@ -386,30 +457,47 @@ export function createDebugger(deps) {
   }
 
   function cursorLine() {
-    const st = view().state;
+    const st = (files.shown() ? files.view() : view()).state;
     return st.doc.lineAt(st.selection.main.head).number;
   }
 
-  async function editCondition(line) {
+  async function editCondition(line, fileId = files.shown()) {
     line = line || cursorLine();
-    const existing = getBreakpoints(view().state).find((b) => b.line === line);
+    const target = fileId ? files.view() : view();
+    const existing = getBreakpoints(target.state).find((b) => b.line === line);
     const r = await deps.dialog({
-      title: `Breakpoint condition · line ${line}`,
+      title: `Breakpoint condition · ${fileId ? fileName(fileId) + " " : ""}line ${line}`,
       body: "Pause here only when this expression is true. Leave it empty for an unconditional breakpoint.",
       input: { value: (existing && existing.condition) || "", placeholder: "$i == 2" },
       actions: [{ label: "Cancel", value: "cancel", kind: "btn-ghost" }, { label: "Save", value: "ok", kind: "btn-primary", default: true }],
     });
     if (r.action !== "ok") return;
     const cond = r.value.trim() || null;
-    const list = getBreakpoints(view().state).filter((b) => b.line !== line);
-    list.push({ line, condition: cond, verified: verifiedLine(line) });
+    const list = getBreakpoints(target.state).filter((b) => b.line !== line);
+    list.push({ line, condition: cond, verified: fileId ? true : verifiedLine(line) });
+    if (fileId) { files.replaceBreakpoints(list); return; }
     setBreakpoints(view(), list);
     bpChanged();
   }
 
+  /** Forget one breakpoint of a file other than the edited one. */
+  function removeFileBreakpoint(file, line) {
+    const list = (loadMap("breakpoints")[file] || []).filter((b) => b.line !== line);
+    saveMap("breakpoints", file, list);
+    if (files.shown() === file) files.setBreakpoints(list);
+    renderBreakpointsList();
+    sendBreakpoints();
+  }
+
   function clearBreakpoints() {
     setBreakpoints(view(), []);
-    bpChanged();
+    persistBreakpoints();
+    for (const file of new Set(otherFileBreakpoints().map((b) => b.file))) {
+      saveMap("breakpoints", file, []);
+      if (files.shown() === file) files.setBreakpoints([]);
+    }
+    renderBreakpointsList();
+    sendBreakpoints();
   }
 
   // ── Watch ─────────────────────────────────────────────────────────────────
@@ -471,19 +559,20 @@ export function createDebugger(deps) {
 
   function stateLabel() {
     const s = D.snap;
-    const line = editedLine(s);
+    const where = placeText(s && s.location);
     switch (D.state) {
       case "starting": return { title: "Starting…", sub: "Launching the debug session" };
       case "running": return { title: "Running", sub: "Executing until the next breakpoint" };
       case "paused": return {
-        title: line ? `Paused at line ${line}` : "Paused",
+        title: where ? `Paused at ${where}` : "Paused",
         sub: [REASONS[s.reason] || null, s.stack && s.stack[0] ? s.stack[0].name : null].filter(Boolean).join(" · "),
       };
       case "finished": return { title: "Finished", sub: s && s.result ? `${fmtMs(s.result.stats.total_ms)} · ${s.result.stats.commands_executed} commands` : "" };
       case "error": {
         const ei = s && s.result && s.result.error_info;
         const msg = ei ? ei.message.replace(/^(\[PixLang\]\s*)?Error at line \d+(, col \d+)?( in \S+)?:\s*/i, "") : "";
-        return { title: ei && ei.line ? `Failed at line ${ei.line}` : "Failed", sub: msg };
+        const at = ei && ei.file_line ? `${ei.file.split("/").pop()}:${ei.file_line}` : ei && ei.line ? `line ${ei.line}` : null;
+        return { title: at ? `Failed at ${at}` : "Failed", sub: msg };
       }
       case "stopped": return { title: "Stopped", sub: s && s.result && s.result.stop_reason === "idle" ? "Ended after inactivity" : "Session ended by you" };
       default: return { title: "Not debugging", sub: "" };
@@ -510,8 +599,8 @@ export function createDebugger(deps) {
     const el = $("#pv-debug");
     if (!el) return;
     const s = D.snap;
-    const line = editedLine(s);
-    if (D.state === "paused") { el.hidden = false; el.dataset.state = "paused"; el.querySelector(".pv-debug-text").textContent = line ? `Paused at line ${line}` : "Paused"; }
+    const where = placeText(s && s.location);
+    if (D.state === "paused") { el.hidden = false; el.dataset.state = "paused"; el.querySelector(".pv-debug-text").textContent = where ? `Paused at ${where}` : "Paused"; }
     else if (D.state === "running" || D.state === "starting") { el.hidden = false; el.dataset.state = "running"; el.querySelector(".pv-debug-text").textContent = "Running…"; }
     else el.hidden = true;
   }
@@ -519,8 +608,8 @@ export function createDebugger(deps) {
   function renderStatusBar() {
     const sb = $("#sb-run");
     const s = D.snap;
-    const line = editedLine(s);
-    if (D.state === "paused") { sb.className = "sb-item sb-run dbg"; sb.replaceChildren(icon("bug", "icon-xs"), line ? `Paused at line ${line}` : "Paused"); }
+    const where = placeText(s && s.location);
+    if (D.state === "paused") { sb.className = "sb-item sb-run dbg"; sb.replaceChildren(icon("bug", "icon-xs"), where ? `Paused at ${where}` : "Paused"); }
     else if (D.state === "running" || D.state === "starting") { sb.className = "sb-item sb-run dbg"; sb.replaceChildren(icon("loader", "icon-xs spin"), "Debugging…"); }
   }
 
@@ -555,21 +644,30 @@ export function createDebugger(deps) {
     host.replaceChildren(h("div", { role: "listbox", "aria-label": "Call stack", class: "dbg-frames" },
       stack.map((f, i) => h("button", {
         class: "dbg-frame" + (i === D.sel ? " selected" : "") + (i === 0 ? " top" : ""),
-        role: "option", "aria-selected": String(i === D.sel), title: `${f.name} — line ${f.line || "?"}`,
+        role: "option", "aria-selected": String(i === D.sel),
+        title: `${f.name} — ${f.file ? filePath(f.file) + ":" : "line "}${f.line || "?"}`,
         onclick: () => selectFrame(i),
       },
       icon(i === 0 ? "arrow-right" : "corner", "icon-xs"),
       h("span", { class: "dbg-frame-name" }, f.name),
-      h("span", { class: "dbg-frame-loc" }, f.file ? `${f.unit || "file"}:${f.line ?? "?"}` : `L${f.line ?? "?"}`)))));
+      h("span", { class: "dbg-frame-loc" }, f.file ? `${fileName(f.file)}:${f.line ?? "?"}` : `L${f.line ?? "?"}`)))));
   }
 
   function selectFrame(i) {
     D.sel = i;
     const f = D.snap.stack[i];
-    const cur = editedLine(D.snap);
-    if (f && f.line && !f.file) {
-      setDebugLine(view(), cur, i === 0 ? null : f.line);
-      scrollToLine(view(), f.line, { center: false });
+    const top = D.snap.stack[0];
+    if (f && f.line) {
+      // The band marks where the program is; a caller's frame gets the accent band.
+      const here = top && top.file === f.file ? top.line : null;
+      const site = i === 0 ? null : f.line;
+      if (f.file) {
+        files.show(f.file, here, { site });
+      } else {
+        files.hide();
+        setDebugLine(view(), here, site);
+        scrollToLine(view(), f.line, { center: false });
+      }
     }
     renderStack();
     renderVars();
@@ -729,31 +827,76 @@ export function createDebugger(deps) {
   function renderBreakpointsList() {
     const host = $("#dbg-bps");
     const list = getBreakpoints(view().state);
-    setBadge("dbg-bps-count", list.length);
-    $("#dbg-clear-bps").disabled = !list.length;
-    if (!list.length) {
+    const others = otherFileBreakpoints();
+    setBadge("dbg-bps-count", list.length + others.length);
+    $("#dbg-clear-bps").disabled = !list.length && !others.length;
+    if (!list.length && !others.length) {
       host.replaceChildren(h("div", { class: "dbg-empty slim" }, "Click the editor gutter or press ", h("kbd", null, fmtKeys(KEYS.toggle)), " to add one."));
       return;
     }
     const server = new Map(((D.snap && D.snap.breakpoints) || []).map((b) => [b.line, b]));
+    const serverFiles = new Map(((D.snap && D.snap.file_breakpoints) || []).map((b) => [`${b.file}:${b.line}`, b]));
     const doc = view().state.doc;
-    host.replaceChildren(...list.map((b) => {
+    const rows = list.map((b) => {
       const text = b.line <= doc.lines ? doc.line(b.line).text.trim() : "";
       const sv = server.get(b.line);
-      const err = sv && sv.error;
-      const unverified = b.verified === false;
-      return h("div", { class: "dbg-bp" + (unverified ? " unverified" : "") },
-        h("button", {
-          class: "dbg-bp-main", title: unverified ? "No statement on this line — it will not pause" : text,
-          onclick: () => deps.jump(b.line),
-        },
-        h("span", { class: "bp-dot" + (b.condition ? " cond" : "") + (unverified ? " unverified" : "") }),
-        h("span", { class: "dbg-bp-line" }, "Ln " + b.line),
-        h("span", { class: "dbg-bp-text" }, text || "(empty)"),
-        b.condition ? h("span", { class: "dbg-chip cond" + (err ? " err" : ""), title: err || `Condition: ${b.condition}` }, "if " + b.condition) : null),
-        h("button", { class: "dbg-var-act always", "aria-label": `Edit condition for line ${b.line}`, title: "Edit condition", onclick: () => editCondition(b.line) }, icon("pencil", "icon-xs")),
-        h("button", { class: "dbg-var-act always", "aria-label": `Remove breakpoint on line ${b.line}`, title: "Remove", onclick: () => { toggleLine(b.line); } }, icon("x", "icon-xs")));
-    }));
+      return bpRow({
+        key: `Ln ${b.line}`, text, line: b.line, condition: b.condition, err: sv && sv.error,
+        unverified: b.verified === false,
+        open: () => { if (files.shown()) files.hide(); deps.jump(b.line); },
+        edit: () => editCondition(b.line, null),
+        remove: () => toggleLine(b.line),
+      });
+    });
+    for (const b of others) {
+      const src = files.cached(b.file);
+      const text = src ? (src.code.split("\n")[b.line - 1] || "").trim() : "";
+      const sv = serverFiles.get(`${b.file}:${b.line}`);
+      rows.push(bpRow({
+        key: `${fileName(b.file)}:${b.line}`, title: filePath(b.file), text, line: b.line,
+        condition: b.condition, err: sv && sv.error, unverified: !!sv && sv.verified === false,
+        open: () => openFileBreakpoint(b.file, b.line),
+        edit: () => editFileCondition(b),
+        remove: () => removeFileBreakpoint(b.file, b.line),
+      }));
+    }
+    host.replaceChildren(...rows);
+  }
+
+  function bpRow({ key, title, text, line, condition, err, unverified, open, edit, remove }) {
+    return h("div", { class: "dbg-bp" + (unverified ? " unverified" : "") },
+      h("button", {
+        class: "dbg-bp-main", title: unverified ? "No statement on this line — it will not pause" : (title ? `${title} — ${text}` : text),
+        onclick: open,
+      },
+      h("span", { class: "bp-dot" + (condition ? " cond" : "") + (unverified ? " unverified" : "") }),
+      h("span", { class: "dbg-bp-line" }, key),
+      h("span", { class: "dbg-bp-text" }, text || "(empty)"),
+      condition ? h("span", { class: "dbg-chip cond" + (err ? " err" : ""), title: err || `Condition: ${condition}` }, "if " + condition) : null),
+      h("button", { class: "dbg-var-act always", "aria-label": `Edit condition for ${key}`, title: "Edit condition", onclick: edit }, icon("pencil", "icon-xs")),
+      h("button", { class: "dbg-var-act always", "aria-label": `Remove breakpoint on ${key}`, title: "Remove", onclick: remove }, icon("x", "icon-xs")));
+  }
+
+  /** Look at a breakpoint of another file: the running session's copy, or the file itself. */
+  function openFileBreakpoint(file, line) {
+    if (D.sid && D.state !== "idle") { files.show(file, null, { site: line }); return; }
+    if (file.startsWith("ws:") && deps.openFile) deps.openFile(file.slice(3), line);
+  }
+
+  async function editFileCondition(b) {
+    const r = await deps.dialog({
+      title: `Breakpoint condition · ${fileName(b.file)} line ${b.line}`,
+      body: "Pause here only when this expression is true. Leave it empty for an unconditional breakpoint.",
+      input: { value: b.condition || "", placeholder: "$i == 2" },
+      actions: [{ label: "Cancel", value: "cancel", kind: "btn-ghost" }, { label: "Save", value: "ok", kind: "btn-primary", default: true }],
+    });
+    if (r.action !== "ok") return;
+    const list = (loadMap("breakpoints")[b.file] || []).filter((x) => x.line !== b.line);
+    list.push({ line: b.line, condition: r.value.trim() || null });
+    saveMap("breakpoints", b.file, list);
+    if (files.shown() === b.file) files.setBreakpoints(list);
+    renderBreakpointsList();
+    sendBreakpoints();
   }
 
   // ── Section collapse + tree keyboard ──────────────────────────────────────
@@ -881,6 +1024,12 @@ export function createDebugger(deps) {
       b.addEventListener("click", () => control(a));
     }
     $("#dbg-clear-bps").addEventListener("click", clearBreakpoints);
+    $("#dbg-fileview-back").addEventListener("click", () => {
+      files.hide();
+      const line = editedLine(D.snap);
+      if (line) scrollToLine(view(), line, { center: true });
+      view().focus();
+    });
     $("#dbg-watch-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const inp = $("#dbg-watch-input");
@@ -907,6 +1056,7 @@ export function createDebugger(deps) {
       }
     },
     refreshBreakpointsView: renderBreakpointsList,
+    showEdited: () => files.hide(),
     announce,
   };
 }

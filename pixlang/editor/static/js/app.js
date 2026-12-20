@@ -122,6 +122,12 @@ function onEditorUpdate(u) {
   }
 }
 
+/** Scroll the edited file to a line; a paused debugger may be showing another file. */
+function goToLine(line, col) {
+  dbg.showEdited();
+  jumpTo(view, line, col);
+}
+
 function setDoc(code) {
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: code },
@@ -432,7 +438,7 @@ function renderProblems() {
     const loc = p.line ? `Ln ${p.line}${p.col ? ", Col " + p.col : ""}` : "";
     return h("button", {
       class: `problem ${sev}` + (p.source === "run" ? " runtime" : ""),
-      onclick: () => { if (p.line) { if (window.innerWidth < 640) setView("code"); jumpTo(view, p.line, p.col); } },
+      onclick: () => { if (p.line) { if (window.innerWidth < 640) setView("code"); goToLine(p.line, p.col); } },
       "aria-label": `${sev}: ${p.message} ${loc}`,
     }, icon(ic, "icon-sm"),
     h("span", { class: "problem-msg" }, p.message, h("span", { class: "problem-code" }, p.source === "run" ? (p.kindLabel || "runtime") : p.code)),
@@ -442,7 +448,7 @@ function renderProblems() {
 
 function renderRunResults(r = S.lastRun) {
   renderResults($("#bp-results"), r, {
-    jump: (line) => { if (window.innerWidth < 640) setView("code"); jumpTo(view, line); },
+    jump: (line) => { if (window.innerWidth < 640) setView("code"); goToLine(line); },
     errorMessage: r && r.error_info ? r.error_info.message : null,
   });
   const badge = $("#badge-results");
@@ -478,7 +484,7 @@ function renderTiming(r = S.lastRun) {
     rows.map(row => h("button", {
       class: "trow", title: `Line ${row.line}: ${row.name}`,
       style: { "--rail": catVar(byName.get(row.name)?.category || "Other") },
-      onclick: () => jumpTo(view, row.line),
+      onclick: () => goToLine(row.line),
     }, h("span", { class: "tl" }, "L" + row.line),
     h("span", { class: "tn" }, row.name, row.count > 1 ? h("small", null, "×" + row.count) : null),
     h("span", { class: "tb" }, h("span", { style: { width: Math.max(1, (row.ms / max) * 100) + "%" } })),
@@ -530,7 +536,7 @@ function drawFlow() {
   } : null;
   const res = renderFlowchart($("#flow-svg"), S.tree, {
     run, scale: S.flowScale, fitWidth: $("#flow-container").clientWidth - 8,
-    onJump: (line) => { if (window.innerWidth < 640) setView("code"); jumpTo(view, line); },
+    onJump: (line) => { if (window.innerWidth < 640) setView("code"); goToLine(line); },
   });
   $("#flow-sub").textContent = `${res.count} steps` + (run ? " · last run" : "");
   setActiveLine($("#flow-svg"), view.state.doc.lineAt(view.state.selection.main.head).number);
@@ -790,7 +796,7 @@ async function gotoLine() {
   });
   if (r.action !== "ok") return;
   const [l, c] = r.value.trim().split(":").map(Number);
-  jumpTo(view, l, c);
+  goToLine(l, c);
 }
 
 function setAuto(on) {
@@ -923,8 +929,10 @@ async function boot() {
     preview,
     flowSvg: () => $("#flow-svg"),
     stmtLines: statementLines,
+    fileExtensions: () => [pixlangSupport(S.lang), pixlangTheme],
+    openFile: (path, line) => openWorkspaceFile(path).then(() => { if (line) goToLine(line); }),
     dialog,
-    jump: (line) => jumpTo(view, line),
+    jump: (line) => goToLine(line),
     appendOutput,
     onTiming: (stats) => renderTiming({ stats }),
     onFinal: (r, code, opts) => presentResult(r, code, opts),
