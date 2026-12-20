@@ -484,7 +484,7 @@ class DebugSession:
     def __init__(self, manager: DebugManager, *, code: str, pipeline: Any,
                  pipeline_path: Path | None,
                  breakpoints: list[tuple[int, str | None]], watch: list[str],
-                 stop_on_entry: bool, guard: PathGuard | None = None,
+                 stop_on_entry: bool | None, guard: PathGuard | None = None,
                  file_breakpoints: dict[str, list[tuple[int, str | None]]] | None = None) -> None:
         import io
         self.manager = manager
@@ -509,7 +509,8 @@ class DebugSession:
         self._snap: dict[str, Any] = {}
         self._resume: dict | None = None
         self._pause_req = False
-        self._entry = stop_on_entry
+        self._entry_auto = stop_on_entry is None
+        self._entry = (not breakpoints) if stop_on_entry is None else stop_on_entry
         self._mode = "continue"
         self._target_depth = 0
         self._target_frames = 0
@@ -747,7 +748,10 @@ class DebugSession:
                 reason = "pause"
             elif self._entry and stmt.file is None:
                 # module initialisers run before the first statement of the edited file
-                reason = "entry"
+                if self._entry_auto and self._stops_in_linked_file(ex):
+                    self._entry = False
+                else:
+                    reason = "entry"
             elif self._mode == "into":
                 reason = "step"
             elif self._mode == "over" and ex.step_depth <= self._target_depth:
@@ -759,6 +763,11 @@ class DebugSession:
         if reason is not None:
             self._entry = False
             self._park(ex, stmt, reason, message)
+
+    def _stops_in_linked_file(self, ex: DebugExecutor) -> bool:
+        """Whether a breakpoint sits in a file this run links: the stop on entry would only be in the way."""
+        program = ex.program
+        return program is not None and any(key in program.units for key in self._file_bps)
 
     def _park(self, ex: DebugExecutor, stmt: Any, reason: str, message: str | None) -> None:
         self._pauses += 1
@@ -1135,10 +1144,9 @@ class DebugManager:
         if ticket is None:
             raise RuntimeError("Another run is still in progress")
         try:
-            entry = (not breakpoints) if stop_on_entry is None else bool(stop_on_entry)
             sess = DebugSession(self, code=code, pipeline=pipeline,
                                 pipeline_path=pipeline_path,
-                                breakpoints=breakpoints, watch=watch, stop_on_entry=entry,
+                                breakpoints=breakpoints, watch=watch, stop_on_entry=stop_on_entry,
                                 guard=guard, file_breakpoints=file_breakpoints)
             loader = None
             if self.plugins:

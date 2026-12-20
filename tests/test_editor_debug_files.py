@@ -233,10 +233,19 @@ class TestFileBreakpoints:
 
     def test_breakpoint_in_an_imported_file_pauses_there(self, client, ws):
         snap = debug_main(client, ws, file_breakpoints={LIB_ID: [4]})
-        assert snap["reason"] == "entry"
-        snap = step(client, snap, "continue")
         assert snap["reason"] == "breakpoint" and where(snap) == (LIB_ID, 4)
         assert snap["variables"]["frames"][0][0]["name"] == "k"
+
+    def test_breakpoints_of_files_the_program_never_links_keep_the_entry_stop(self, client, ws):
+        put(ws, {"other.pxl": "SET x 1\n"})
+        snap = debug_main(client, ws, file_breakpoints={"ws:other.pxl": [1]})
+        assert snap["reason"] == "entry" and where(snap) == (None, 2)
+
+    def test_an_explicit_entry_stop_wins_over_file_breakpoints(self, client, ws):
+        snap = debug_main(client, ws, file_breakpoints={LIB_ID: [4]}, stop_on_entry=True)
+        assert snap["reason"] == "entry"
+        snap = step(client, snap, "continue")
+        assert where(snap) == (LIB_ID, 4)
 
     def test_conditional_breakpoint_in_an_imported_file(self, client, ws):
         put(ws, {"main.pxl": MAIN.replace("SMOOTH 2", "SMOOTH 2\nSMOOTH 5"),
