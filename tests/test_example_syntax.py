@@ -12,7 +12,7 @@ EXAMPLES = sorted(p for p in ROOT.joinpath("examples").rglob("*.pxl")
                   if p.name != "fixture.pxl")
 
 # Node fields added after these digests were recorded; empty for the old syntax
-ADDED_FIELDS = frozenset({"named", "name_locs", "defaults"})
+ADDED_FIELDS = frozenset({"named", "name_locs", "defaults", "angle"})
 
 DIGESTS = {
     "examples/batch_process.pxl": "ebaaef166746f72e",

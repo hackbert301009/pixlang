@@ -285,8 +285,9 @@ only then does the loop or function end. An error inside a `ROI` also restores
 
 ### FRAME
 
-`FRAME x y` ... `END` makes the positions in its body relative to an origin,
-so a measurement is written once and follows the part. After a mark has been
+`FRAME x y [angle=a]` ... `END` makes the positions in its body relative to
+an origin, and optionally turned by `a` degrees, so a measurement is written
+once and follows the part. After a mark has been
 located, every region no longer has to be offset by hand:
 
 ```
@@ -319,6 +320,67 @@ with `points=` when they register, see CONTRIBUTING):
 Frames nest: inside `FRAME 10 0` inside
 `FRAME 5 5` the origin is (15, 5). The origin is evaluated when the block
 starts and may be any expression (`FRAME $tpl_x ($tpl_y + 5)`).
+
+**Rotation.** `FRAME x y angle=a` also turns the coordinate system by `a`
+degrees about the origin, so the coordinates inside the block are written in
+the part's own system, whatever the part's pose:
+
+```
+LOAD "part.png"
+GRAYSCALE
+THRESHOLD_OTSU
+FIT_RECT                          # rect_cx, rect_cy, rect_w, rect_h, rect_angle
+LOAD "part.png"                   # the gray picture again, to measure on
+GRAYSCALE
+FRAME $rect_cx $rect_cy angle=$rect_angle
+    CALIPER -20 -40 41 80 direction=v edges=outer   # across the part, its width
+    CALIPER -80 -10 161 21 direction=h              # along it, its length
+END
+```
+
+* **The angle** is in degrees, positive from the x axis towards the y axis
+  (clockwise on the screen, because y points down): exactly what `FIT_RECT`
+  reports as `rect_angle` for the long side, so `FRAME $rect_cx $rect_cy
+  angle=$rect_angle` puts the x axis along the part. A point (u, v) inside the
+  block is at the image position `origin + (u cos a - v sin a, u sin a + v cos a)`.
+  Multiples of 90 degrees are exact. It is any expression of one finite number
+  and defaults to 0; with no angle the block is the translation described
+  above, bit for bit.
+* **Nesting.** Angles add and an inner origin is turned by the frames around it:
+  inside `FRAME 10 0 angle=90`, `FRAME 5 0 angle=-90` has its origin at (10, 5)
+  and no rotation left. `ROI` and `WITH` bodies still start a coordinate system
+  of their own (no rotation, no origin), and FUNCs called inside inherit the
+  rotation like they inherit the origin.
+* **What follows a rotation.** A turned rectangle is no longer a rectangle
+  of whole pixel rows, so each command says how it takes part:
+
+  | Command | In a rotated FRAME |
+  |---------|--------------------|
+  | `CALIPER` | the rectangle and its scan axes turn with the frame: `h` scans along the frame's x axis, `v` along its y axis; the strip is sampled bilinearly |
+  | `LINE_PROFILE`, `CALIBRATE_FROM`, `WARP_PERSPECTIVE` | every point is turned |
+  | `DRAW_TEXT` | the anchor point is turned; the text itself stays upright |
+  | `CROP`, `ROI`, `FIND_TEMPLATE` with a search window | **refused**: they cut or search an axis-aligned region |
+
+  The refusal is an error at the command (`[CROP] takes an axis-aligned
+  region, so it cannot run inside the rotated FRAME of line 12 (angle 30). Level
+  the picture with ROTATE first, or put the command outside the FRAME. Commands
+  that follow it: ...`) and the linter reports it before the run (PX021) when
+  the angles are constants. Nothing is silently approximated: there is no
+  bounding box and no rounding of the rectangle to the pixel grid. Positions
+  of whole-pixel parameters (`DRAW_TEXT x y`) take the turned position rounded
+  to the nearest pixel, halves up. A command with positions that has no
+  rule (a plugin without `rotation=`) is refused the same way; commands without
+  any position (`BLUR`, `THRESHOLD`, ...) are not affected.
+* **Results are still in image coordinates.** `$cal_pos1` and `$cal_pos2` are
+  the edges' coordinates along the scan axis, measured in image pixels
+  (the image x for `h` without rotation, the image y for `v`); `$cal_x1`,
+  `$cal_y1`, `$cal_x2` and `$cal_y2` are the image positions of the two edges, in
+  the middle of the region, so they can be drawn or used as the origin of the
+  next block. `$cal_dist` is the distance along the scan axis whatever the angle.
+* **The region must stay inside the image**: a turned `CALIPER` region with a
+  corner outside is an error that names the frame and its angle.
+* **Angles that cancel** (`angle=30` inside `angle=-30`) are no rotation, and
+  the translation rules apply again.
 
 **Results are in image coordinates.** A FRAME moves what goes *into* a
 command, never what comes out: `$cal_pos1`, `$tpl_x`, `blobs[...]`, the
@@ -358,10 +420,8 @@ back, so a result can be used as the origin of the next frame.
   warns (PX016) when the origin uses a result that can be NaN without that test.
 * The block does not follow geometry changes made inside it: after a `CROP`
   the picture has new coordinates, but the origin stays where it was.
-* **Rotation is not supported.** The origin only translates. `FRAME x y angle`
-  is reserved for later and is a syntax error now (`FRAME rotation is not
-  supported yet`); a part that is rotated has to be levelled first
-  (`ROTATE $rect_angle`, see `FIT_RECT`).
+* **Without `angle=` the origin only translates**, and everything above about
+  rounding, `ROI` and the commands applies as it always did.
 * A command whose parameters are named like positions (`x`, `y`, `x1`, ...)
   but that does not declare them is refused inside a `FRAME` rather than run
   with unshifted coordinates.
@@ -703,6 +763,7 @@ A value above a limit is an error, never silently clamped.
 | PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
+| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0 (section 4) |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -769,7 +830,7 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | FOR word ['='] expr TO expr [STEP expr] NL block END
             | BREAK | CONTINUE
             | ROI arg arg arg arg NL block ROI_RESET
-            | FRAME arg arg NL block END
+            | FRAME arg arg [angle '=' arg] NL block END
             | WITH expr NL block END
             | INCLUDE STRING | ASSERT expr [STRING]
             | MEASURE word expr [word | STRING]
@@ -944,7 +1005,7 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
 |---------|--------|
 | `CALIBRATE <mm_per_px>` | `mm_per_px`, `px_per_mm` |
 | `CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm>` | same, from two points a known distance apart |
-| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] [edges=strongest]` | `cal_n`, `cal_pos1`, `cal_pos2` (the two edges `edges` selects, in scan order), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
+| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] [edges=strongest]` | `cal_n`, `cal_pos1`, `cal_pos2` (the two edges `edges` selects, in scan order), `cal_x1`, `cal_y1`, `cal_x2`, `cal_y2` (their image positions), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
 | `LINE_PROFILE <x1> <y1> <x2> <y2> [width=1]` | buffer `profile` (1 x N, read `profile[0, i]`), `profile_len`, `profile_min`, `profile_max`, `profile_mean` |
 | `FIT_RECT` | `rect_cx`, `rect_cy`, `rect_w` (>= `rect_h`), `rect_h`, `rect_angle` in (-90, 90] |
 | `FIT_CIRCLE` | `circle_cx`, `circle_cy`, `circle_r`, `circle_err` |
@@ -965,7 +1026,17 @@ and `last` the two nearest to its end. Use `outer` to measure the width of a
 part between its outermost edges when something inside it (a hole, a step, a
 print) has stronger edges than the outline; `cal_n` and `cal_edges` still hold
 every edge. With fewer than two edges `cal_pos2` and `cal_dist` are NaN, as
-for any selection, and `CHECK` on them fails. On clean synthetic edges
+for any selection, and `CHECK` on them fails.
+
+`cal_pos1` and `cal_pos2` are the edge coordinates along the scan axis in image
+pixels: the image x for `direction=h`, the image y for `v`. `cal_x1`, `cal_y1`
+and `cal_x2`, `cal_y2` are the same two edges as image positions, taken in the
+middle of the region across the scan, and are NaN when the edge is missing. In a
+rotated `FRAME` (section 4) the region and its axes turn with the frame and
+`cal_pos` is the coordinate along the turned scan axis; the two points are what
+to draw or chain. On synthetic bars the width in a rotated frame is within 0.03
+px at random angles, 0.08 px worst case (45 degrees), also with noise of 2 and 5
+gray levels. On clean synthetic edges
 the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
 stays below 0.01 and 0.03 px.
 

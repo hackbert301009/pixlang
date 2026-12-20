@@ -42,7 +42,7 @@ from pixlang import memory
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.confine import PathConfinementError, PathGuard
 from pixlang.commands.errors import CommandError
-from pixlang.commands.frames import whole_pixels
+from pixlang.commands.frames import FOLLOWS_AS_FRAME, FOLLOWS_AS_POINTS, FRAME_KEY, whole_pixels
 from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.commands.image import unwrap, wrap
 from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
@@ -686,6 +686,8 @@ class Executor:
             raise self._command_error(cmd, resolved_args, exc) from exc
         except Exception as exc:
             raise self._command_error(cmd, resolved_args, exc) from exc
+        finally:
+            self.context.pop(FRAME_KEY, None)
 
         elapsed_ms = (time.perf_counter() - t0) * 1000
         stats = self.context["stats"]
@@ -751,7 +753,29 @@ class Executor:
             raise CommandError(
                 info.name, f"parameter '{info.undeclared_points[0]}' looks like a position "
                            "but the command does not declare it with points=...; refused inside FRAME")
-        return info.shifted(args, *self.origins.offset)
+        frame = self.origins.current
+        if not frame.rotated:
+            return info.shifted(args, frame.x, frame.y)
+        if info.rotation == FOLLOWS_AS_FRAME:
+            self.context[FRAME_KEY] = frame
+            return args
+        if not info.has_position(args):
+            return args
+        if info.rotation != FOLLOWS_AS_POINTS:
+            raise CommandError(info.name, self._refusal(
+                "takes an axis-aligned region", frame, line=self.origins.entries[-1].line))
+        try:
+            return info.turned(args, frame)
+        except ValueError as exc:
+            raise CommandError(info.name, str(exc)) from None
+
+    def _refusal(self, what: str, frame: Any, line: int) -> str:
+        """Why a command cannot run in a rotated FRAME, and what to do about it."""
+        follows = sorted(i.name for i in self.registry.list_info()
+                         if i.rotation in (FOLLOWS_AS_POINTS, FOLLOWS_AS_FRAME))
+        return (f"{what}, so it cannot run inside the rotated FRAME of line {line} "
+                f"(angle {frame.angle:g}). Level the picture with ROTATE first, or put the "
+                f"command outside the FRAME. Commands that follow it: {', '.join(follows)}.")
 
     def _command_error(self, cmd: Command, args: List[Any], exc: Exception) -> PixRuntimeError:
         where = f"line {cmd.line}"
@@ -1048,6 +1072,10 @@ class Executor:
         except (TypeError, ValueError) as exc:
             raise self._error(f"[ROI] coordinates must be integers ({exc})", stmt)
 
+        frame = self.origins.current
+        if self.origins.in_frame and frame.rotated:
+            raise self._error("[ROI] " + self._refusal(
+                "cuts an axis-aligned region", frame, line=self.origins.entries[-1].line), stmt)
         dx, dy = self.origins.offset
         x, y = x + whole_pixels(dx), y + whole_pixels(dy)
 
@@ -1108,20 +1136,24 @@ class Executor:
     def _do_frame(self, stmt: FrameBlock) -> None:
         outer, self._nan_reads = self._nan_reads, []
         try:
-            x, y = (memory.to_python(self._resolve(v)) for v in (stmt.x, stmt.y))
+            x, y, angle = (memory.to_python(self._resolve(v)) for v in (stmt.x, stmt.y, stmt.angle))
         finally:
             reads, self._nan_reads = self._nan_reads, outer
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-                   for v in (x, y)):
-            why = f"; {self._not_a_number(dict.fromkeys(reads))}" if reads else ""
+        finite = [isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                  for v in (x, y, angle)]
+        why = f"; {self._not_a_number(dict.fromkeys(reads))}" if reads else ""
+        if not (finite[0] and finite[1]):
             raise self._error(f"[FRAME] the origin must be two finite numbers, got "
                               f"x={short_repr(x)} y={short_repr(y)}{why}", stmt)
-        ox, oy = self.origins.offset
-        if not (math.isfinite(ox + x) and math.isfinite(oy + y)):
+        if not finite[2]:
+            raise self._error(f"[FRAME] the angle must be a finite number of degrees, got "
+                              f"{short_repr(angle)}{why}", stmt)
+        ox, oy = self.origins.current.to_image(x, y)
+        if not (math.isfinite(ox) and math.isfinite(oy)):
             raise self._error(f"[FRAME] the origin must stay finite, but adding "
                               f"x={short_repr(x)} y={short_repr(y)} to the enclosing frames "
                               f"overflows", stmt)
-        with self.origins.frame(x, y, stmt.line, stmt.file):
+        with self.origins.frame(x, y, stmt.line, stmt.file, angle):
             self._exec_block(stmt.body)
 
     def _slots(self) -> Dict[str, Any]:

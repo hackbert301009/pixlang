@@ -296,7 +296,10 @@ class FlowBuilder:
             return self._block(s, "roi", "ROI", args, "ROI", line, end_line,
                                [("region", line, s.body)], "ROI_RESET")
         if isinstance(s, FrameBlock):
-            return self._block(s, "frame", "FRAME", f"{fmt_value(s.x)} {fmt_value(s.y)}", "ROI",
+            origin = f"{fmt_value(s.x)} {fmt_value(s.y)}"
+            if s.angle != 0:
+                origin += f" angle={fmt_value(s.angle)}"
+            return self._block(s, "frame", "FRAME", origin, "ROI",
                                line, end_line, [("body", line, s.body)], "END")
         return self._generic(s, line, end_line)
 

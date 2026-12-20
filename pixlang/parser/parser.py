@@ -637,17 +637,26 @@ class _Parser:
         for _ in range(2):
             if self._is("NEWLINE") or self._peek() is None:
                 raise self._error("FRAME needs an origin: FRAME x y", kw)
-            self._reject_names("FRAME", "FRAME x y")
+            if self._at_named_arg():
+                raise self._error("FRAME does not take names for the origin; write FRAME x y angle=30",
+                                  self._peek())
             coords.append(self._parse_arg())
-        self._reject_names("FRAME", "FRAME x y")
+        angle: Any = 0
+        if self._at_named_arg():
+            label = self._advance()
+            if label.value != "angle":
+                raise self._error(f"FRAME takes only the named argument angle, not "
+                                  f"'{label.value}': FRAME x y angle=30", label)
+            angle = self._parse_named_value(label)
+            if self._at_named_arg() and self._peek().value == "angle":
+                raise self._error("argument 'angle' is given twice", self._peek())
         if not (self._is("NEWLINE") or self._peek() is None):
-            # the third slot is kept free for an angle, so FRAME x y angle can come later
-            raise self._error("FRAME rotation is not supported yet: write FRAME x y")
-        self._end_of_statement("FRAME x y")
+            raise self._error("write the angle by name: FRAME x y angle=30")
+        self._end_of_statement("FRAME x y angle=30")
         body = self._parse_block({"END"}, kw, "FRAME", "END")
         self._expect("KEYWORD", "END")
         self._end_of_statement("END")
-        return FrameBlock(x=coords[0], y=coords[1], body=body, **self._loc(kw))
+        return FrameBlock(x=coords[0], y=coords[1], angle=angle, body=body, **self._loc(kw))
 
     def _parse_with(self) -> WithBlock:
         kw = self._advance()

@@ -35,6 +35,8 @@ Built-in rules:
   PX018  WARNING — a bare word in a text parameter is also a variable name
   PX019  WARNING — a statement after BREAK / CONTINUE / RETURN that no path reaches
   PX020  WARNING — a WHILE whose condition nothing in its body can change
+  PX021  ERROR   — a command that cuts an axis-aligned region (CROP, ROI, ...)
+                   inside a FRAME that is rotated by a constant angle
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
@@ -50,6 +52,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
+from pixlang.commands.frames import Frame
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
@@ -1229,6 +1232,51 @@ def rule_px020_endless_while(ctx, flat, registry):
             f"WHILE {stmt.cond_text} never ends: {what} and there is no BREAK or RETURN. "
             "The run stops at the iteration limit.", stmt))
     return diags
+
+
+@_rule
+def rule_px021_axis_aligned_in_rotated_frame(ctx, flat, registry):
+    """PX021 — a command that takes an axis-aligned region inside a FRAME rotated by a constant angle."""
+    if registry is None:
+        return []
+    diags: List[Diagnostic] = []
+
+    def refuse(stmt: Any, what: str, name: str, angle: float) -> None:
+        diags.append(_diag(
+            "PX021", Severity.ERROR,
+            f"{name} {what}, so it cannot run inside a FRAME rotated by {angle:g} degrees. "
+            "Level the picture with ROTATE first, or put it outside the FRAME.", stmt))
+
+    def scan(stmts: List[Any], angle: Optional[float]) -> None:
+        """*angle*: the rotation the enclosing frames add up to, ``None`` when an angle is not a constant."""
+        turned = angle is not None and Frame(angle=angle).rotated
+        for stmt in stmts:
+            if isinstance(stmt, FrameBlock):
+                inner = _constant_number(stmt.angle)
+                scan(stmt.body, None if angle is None or inner is None else angle + inner)
+            elif isinstance(stmt, (RoiBlock, WithBlock)):
+                if turned and isinstance(stmt, RoiBlock):
+                    refuse(stmt, "cuts an axis-aligned region", "ROI", angle)
+                scan(stmt.body, 0.0)         # a crop has coordinates of its own
+            elif isinstance(stmt, Command):
+                if turned and not ctx.is_user_command(stmt.name) and stmt.name in registry:
+                    info = registry.get_info(stmt.name)
+                    if info.rotation is None and info.points and _has_position(info, stmt):
+                        refuse(stmt, "takes an axis-aligned region", info.name, angle)
+            elif not isinstance(stmt, FuncDef):
+                for body in iter_child_bodies(stmt):
+                    scan(body, angle)
+
+    scan(ctx.main_body, 0.0)
+    return diags
+
+
+def _has_position(info, cmd: Command) -> bool:
+    try:
+        bound = bind_arguments(info.name, info.slots, cmd.args, cmd.named, info.usage)
+    except ArgumentError:
+        return False                        # PX017 reports the call
+    return info.has_position(bound)
 
 
 def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:

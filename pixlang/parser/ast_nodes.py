@@ -15,7 +15,7 @@ Statements
   ForBlock     FOR i = a TO b [STEP s] ... END
   BreakStmt / ContinueStmt
   RoiBlock     ROI x y w h ... ROI_RESET
-  FrameBlock   FRAME x y ... END
+  FrameBlock   FRAME x y [angle=a] ... END
   WithBlock    WITH *p ... END
   IncludeStmt  INCLUDE "other.pxl"
   AssertStmt   ASSERT <expr> ["message"]
@@ -404,9 +404,10 @@ class RoiBlock(ASTNode):
 
 @dataclass
 class FrameBlock(ASTNode):
-    """FRAME x y ... END — positions inside the body are relative to the origin (x, y)."""
+    """FRAME x y [angle=a] ... END — positions inside the body are relative to the origin (x, y), turned by a degrees."""
     x: Any = 0
     y: Any = 0
+    angle: Any = 0
     body: List[Statement] = field(default_factory=list)
 
 
@@ -589,7 +590,7 @@ def statement_exprs(stmt: Any) -> List[Any]:
     if isinstance(stmt, RoiBlock):
         return [stmt.x, stmt.y, stmt.w, stmt.h]
     if isinstance(stmt, FrameBlock):
-        return [stmt.x, stmt.y]
+        return [stmt.x, stmt.y, stmt.angle]
     if isinstance(stmt, WithBlock):
         return [stmt.target]
     if isinstance(stmt, ReturnStmt):
