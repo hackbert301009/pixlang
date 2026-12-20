@@ -26,11 +26,12 @@ from .cancel import RunCancelled, cancel_event, check_cancel
 from .errors import CommandError
 from .image import require_image, to_u8, unwrap, wrap
 from .limits import check_array, check_elements
+from .metrology import MISSING, _mark_missing
 from .registry import CommandRegistry
 
 CATEGORIES.update({
     "INFER": "ML", "DRAW_DETECTIONS": "ML", "FILTER_DETECTIONS": "ML",
-    "CROP_DETECTION": "ML", "DETECTIONS_TO_VARS": "ML",
+    "CROP_DETECTION": "ML", "DETECTIONS_TO_VARS": "ML", "CLASSIFY_TO_VARS": "ML",
 })
 
 SESSIONS_KEY = "_onnx_sessions"
@@ -43,6 +44,7 @@ MAX_DYNAMIC_SIDE = 1280
 MAX_CANDIDATES = 3000            # kept for NMS, best first, so a noisy tensor stays cheap
 MAX_DETECTIONS = 300
 TOP_CLASSES = 5
+CLASS_RANKS = 3                  # ranked classes CLASSIFY_TO_VARS writes, best first
 CONFIDENCE_DIGITS = 4
 NORMALISED_TOLERANCE = 1e-3
 PROBABILITY_TOLERANCE = 1e-3
@@ -589,19 +591,69 @@ def register(r: CommandRegistry) -> None:
         Sets $<prefix>_count and, for the most confident detection,
         $<prefix>_best_conf, $<prefix>_best_label, $<prefix>_best_x,
         $<prefix>_best_y, $<prefix>_best_w and $<prefix>_best_h. With nothing
-        detected the numbers are 0 and the label is empty, so test
-        $<prefix>_count before trusting the others.
+        detected the numbers are NaN, so a CHECK on them fails, and the label
+        is empty; test $<prefix>_count before using them in arithmetic.
         """
         require_image("DETECTIONS_TO_VARS", image)
         if not VARIABLE_NAME.fullmatch(str(prefix)):
             raise CommandError("DETECTIONS_TO_VARS", f"invalid variable prefix {prefix!r}")
         _, meta = unwrap(image)
         ranked = _by_confidence(_detections_of("DETECTIONS_TO_VARS", meta))
-        best = ranked[0] if ranked else {"confidence": 0.0, "label": "", "bbox": [0, 0, 0, 0]}
+        best = ranked[0] if ranked else {"confidence": MISSING, "label": "", "bbox": [MISSING] * 4}
         variables = _ctx.setdefault("vars", {})
         variables[f"{prefix}_count"] = len(ranked)
         variables[f"{prefix}_best_conf"] = best["confidence"]
         variables[f"{prefix}_best_label"] = best["label"]
         for name, value in zip("xywh", best["bbox"]):
             variables[f"{prefix}_best_{name}"] = value
+        if not ranked:
+            _mark_missing(_ctx, [f"{prefix}_best_{name}" for name in ("conf", "x", "y", "w", "h")],
+                          "nothing was detected")
+        return image
+
+    rank_names = tuple(f"{{prefix}}_{rank}_{field}" for rank in range(1, CLASS_RANKS + 1)
+                       for field in ("label", "conf", "index"))
+
+    @_command(r, "CLASSIFY_TO_VARS", defines=("{prefix}_label", "{prefix}_conf", "{prefix}_index",
+                                              *rank_names))
+    def cmd_classify_to_vars(image, prefix: str = "cls", _ctx: dict = None):
+        """CLASSIFY_TO_VARS [prefix]  — store the best classes of a classifier model in variables.
+
+        Works on the score vector INFER read (the labels come from INFER's labels
+        file, else class_<id>). Sets $<prefix>_label, $<prefix>_conf (a
+        probability) and $<prefix>_index (the class number) for the best class,
+        and, for the three best classes, $<prefix>_1_label, $<prefix>_1_conf,
+        $<prefix>_1_index, $<prefix>_2_label, $<prefix>_2_conf, $<prefix>_2_index,
+        $<prefix>_3_label, $<prefix>_3_conf and $<prefix>_3_index (rank 1 is the
+        best again).
+        A rank the model cannot fill (it has fewer classes) or scores that are
+        not numbers leave the label empty and conf and index NaN, so a CHECK on
+        them fails.
+        """
+        require_image("CLASSIFY_TO_VARS", image)
+        if not VARIABLE_NAME.fullmatch(str(prefix)):
+            raise CommandError("CLASSIFY_TO_VARS", f"invalid variable prefix {prefix!r}")
+        _, meta = unwrap(image)
+        if "classification" not in meta:
+            if "detections" in meta:
+                raise CommandError("CLASSIFY_TO_VARS", "the model's output is not a classification "
+                                   "(one vector of class scores); use DETECTIONS_TO_VARS for a detector")
+            raise CommandError("CLASSIFY_TO_VARS", "the image has no classification: run INFER with a "
+                                                   "classifier model first")
+        ranked = meta["classification"]
+        variables = _ctx.setdefault("vars", {})
+        for rank in range(1, CLASS_RANKS + 1):
+            entry = ranked[rank - 1] if rank <= len(ranked) else None
+            usable = entry is not None and math.isfinite(entry["confidence"])
+            label, conf, index = ((entry["label"], entry["confidence"], entry["class_id"])
+                                  if usable else ("", MISSING, MISSING))
+            names = [f"{prefix}_{rank}_{field}" for field in ("label", "conf", "index")]
+            if rank == 1:
+                names += [f"{prefix}_{field}" for field in ("label", "conf", "index")]
+            for name, value in zip(names, [label, conf, index] * 2):
+                variables[name] = value
+            if not usable:
+                reason = ("the model gave no usable class score" if entry is not None
+                          else f"the model has only {len(ranked)} classes")
+                _mark_missing(_ctx, [n for n in names if not n.endswith("label")], reason)
         return image

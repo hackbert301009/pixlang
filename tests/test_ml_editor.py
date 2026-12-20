@@ -12,8 +12,8 @@ from pixlang.editor.server import create_app  # noqa: E402
 
 TOKEN = "ml-token"
 OUTSIDE_MSG = "outside the editor workspace"
-ML_COMMANDS = ["CROP_DETECTION", "DETECTIONS_TO_VARS", "DRAW_DETECTIONS", "FILTER_DETECTIONS",
-               "INFER"]
+ML_COMMANDS = ["CLASSIFY_TO_VARS", "CROP_DETECTION", "DETECTIONS_TO_VARS", "DRAW_DETECTIONS",
+               "FILTER_DETECTIONS", "INFER"]
 
 
 @pytest.fixture

@@ -197,3 +197,18 @@ def test_metadata_already_on_the_image_survives(tmp_path, image):
 def test_infer_is_in_the_ml_category():
     assert registry.get_info("INFER").category == "ML"
     assert registry.get_info("INFER").usage.startswith("INFER <model:str> [conf:float=0.25]")
+
+
+def test_a_check_on_the_best_box_fails_when_nothing_was_detected(tmp_path, image):
+    import cv2
+
+    from pixlang.executor import Executor
+    from pixlang.parser import parse
+    cv2.imwrite(str(tmp_path / "scene.png"), image)
+    model = models.constant(tmp_path / "none.onnx", models.yolo8([]))
+    ex = Executor(registry=registry)
+    ex.run(parse(f'LOAD "{(tmp_path / "scene.png").as_posix()}"\nINFER "{model.as_posix()}"\n'
+                 'DETECTIONS_TO_VARS\nCHECK $det_best_w < 500\n'))
+    assert ex.verdict.value == "FAIL"
+    assert ex.report().failed_checks[0].message == (
+        "operand is not a number: det_best_w (nothing was detected)")

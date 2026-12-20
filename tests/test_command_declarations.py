@@ -11,7 +11,7 @@ from pixlang.commands import registry
 from pixlang.commands.registry import CommandRegistry
 
 LANGUAGE_DOC = Path(__file__).resolve().parent.parent / "docs" / "LANGUAGE.md"
-DOCUMENTED_IN_LANGUAGE = {"BLOBS", "SORT_BLOBS", "DETECTIONS_TO_VARS"}
+DOCUMENTED_IN_LANGUAGE = {"BLOBS", "SORT_BLOBS", "DETECTIONS_TO_VARS", "CLASSIFY_TO_VARS"}
 
 
 class Recorder(dict):
@@ -66,6 +66,12 @@ def detected():
     return {"_image": bar(), "detections": [found]}
 
 
+def classified():
+    top = [{"class_id": 2, "label": "blue", "confidence": 0.7},
+           {"class_id": 0, "label": "red", "confidence": 0.2}]
+    return {"_image": bar(), "classification": top}
+
+
 SCALE = {"mm_per_px": 0.05}
 
 # command -> (image, args, seeded variables, seeded buffers)
@@ -82,6 +88,7 @@ CASES = {
     "FIT_CIRCLE": lambda tmp: (mask(), [], {}, {}),
     "FIND_TEMPLATE": template_case,
     "DETECTIONS_TO_VARS": lambda tmp: (detected(), [], {}, {}),
+    "CLASSIFY_TO_VARS": lambda tmp: (classified(), [], {}, {}),
 }
 
 

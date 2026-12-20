@@ -733,9 +733,9 @@ after the call so that the pipeline decides what a missing edge means.
 `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
 `$tpl_cy` are NaN and `$tpl_score` is whatever scored best when nothing was
 found, so using any of them needs a read of `$tpl_found` after the call.
-`DETECTIONS_TO_VARS` writes zeros and an empty label when nothing was found,
-so using `$det_best_x` and its siblings needs a read of `$det_count` (or of the
-prefix you gave it) after the call. A later call of the same command ends the
+`DETECTIONS_TO_VARS` writes NaN numbers and an empty label when nothing was
+found, so using `$det_best_x` and its siblings in arithmetic needs a read of
+`$det_count` (or of the prefix you gave it) after the call. A later call of the same command ends the
 range that is searched.
 
 `pixlang run` and `pixlang batch` apply the PX011 and linker error checks
@@ -931,8 +931,10 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   of a NaN records it (JSON `null`, CSV empty cell, `NaN` on the console with a
   warning marker) and does not change the verdict by itself; `IF` with a NaN
   is simply false. `FRAME` with a NaN origin is an error that names the
-  variable. `DETECTIONS_TO_VARS` is the exception: it keeps `0` and an empty
-  label, so test its `_count`.
+  variable. `DETECTIONS_TO_VARS` follows the same rule: with nothing detected
+  `det_best_conf`, `det_best_x`, `det_best_y`, `det_best_w` and `det_best_h` are
+  NaN and `det_best_label` is `""` (a string has no NaN), so a `CHECK` on a box
+  fails and `$det_count` tells the pipeline why.
 * **Calibration.** `CALIBRATE` / `CALIBRATE_FROM` define `mm_per_px` and
   `px_per_mm`. A command that measures a length (`CALIPER`) also writes a
   `..._mm` variable while `mm_per_px` is defined; blob analysis writes
@@ -1019,12 +1021,35 @@ SAVE "detected.jpg"
 | `DRAW_DETECTIONS [thickness=2] [min_conf=0]` | draws each box and a `label 0.87` chip in a colour per class; gray becomes BGR, alpha is kept, other depths are scaled |
 | `CROP_DETECTION [index=0] [padding=0]` | crops to the index-th most confident detection (0 is the best), grown by `padding` pixels and clamped to the image |
 | `DETECTIONS_TO_VARS [prefix=det]` | sets `{prefix}_count`, `{prefix}_best_conf`, `{prefix}_best_label`, `{prefix}_best_x`, `{prefix}_best_y`, `{prefix}_best_w`, `{prefix}_best_h` |
+| `CLASSIFY_TO_VARS [prefix=cls]` | for a classifier: sets `{prefix}_label`, `{prefix}_conf`, `{prefix}_index` of the best class and, for the best three, `{prefix}_1_label`, `{prefix}_1_conf`, `{prefix}_1_index`, `{prefix}_2_label`, `{prefix}_2_conf`, `{prefix}_2_index`, `{prefix}_3_label`, `{prefix}_3_conf`, `{prefix}_3_index` |
 
 `ASSERT` and `CHECK` read the number of detections as `detection_count`, and
 expressions as `_.detection_count`; it is 0 before any inference.
 `DETECTIONS_TO_VARS` sets the number and the most confident detection; with
-nothing detected the numbers are 0 and the label is `""`, which the linter
-(PX016) wants you to rule out with `$det_count` before using the box.
+nothing detected the numbers are NaN (a `CHECK` on them fails, with the reason
+in its message) and the label is `""`; the linter (PX016) wants you to rule
+this out with `$det_count` before using the box in arithmetic.
+
+`CLASSIFY_TO_VARS` is the same for a classifier model, whose output is a score
+vector: `INFER model conf iou labels` reads it as `classification` (softmax
+applied unless the scores already sum to 1; the class names come from the
+labels file, else `class_<id>`), and the command turns the best three into
+variables. `{prefix}_label` is the name of the best class, `{prefix}_conf` its
+probability and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
+and `{prefix}_3_*` are the best, second and third (rank 1 repeats the best).
+A rank the model cannot fill (a two-class model has no third) and scores that are
+not numbers give an empty label and NaN for `conf` and `index`, never `-1`, so
+`CHECK $cls_conf >= 0.9` fails instead of passing. Only the top three are
+written; use the `classification` metadata through a plugin for more.
+
+```
+LOAD "part.png"
+INFER "ok_nok.onnx" labels="ok_nok.names"
+CLASSIFY_TO_VARS
+CHECK $cls_label == "ok" "classified as $cls_label ($cls_conf:.2f)"
+CHECK $cls_conf >= 0.9 "not sure enough"
+```
+
 
 ### What INFER feeds the model
 
@@ -1087,7 +1112,7 @@ Plugins can read them with the registry (`image["detections"]`).
 never ran on this image (or its detections were dropped by a command that moves
 pixels), so run `INFER` after the last command that changes the size of the
 image. An `INFER` that found nothing is not an error for the first three (they
-draw nothing, keep nothing, write zeros); `CROP_DETECTION` stops, because
+draw nothing, keep nothing, write NaN); `CROP_DETECTION` stops, because
 there is nothing to crop to.
 
 Inside `ROI`, `INFER` sees only the region, and at `ROI_RESET` the boxes it

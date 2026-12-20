@@ -1013,7 +1013,7 @@ class MissingValueGuard:
 MISSING_VALUE_GUARDS = {
     "CALIPER": MissingValueGuard("cal_n", parameter="min_edges"),
     "FIND_TEMPLATE": MissingValueGuard("tpl_found"),
-    "DETECTIONS_TO_VARS": MissingValueGuard("{prefix}_count", reads_as="0 or empty"),
+    "DETECTIONS_TO_VARS": MissingValueGuard("{prefix}_count", reads_as="NaN or empty"),
 }
 
 

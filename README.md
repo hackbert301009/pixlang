@@ -50,7 +50,7 @@ SAVE "output/result.png"
 | **Testing** | `pixlang test` runs a pipeline over a labelled `pass/` and `fail/` image folder and reports false accepts and rejects, pinned measurements, golden images and repeatability, with exit codes and reports for CI ([docs/TESTING.md](docs/TESTING.md)) |
 | **Blobs** | `BLOBS` measures the connected objects of a mask into a table (area, centroid, box, angle, circularity, ...), `SORT_BLOBS`, `DRAW_BLOBS` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#15-blob-analysis) |
 | **Metrology** | `CALIBRATE`, sub-pixel `CALIPER`, `LINE_PROFILE`, `FIT_RECT`, `FIT_CIRCLE`, `FIND_TEMPLATE` with results in mm — see [docs/LANGUAGE.md](docs/LANGUAGE.md#16-metrology) |
-| **ML inference** | `INFER` runs an ONNX detector or classifier (YOLOv8/v11, YOLOv5, NMS-exported), `FILTER_DETECTIONS`, `DRAW_DETECTIONS`, `CROP_DETECTION`, `DETECTIONS_TO_VARS`, `ASSERT detection_count` — optional `pip install "pixlang[ml]"`, see [docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference) |
+| **ML inference** | `INFER` runs an ONNX detector or classifier (YOLOv8/v11, YOLOv5, NMS-exported), `FILTER_DETECTIONS`, `DRAW_DETECTIONS`, `CROP_DETECTION`, `DETECTIONS_TO_VARS`, `CLASSIFY_TO_VARS`, `ASSERT detection_count` — optional `pip install "pixlang[ml]"`, see [docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
 | **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
@@ -58,7 +58,7 @@ SAVE "output/result.png"
 | **Linter** | 20 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
-| **86 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
+| **87 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
 
 ---
 
@@ -299,7 +299,7 @@ trying the commands (`examples/v05/detect.pxl`). Details and limits are in
 
 **Blobs / Metrology:** `BLOBS` `SORT_BLOBS` `DRAW_BLOBS` `CALIBRATE` `CALIBRATE_FROM` `CALIPER` `LINE_PROFILE` `FIT_RECT` `FIT_CIRCLE` `FIND_TEMPLATE`
 
-**ML:** `INFER` `FILTER_DETECTIONS` `DRAW_DETECTIONS` `CROP_DETECTION` `DETECTIONS_TO_VARS`
+**ML:** `INFER` `FILTER_DETECTIONS` `DRAW_DETECTIONS` `CROP_DETECTION` `DETECTIONS_TO_VARS` `CLASSIFY_TO_VARS`
 
 **More CV:** `STATS` `CLAHE` `FILTER2D` `SOBEL` `LAPLACIAN` `MORPH` `PAD` `ROTATE90` `WARP_PERSPECTIVE` `CONNECTED_COMPONENTS` `ABSDIFF`
 
