@@ -214,6 +214,9 @@ def register(r):
 
         Commands that measure lengths or areas (CALIPER, blob analysis) add
         calibrated results (..._mm, ..._mm2) while $mm_per_px is defined.
+
+        Args:
+            mm_per_px (mm/px): size of one pixel; above 0.
         """
         if not (math.isfinite(mm_per_px) and mm_per_px > 0):
             raise CommandError("CALIBRATE", f"mm_per_px must be > 0, got {mm_per_px!r}")
@@ -229,6 +232,13 @@ def register(r):
         """CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm> — set the scale from two points a known distance apart.
 
         Sets $mm_per_px and $px_per_mm like CALIBRATE.
+
+        Args:
+            x1 (px): first point, x.
+            y1 (px): first point, y.
+            x2 (px): second point, x.
+            y2 (px): second point, y.
+            known_mm (mm): real distance between the two points; above 0.
         """
         length = math.hypot(x2 - x1, y2 - y1)
         if length == 0:
@@ -273,6 +283,18 @@ def register(r):
         cal_edges is removed when nothing is found.
         Fewer than `min_edges` edges is an error; use min_edges 0 to branch
         on $cal_n instead. A rectangle not inside the image is an error.
+
+        Args:
+            x (px): left edge of the search rectangle.
+            y (px): top edge of the search rectangle.
+            w (px): width of the search rectangle.
+            h (px): height of the search rectangle.
+            direction: h scans left to right, v top to bottom; the rectangle is averaged across it.
+            polarity: which edges count along the scan: dark to bright, bright to dark, or any.
+            threshold (gray/px): smallest gradient that counts as an edge, on the 0-255 scale whatever the image depth.
+            sigma (px): width of the Gaussian smoothing before edges are searched; larger suppresses noise but blurs close edges.
+            min_edges: fewer edges than this is an error; 0 never fails, test $cal_n instead.
+            edges: which two edges become cal_pos1 and cal_pos2.
         """
         require_image("CALIPER", image)
         v = _vars("CALIPER", _ctx)
@@ -343,6 +365,13 @@ def register(r):
         one pixel apart, read as profile[0, i]) and $profile_len,
         $profile_min, $profile_max, $profile_mean. The line, including its
         width, must lie inside the image.
+
+        Args:
+            x1 (px): start of the line, x.
+            y1 (px): start of the line, y.
+            x2 (px): end of the line, x.
+            y2 (px): end of the line, y.
+            width (px): number of pixels averaged across the line; 1 or more.
         """
         require_image("LINE_PROFILE", image)
         v = _vars("LINE_PROFILE", _ctx)
@@ -446,6 +475,14 @@ def register(r):
         $tpl_cx / $tpl_cy (centre of the template). Not found is no error:
         $tpl_x, $tpl_y, $tpl_cx and $tpl_cy are then NaN (so a FRAME or a
         CHECK using them fails) and $tpl_score is still the best score.
+
+        Args:
+            path: template image file to look for.
+            min_score: lowest correlation, -1 to 1, that counts as found; $tpl_found is 1 at or above it.
+            search_x (px): left edge of the search rectangle; give all four search values or none.
+            search_y (px): top edge of the search rectangle.
+            search_w (px): width of the search rectangle.
+            search_h (px): height of the search rectangle.
         """
         require_image("FIND_TEMPLATE", image)
         v = _vars("FIND_TEMPLATE", _ctx)

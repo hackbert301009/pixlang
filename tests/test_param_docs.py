@@ -64,3 +64,38 @@ def test_language_listing_carries_description_unit_and_choices(client):
     assert isinstance(ksize["choices"], list)
     mode = commands["THRESHOLD"]["params"][1]
     assert "binary" in mode["choices"]
+
+
+DOCUMENTED = (
+    "CALIBRATE CALIBRATE_FROM CALIPER LINE_PROFILE FIND_TEMPLATE BLOBS SORT_BLOBS "
+    "RESIZE CROP ROTATE FLIP PAD WARP_PERSPECTIVE "
+    "THRESHOLD ADAPTIVE_THRESHOLD IN_RANGE "
+    "BLUR MEDIAN_BLUR CANNY SOBEL LAPLACIAN FILTER2D DILATE ERODE MORPH"
+).split()
+
+
+def declared(info):
+    return [p.name for p in info.arguments]
+
+
+@pytest.mark.parametrize("name", DOCUMENTED)
+def test_every_parameter_of_a_documented_command_has_a_description(name):
+    from pixlang.commands import registry
+    info = registry.get_info(name)
+    missing = [p for p in declared(info) if not (info.param_docs.get(p) and info.param_docs[p].text)]
+    assert missing == [], f"{name}: no description for {missing}"
+
+
+def test_documented_parameters_are_declared_parameters():
+    from pixlang.commands import registry
+    for info in registry.list_info():
+        unknown = sorted(set(info.param_docs) - set(declared(info)))
+        assert unknown == [], f"{info.name}: Args describes {unknown}, which it does not take"
+
+
+def test_descriptions_are_short_enough_for_a_tooltip():
+    from pixlang.commands import registry
+    for info in registry.list_info():
+        for pname, doc in info.param_docs.items():
+            assert doc.text and doc.text == doc.text.strip(), f"{info.name}.{pname}"
+            assert len(doc.text) <= 160, f"{info.name}.{pname} is too long for a tooltip"

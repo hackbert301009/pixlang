@@ -139,7 +139,12 @@ def _register_io(r: CommandRegistry):
 def _register_geometry(r: CommandRegistry):
     @_command(r, "RESIZE")
     def cmd_resize(image, width: int, height: int):
-        """RESIZE 640 480  — resize to width × height pixels (both > 0)."""
+        """RESIZE 640 480  — resize to width × height pixels (both > 0).
+
+        Args:
+            width (px): new width; must be above 0.
+            height (px): new height; must be above 0.
+        """
         require_image("RESIZE", image)
         img, _ = unwrap(image)
         if width <= 0 or height <= 0:
@@ -154,6 +159,12 @@ def _register_geometry(r: CommandRegistry):
 
         Negative x/y start outside the image and are clamped to 0 (the region
         shrinks accordingly). width/height must be > 0. An empty region raises.
+
+        Args:
+            x (px): left edge of the region; negative values are clamped to 0.
+            y (px): top edge of the region; negative values are clamped to 0.
+            w (px): width of the region; must be above 0.
+            h (px): height of the region; must be above 0.
         """
         require_image("CROP", image)
         img, _ = unwrap(image)
@@ -177,6 +188,10 @@ def _register_geometry(r: CommandRegistry):
         90/270). Other angles rotate about the exact image centre; by default
         the canvas size is kept (corners are cut off), with ``expand`` the
         canvas grows to fit the whole rotated image.
+
+        Args:
+            angle (deg): counter-clockwise rotation about the image centre.
+            mode: crop keeps the canvas size and cuts off the corners, expand grows the canvas to fit.
 
         Examples:
             ROTATE 90
@@ -209,7 +224,11 @@ def _register_geometry(r: CommandRegistry):
 
     @_command(r, "FLIP")
     def cmd_flip(image, axis: int):
-        """FLIP 0=vertical  1=horizontal  -1=both"""
+        """FLIP 0=vertical  1=horizontal  -1=both
+
+        Args:
+            axis: 0 flips top to bottom, 1 left to right, -1 both.
+        """
         require_image("FLIP", image)
         img, _ = unwrap(image)
         if axis not in (-1, 0, 1):
@@ -328,7 +347,12 @@ def _register_threshold(r: CommandRegistry):
 
     @_command(r, "ADAPTIVE_THRESHOLD")
     def cmd_adaptive_threshold(image, block_size: int = 11, C: int = 2):
-        """ADAPTIVE_THRESHOLD 11 2  — local adaptive binarisation (block odd ≥ 3, output uint8)."""
+        """ADAPTIVE_THRESHOLD 11 2  — local adaptive binarisation (block odd ≥ 3, output uint8).
+
+        Args:
+            block_size (px): side of the neighbourhood the local level is taken from; odd, 3 or more (even values round up).
+            C: constant subtracted from the local weighted mean; a larger C turns fewer pixels on.
+        """
         require_image("ADAPTIVE_THRESHOLD", image)
         k = _odd_kernel("ADAPTIVE_THRESHOLD", block_size, minimum=3)
         check_kernel("ADAPTIVE_THRESHOLD", k, unwrap(image)[0], "block size")
@@ -357,6 +381,9 @@ def _register_filters(r: CommandRegistry):
         """MEDIAN_BLUR 5  — salt-and-pepper noise removal (even sizes round up).
 
         uint8 supports any size; uint16/float support only 3 and 5.
+
+        Args:
+            ksize (px): side of the square window; larger removes bigger specks. Even values round up to odd.
         """
         require_image("MEDIAN_BLUR", image)
         img, _ = unwrap(image)
@@ -385,14 +412,24 @@ def _register_filters(r: CommandRegistry):
 
     @_command(r, "CANNY")
     def cmd_canny(image, low: int = 50, high: int = 150):
-        """CANNY 50 150  — Canny edge detector (thresholds in 8-bit units, output uint8)."""
+        """CANNY 50 150  — Canny edge detector (thresholds in 8-bit units, output uint8).
+
+        Args:
+            low: lower hysteresis threshold, in 8-bit units; weaker edges are kept only when they touch a strong one.
+            high: upper hysteresis threshold, in 8-bit units; edges stronger than this always count.
+        """
         require_image("CANNY", image)
         gray = to_u8(_ensure_gray(image))
         return cv2.Canny(gray, low, high)
 
     @_command(r, "DILATE")
     def cmd_dilate(image, ksize: int = 3, iterations: int = 1):
-        """DILATE 3 1  — morphological dilation (ksize ≥ 1, iterations ≥ 1)."""
+        """DILATE 3 1  — morphological dilation (ksize ≥ 1, iterations ≥ 1).
+
+        Args:
+            ksize (px): side of the square structuring element; 1 or more.
+            iterations: how often the dilation is applied; 1 or more.
+        """
         require_image("DILATE", image)
         img, _ = unwrap(image)
         kernel = _morph_kernel("DILATE", ksize, iterations, img)
@@ -400,7 +437,12 @@ def _register_filters(r: CommandRegistry):
 
     @_command(r, "ERODE")
     def cmd_erode(image, ksize: int = 3, iterations: int = 1):
-        """ERODE 3 1  — morphological erosion (ksize ≥ 1, iterations ≥ 1)."""
+        """ERODE 3 1  — morphological erosion (ksize ≥ 1, iterations ≥ 1).
+
+        Args:
+            ksize (px): side of the square structuring element; 1 or more.
+            iterations: how often the erosion is applied; 1 or more.
+        """
         require_image("ERODE", image)
         img, _ = unwrap(image)
         kernel = _morph_kernel("ERODE", ksize, iterations, img)

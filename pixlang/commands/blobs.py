@@ -134,6 +134,12 @@ def register_blobs(r: CommandRegistry) -> None:
         set, two more columns hold area_mm2 and perimeter_mm and
         blobs_total_area_mm2 is set too.
 
+        Args:
+            min_area (px²): smaller blobs are dropped; 0 keeps all.
+            max_area (px²): larger blobs are dropped; 0 means no upper limit.
+            polarity: bright takes the non-zero pixels as foreground, dark the zero pixels.
+            connectivity: 4 joins pixels only through their edges, 8 also through corners.
+
         Example:
             THRESHOLD_OTSU
             BLOBS 50
@@ -195,6 +201,10 @@ def register_blobs(r: CommandRegistry) -> None:
         Columns: x y w h cx cy area perimeter angle circularity aspect.
         Equal values keep their current order. Use "x" for left-to-right
         slot logic; there is no way to permute a buffer's rows otherwise.
+
+        Args:
+            column: the blobs-table column to sort by.
+            order: asc sorts small to large, desc large to small.
         """
         require_image("SORT_BLOBS", image)
         if column not in BLOB_COLUMNS:
