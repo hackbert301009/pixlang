@@ -55,6 +55,34 @@ export function joinContinuations(lines) {
   return out;
 }
 
+/** The parameter list of a FUNC header, `cols, rows=4`, as the editor's parameter descriptions. */
+export function parseParameters(text) {
+  const out = [];
+  let part = "", depth = 0, quoted = false;
+  const flush = () => {
+    const m = /^\s*\$?([A-Za-z_]\w*)\s*(?:=\s*([\s\S]*?))?\s*$/.exec(part);
+    if (m) out.push({ name: m[1], type: "", optional: m[2] !== undefined, default: m[2] === undefined ? null : m[2] });
+    part = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      part += ch;
+      if (ch === "\\" && i + 1 < text.length) part += text[++i];
+      else if (ch === '"') quoted = false;
+    } else if (ch === ",") {
+      if (depth === 0) flush(); else part += ch;
+    } else {
+      if (ch === '"') quoted = true;
+      else if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      part += ch;
+    }
+  }
+  flush();
+  return out;
+}
+
 /**
  * Parameters a call may still name: not given by position, not named yet.
  * `before` is the logical line up to the word being typed.

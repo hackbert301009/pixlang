@@ -22,7 +22,7 @@ Statements
   MeasureStmt  MEASURE name <expr> [unit]
   CheckStmt    CHECK <expr> ["message"]
   VerdictStmt  VERDICT [FAIL "reason"]
-  FuncDef      [EXPORT] FUNC name(params) ... ENDFUNC
+  FuncDef      [EXPORT] FUNC name(params, optional=default) ... ENDFUNC
   ReturnStmt   RETURN [<expr>]
   GlobalStmt   GLOBAL a, b
   ImportStmt   IMPORT "lib.pxl" AS f   |   FROM "lib.pxl" IMPORT a, b
@@ -419,7 +419,7 @@ class WithBlock(ASTNode):
 
 @dataclass
 class FuncDef(ASTNode):
-    """[EXPORT] FUNC name(params) ... ENDFUNC
+    """[EXPORT] FUNC name(params, optional=default) ... ENDFUNC
 
     ALL_CAPS names are *command functions* (called like a command, operate on
     the caller's current image); other names are *expression functions*.
@@ -428,10 +428,29 @@ class FuncDef(ASTNode):
     params: List[str] = field(default_factory=list)
     body: List[Statement] = field(default_factory=list)
     exported: bool = False
+    defaults: Dict[str, Any] = field(default_factory=dict)   # constant expressions, by parameter name
 
     @property
     def is_command(self) -> bool:
         return self.name.isupper()
+
+    @property
+    def required(self) -> List[str]:
+        """The parameters a call has to supply; defaults only ever follow them."""
+        return [p for p in self.params if p not in self.defaults]
+
+    @property
+    def signature(self) -> str:
+        """``cols, rows=4``: the parameter list as written."""
+        return ", ".join(f"{p}={expr_source(self.defaults[p])}" if p in self.defaults else p
+                         for p in self.params)
+
+    @property
+    def usage(self) -> str:
+        """``GRID <cols> [rows=4]``"""
+        parts = [f"[{p}={expr_source(self.defaults[p])}]" if p in self.defaults else f"<{p}>"
+                 for p in self.params]
+        return " ".join([self.name] + parts)
 
 
 @dataclass

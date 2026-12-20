@@ -667,6 +667,7 @@ class _Parser:
             raise self._error("FUNC definitions are only allowed at the top level", first)
         name = self._expect_word("a function name after FUNC")
         params: List[str] = []
+        defaults: Dict[str, Any] = {}
         if self._is_op("("):
             self._advance()
             while not self._is_op(")"):
@@ -674,6 +675,13 @@ class _Parser:
                 if p.value in params:
                     raise self._error(f"duplicate parameter {p.value!r}", p)
                 params.append(p.value)
+                if self._is_op("="):
+                    self._advance()
+                    defaults[p.value] = self._parse_default(p)
+                elif defaults:
+                    raise self._error(
+                        f"parameter {p.value!r} needs a default because "
+                        f"{next(iter(defaults))!r} has one; parameters with defaults come last", p)
                 if self._is_op(","):
                     self._advance()
                 elif not self._is_op(")"):
@@ -689,8 +697,22 @@ class _Parser:
             self._loop_depth = saved_loop
         self._expect("KEYWORD", "ENDFUNC")
         self._end_of_statement("ENDFUNC")
-        return FuncDef(name=name.value, params=params, body=body, exported=exported,
-                       **self._loc(first))
+        return FuncDef(name=name.value, params=params, defaults=defaults, body=body,
+                       exported=exported, **self._loc(first))
+
+    def _parse_default(self, param: Token) -> Any:
+        """The default of a FUNC parameter: literals and operators only.
+
+        It is evaluated at every call that leaves the parameter out, so it must
+        not depend on a scope, on variables or on other functions.
+        """
+        value = self._expr()
+        for node in walk_expr(value):
+            if not isinstance(node, (Literal, Unary, Binary, Chain)):
+                raise self._error(
+                    f"default of {param.value!r} must be a constant: literals and "
+                    f"arithmetic only, not {node.to_source()!r}", param)
+        return value
 
     def _parse_return(self) -> ReturnStmt:
         kw = self._advance()

@@ -1235,8 +1235,8 @@ def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:
     """A call with the wrong number of positional arguments, which would fail at run time."""
     if cmd.name in ctx.funcs:
         fn = ctx.funcs[cmd.name]
-        low = high = len(fn.params)
-        usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+        low, high = len(fn.required), len(fn.params)
+        usage = fn.usage
     elif cmd.name in registry:
         info = registry.get_info(cmd.name)
         (low, high), usage = info.arity, info.usage
@@ -1246,8 +1246,11 @@ def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:
     if given >= low and (high is None or given <= high):
         return None
     want = f"{low}" if low == high else (f"at least {low}" if high is None else f"{low}-{high}")
+    missing = ""
+    if cmd.name in ctx.funcs and given < low:
+        missing = f" (missing '{ctx.funcs[cmd.name].required[given]}')"
     return _diag("PX017", Severity.ERROR,
-                 f"{cmd.name} expects {want} argument(s), got {given}. Usage: {usage}", cmd)
+                 f"{cmd.name} expects {want} argument(s), got {given}{missing}. Usage: {usage}", cmd)
 
 
 @_rule
@@ -1267,8 +1270,8 @@ def rule_px017_named_arguments(ctx, flat, registry):
             continue
         if cmd.name in ctx.funcs:
             fn = ctx.funcs[cmd.name]
-            slots = [ParamSlot(name) for name in fn.params]
-            usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+            slots = [ParamSlot(name, name not in fn.defaults) for name in fn.params]
+            usage = fn.usage
             owner = fn.name
         elif cmd.name in registry:
             info = registry.get_info(cmd.name)

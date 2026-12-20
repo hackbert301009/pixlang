@@ -32,6 +32,11 @@ def client(app):
 
 
 class TestFlowTree:
+    def test_func_block_shows_parameters_with_their_defaults(self, client):
+        code = 'FUNC GRID(cols, rows=2 * 3, tag="x")\n    PRINT_INFO\nENDFUNC\n'
+        d = client.post("/api/parse", json={"code": code}).get_json()
+        assert d["tree"][0]["args"] == 'GRID(cols, rows=(2 * 3), tag="x")'
+
     def test_labels_have_no_python_repr(self, client):
         code = 'SET w 640\nSET m "x"\nRESIZE $w h\nIF m == "x"\nBLUR 3\nENDIF\n'
         d = client.post("/api/parse", json={"code": code}).get_json()

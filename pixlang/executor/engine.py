@@ -654,10 +654,11 @@ class Executor:
             fn = self.program.functions[qual]
             args = [self._resolve(a) for a in cmd.args]
             if cmd.named:
-                slots = [ParamSlot(name) for name in fn.params]
-                usage = " ".join([fn.name] + [f"<{name}>" for name in fn.params])
+                slots = [ParamSlot(name, name not in fn.defaults,
+                                   self._eval(fn.defaults[name]) if name in fn.defaults else None)
+                         for name in fn.params]
                 args = self._bind_named(
-                    cmd, lambda named: bind_arguments(fn.name, slots, args, named, usage))
+                    cmd, lambda named: bind_arguments(fn.name, slots, args, named, fn.usage))
             self._call_function(fn, qual, args, cmd)
             return
         if "." in cmd.name:
@@ -783,11 +784,16 @@ class Executor:
         return value
 
     def _call_function(self, fn: FuncDef, qual: str, args: List[Any], node: Any) -> Any:
-        if len(args) != len(fn.params):
+        required = len(fn.required)
+        if not required <= len(args) <= len(fn.params):
+            count = (str(required) if required == len(fn.params)
+                     else f"{required} to {len(fn.params)}")
+            missing = (f", missing '{fn.required[len(args)]}'" if len(args) < required else "")
             raise self._error(
-                f"{fn.name}() takes {len(fn.params)} argument"
-                f"{'s' if len(fn.params) != 1 else ''} ({', '.join(fn.params)}), "
-                f"got {len(args)}", node)
+                f"{fn.name}() takes {count} argument"
+                f"{'s' if len(fn.params) != 1 else ''} ({fn.signature}), "
+                f"got {len(args)}{missing}", node)
+        args = list(args) + [self._eval(fn.defaults[p]) for p in fn.params[len(args):]]
         if len(self._frames) > self.MAX_CALL_DEPTH:
             raise self._error(f"maximum call depth ({self.MAX_CALL_DEPTH}) exceeded "
                               f"calling {fn.name} — runaway recursion?", node)

@@ -422,13 +422,38 @@ SHARPEN_TWICE 3
 SET y clamp($x, 0, 255)
 ```
 
+A parameter can have a default, which a call may leave out:
+
+```
+FUNC GRID(cols, rows=4)
+    ...
+ENDFUNC
+
+GRID 3                 # rows is 4
+GRID 3 5
+GRID cols=2            # parameters can be named, as with commands (section 4)
+GRID 2 rows=6
+```
+
+* A default is a **constant expression**: literals and arithmetic of
+  literals (`rows=4`, `scale=2 * 0.5`, `mode="fast"`). It cannot read a
+  variable, a buffer or another function, so it means the same in every call
+  and scope; the parser rejects anything else. It is evaluated at each call that
+  leaves the parameter out.
+* Parameters with defaults come last: a parameter without one after a
+  parameter with one is a syntax error.
+* Calling with too few arguments names the missing parameter
+  (`GRID() takes 1 to 2 arguments (cols, rows=4), got 0, missing 'cols'`);
+  the linter reports it before the run (PX017). The same holds for an
+  `EXPORT`ed FUNC called through `IMPORT` or `FROM ... IMPORT`.
+
 * **Command FUNCs** (ALL_CAPS) are called like commands. They receive the
   caller's current image as `_` and the caller sees the callee's final image.
   `RETURN <image>` replaces it. They cannot be used inside expressions.
 * **Expression FUNCs** (any other name) return a value (`none` without
   `RETURN`) and leave the caller's image untouched. They can also be called as
   statements.
-* `FUNC` may appear only at the top level of a file. Arity is checked.
+* `FUNC` may appear only at the top level of a file. Arity is checked, defaults included.
 * **Frames**: each call has its own variable frame. Parameters are locals;
   scalars are passed by value, buffers by reference. `SET` inside a function
   writes a local unless the name is declared `GLOBAL name`. Reads fall back to
@@ -750,11 +775,12 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | MEASURE word expr [word | STRING]
             | CHECK expr [STRING]
             | VERDICT [FAIL STRING]
-            | [EXPORT] FUNC word ['(' [word (',' word)*] ')'] NL block ENDFUNC
+            | [EXPORT] FUNC word ['(' [param (',' param)*] ')'] NL block ENDFUNC
             | RETURN [expr] | GLOBAL word (',' word)*
             | IMPORT STRING [AS word] | FROM STRING IMPORT word (',' word)*
             | ALLOC word arg arg [arg] [dtype] [arg]
             | BUF word [expr] | USE expr | FREE word (',' word)*
+param      := word ['=' constant-expr]         # defaults come last; literals and arithmetic only
 command    := (COMMAND | word '.' COMMAND) arg* named*
 named      := word '=' arg                     # no spaces around '='; after all positional args
 arg        := INT | FLOAT | STRING | VAR | word | true | false | '(' expr ')'

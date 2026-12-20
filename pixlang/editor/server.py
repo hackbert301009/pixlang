@@ -54,6 +54,7 @@ from pixlang.parser.ast_nodes import (
     Expr,
     ForBlock,
     FrameBlock,
+    FuncDef,
     IfBlock,
     IncludeStmt,
     MeasureStmt,
@@ -316,7 +317,9 @@ class FlowBuilder:
         kw = _kw_from_class(s)
         name = getattr(s, "name", None) or getattr(s, "func_name", None)
         params = getattr(s, "params", None)
-        if isinstance(name, str) and isinstance(params, list):
+        if isinstance(s, FuncDef):
+            args = f"{s.name}({s.signature})"
+        elif isinstance(name, str) and isinstance(params, list):
             args = f"{name}(" + ", ".join(fmt_value(p) if not isinstance(p, str) else p
                                           for p in params) + ")"
         else:

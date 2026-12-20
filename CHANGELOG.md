@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Added
+- **FUNC parameter defaults.** `FUNC GRID(cols, rows=4)`: a call may leave out trailing parameters (`GRID 3`, `GRID cols=2`). A default is a constant expression (literals and arithmetic of literals), evaluated at each call that omits it; a parameter without a default after one with a default is a syntax error. The arity error names the missing parameter, PX017 checks the range, and the editor's flow block, `name=` completion and the debugger's call stack show the defaults. `FuncDef` gains `defaults` (a mapping from parameter name to expression), `required`, `signature` and `usage`; `params` is still the list of names. See `docs/LANGUAGE.md` section 6.
 - `CALIPER ... edges=outer` (also `strongest`, the default and today's behaviour, `first`, `last`) chooses which two edges become `cal_pos1` / `cal_pos2`. `outer` measures a part between its outermost edges even when inner structure has stronger ones. See `docs/LANGUAGE.md` section 16.
 - Linter rule PX020 (warning): a `WHILE` whose condition holds only variables and literals, where nothing in the body sets those variables and there is no `BREAK`, `RETURN` or call that could, never ends (the run stops at the iteration limit).
 - Linter rule PX014 also reports a `MEASURE` name that an enclosing block already recorded (`MEASURE a` before a loop, `IF` or `ROI` that measures `a` again). Sibling branches and a name recorded in only one branch are still fine.

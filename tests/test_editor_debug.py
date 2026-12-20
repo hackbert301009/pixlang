@@ -396,6 +396,12 @@ class TestStepping:
         assert snap["stack"][0]["name"] == "SHOW(i=4)"
         assert snap["stack"][0]["kind"] == "func"
 
+    def test_default_parameters_show_their_value_in_the_stack_and_frame(self, client):
+        code = "FUNC area(w, h=2 * 3)\n    SET r $w * $h\n    RETURN $r\nENDFUNC\nSET a area(5)\n"
+        snap = start(client, code, breakpoints=[2])
+        assert [f["name"] for f in snap["stack"]] == ["area(w=5, h=6)", "main"]
+        assert names(snap["variables"]["frames"][0])["h"]["value"] == "6"
+
     def test_step_out_returns_to_caller(self, client):
         snap = start(client, FUNC_CODE, breakpoints=[2])
         assert [f["name"] for f in snap["stack"]] == ["add_two(n=1)", "main"]

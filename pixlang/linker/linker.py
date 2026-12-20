@@ -155,7 +155,7 @@ class LinkedProgram:
             for name, fn in unit.funcs.items():
                 kind = "command" if fn.is_command else "function"
                 exp = "export " if fn.exported else ""
-                params = ", ".join(fn.params)
+                params = fn.signature
                 out.append(f"    {exp}{kind:<8} {name}({params})  line {fn.line}")
             for imp in unit.imports:
                 if imp.names:
