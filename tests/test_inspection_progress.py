@@ -104,7 +104,7 @@ def test_file_names_are_shown_with_control_characters_written_out(tmp_path):
 def test_progress_goes_to_stderr_and_stdout_stays_identical(bars, capsys):
     assert invoke(BAR_PIPELINE, "--dataset", bars, "--progress", "never") == 0
     quiet = capsys.readouterr()
-    assert quiet.err == ""
+    assert "[" not in quiet.err
     assert invoke(BAR_PIPELINE, "--dataset", bars, "--progress", "always") == 0
     loud = capsys.readouterr()
     assert loud.out == quiet.out
@@ -115,7 +115,7 @@ def test_progress_goes_to_stderr_and_stdout_stays_identical(bars, capsys):
 def test_auto_is_silent_for_a_dataset_that_ends_at_once_and_plain_for_a_large_one(tmp_path, capsys):
     small = make_bars(tmp_path / "small")
     assert invoke(BAR_PIPELINE, "--dataset", small) == 0
-    assert capsys.readouterr().err == ""
+    assert "[9/9]" not in capsys.readouterr().err
     large = make_bars(tmp_path / "large", good=[60] * PLAIN_EVERY)
     assert invoke(BAR_PIPELINE, "--dataset", large) in (0, 1)
     err = capsys.readouterr().err
@@ -151,7 +151,7 @@ def test_on_a_terminal_the_progress_is_one_updating_line(tmp_path):
     assert proc.returncode == 0
     err = b"".join(chunks).decode()
     assert "\r" in err and err.count("[9/9]") == 1
-    assert err.rstrip("\r\n ").endswith("\x1b[K")
+    assert "\r\x1b[K  slowest 5 images" in err
     assert "\x1b" not in stdout and "[9/9]" not in stdout
 
 

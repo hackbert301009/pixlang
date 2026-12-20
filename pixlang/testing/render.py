@@ -26,6 +26,7 @@ from pixlang.testing.results import DatasetResult, ImageResult, Instability, Out
 CSV_FIXED_COLUMNS = ("input", "expected", "verdict", "outcome", "matched", "mismatches")
 PERCENT = 100
 RATE_DIGITS = 1
+SLOWEST_SHOWN = 5
 
 _OUTCOME_LABEL = {
     Outcome.TRUE_ACCEPT: "true accept",
@@ -54,6 +55,8 @@ def format_console(result: DatasetResult, style: Optional[Style] = None, *,
         lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_controls(path)}")
     lines.append("")
     lines.extend(_confusion_table(result, style))
+    lines.append("")
+    lines.extend(_folder_lines(result))
     lines.append("")
     lines.append(_summary_line(result, style))
     if not result.complete:
@@ -95,6 +98,28 @@ def _confusion_table(result: DatasetResult, style: Style) -> List[str]:
     if count(Outcome.FALSE_ACCEPT):
         lines[1] = lines[1].replace("FALSE ACCEPT", style.paint("FALSE ACCEPT", "red", "bold"))
     return lines
+
+
+def _folder_lines(result: DatasetResult) -> List[str]:
+    folders = list(dict.fromkeys(i.sample.folder for i in result.images))
+    lines = []
+    for folder in folders:
+        images = [i for i in result.images if i.sample.folder == folder]
+        matched = sum(i.matched for i in images)
+        line = f"  {folder}/  {len(images)} images, {matched} as expected"
+        if matched < len(images):
+            line += f", {len(images) - matched} mismatched"
+        lines.append(line)
+    return lines
+
+
+def format_timing(result: DatasetResult) -> str:
+    """The slowest images and the total time; kept apart from the report because it differs on every run."""
+    slowest = sorted(result.images, key=lambda i: -i.seconds)[:SLOWEST_SHOWN]
+    lines = [f"  slowest {len(slowest)} images"]
+    lines.extend(f"    {i.seconds:.2f} s  {escape_controls(i.sample.label)}" for i in slowest)
+    lines.append(f"  total time {result.seconds:.2f} s")
+    return "\n".join(lines) + "\n"
 
 
 def _summary_line(result: DatasetResult, style: Style) -> str:
@@ -192,5 +217,5 @@ def write_dataset_reports(specs: List[str], result: DatasetResult) -> List[Path]
     return [write_atomic(spec, _RENDERERS[fmt](result)) for spec, fmt in zip(specs, formats)]
 
 
-__all__ = ["ReportError", "format_console", "result_dict", "validate_report_spec",
+__all__ = ["ReportError", "format_console", "format_timing", "result_dict", "validate_report_spec",
            "write_dataset_reports"]

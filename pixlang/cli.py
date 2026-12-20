@@ -347,7 +347,13 @@ def _cmd_test(args):
     from pixlang.config import load_config
     from pixlang.executor.reports import ReportError, validate_report_spec
     from pixlang.executor.results import EXIT_ERROR
-    from pixlang.testing import DatasetError, format_console, run_dataset, write_dataset_reports
+    from pixlang.testing import (
+        DatasetError,
+        format_console,
+        format_timing,
+        run_dataset,
+        write_dataset_reports,
+    )
 
     path = _require_file(args.file, EXIT_ERROR)
     cfg = load_config(path)
@@ -380,6 +386,8 @@ def _cmd_test(args):
         if progress:
             progress.close()
     print(format_console(result, Style(), quiet=args.quiet), end="")
+    if not args.quiet:
+        print(format_timing(result), end="", file=sys.stderr)
     try:
         write_dataset_reports(args.report, result)
     except OSError as exc:

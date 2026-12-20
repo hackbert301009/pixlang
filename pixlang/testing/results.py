@@ -69,6 +69,7 @@ class ImageResult:
     mismatches: Tuple[Mismatch, ...] = ()
     repeat: Optional[Repeatability] = None
     golden: Optional[str] = None
+    seconds: float = 0.0
 
     @property
     def verdict(self) -> Verdict:
@@ -101,6 +102,7 @@ class DatasetResult:
     golden_written: Tuple[str, ...] = ()
     not_run: int = 0
     max_failures: Optional[int] = None
+    seconds: float = 0.0
 
     @property
     def complete(self) -> bool:

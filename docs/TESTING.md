@@ -60,8 +60,16 @@ $ pixlang test examples/v05/dataset/check_bar.pxl --dataset parts
   got FAIL  0 false reject  4 true reject
   error     0               0
 
+  pass/  5 images, 5 as expected
+  fail/  4 images, 4 as expected
+
   9 images: 9 as expected (100%), 0 false accept, 0 false reject, 0 error  —  OK
 ```
+
+The counts per folder are part of the report. The timing (the five slowest
+images and the total time) goes to stderr after the run, because it differs on
+every run and would make reports and logs of identical runs differ; it is not
+in `--report` files either. `--quiet` leaves it out.
 
 A **false accept** (a bad part that passed) is the dangerous outcome: such
 images are listed first, in red on a terminal, and the table names them. A

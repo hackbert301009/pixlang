@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import math
 import statistics
+import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,6 +66,7 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 follow_symlinks: bool = False,
                 allow_no_checks: bool = False,
                 max_failures: Optional[int] = None,
+                clock: Callable[[], float] = time.perf_counter,
                 on_image: Optional[Callable[[int, int, ImageResult], None]] = None) -> DatasetResult:
     """Run *pipeline* once per image of *dataset* and judge each verdict against its folder.
 
@@ -111,9 +113,11 @@ def run_dataset(pipeline: Path, dataset: Path, *,
     images = []
     written: List[str] = []
     failures = 0
+    run_started = clock()
     for sample in samples:
         if max_failures is not None and failures >= max_failures:
             break
+        started = clock()
         runs = [execute(sample, keep_image=n == 0) for n in range(repeat)]
         first = runs[0]
         mismatches = _verdict_mismatches(sample, first.report)
@@ -136,13 +140,14 @@ def run_dataset(pipeline: Path, dataset: Path, *,
             stability = _repeatability(runs)
             if not stability.deterministic:
                 mismatches.append(Mismatch(KIND_REPEAT, _describe_instability(stability)))
-        image = ImageResult(sample, first.report, tuple(mismatches), stability, golden_status)
+        image = ImageResult(sample, first.report, tuple(mismatches), stability, golden_status,
+                            clock() - started)
         images.append(image)
         failures += not image.matched
         if on_image is not None:
             on_image(len(images), len(samples), image)
     return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written),
-                         len(samples) - len(images), max_failures)
+                         len(samples) - len(images), max_failures, clock() - run_started)
 
 
 NO_CHECKS_MESSAGE = ("no CHECK or ASSERT was evaluated, so this PASS proves nothing "
