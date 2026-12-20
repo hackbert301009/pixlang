@@ -73,5 +73,7 @@ def test_debugger_reports_the_call_site_too(client):
                           ).get_json()
     assert view["state"] == "error"
     assert view["result"]["error_info"]["line"] == CALL_SITE
-    assert view["location"]["line"] == CALL_SITE
-    assert view["stack"][0]["file"].endswith("lib/util.pxl")
+    assert view["location"]["file"] == "ws:lib/util.pxl"
+    assert view["location"]["line"] == 3
+    assert view["location"]["entry_site"]["line"] == CALL_SITE
+    assert view["stack"][0]["file"] == "ws:lib/util.pxl"

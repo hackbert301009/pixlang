@@ -1,7 +1,8 @@
 // Run by tests/test_editor_named_arguments.py: how the editor reads the arguments of a call.
 import assert from "node:assert/strict";
 
-const { splitTokens, splitArguments, joinContinuations, freeParameters, parseParameters } =
+const { splitTokens, splitArguments, joinContinuations, freeParameters, parseParameters,
+  argumentAt, parameterFor, signatureLabel } =
   await import(process.argv[2]);
 
 assert.deepEqual(splitTokens('RESIZE 10 20'), ["RESIZE", "10", "20"]);
@@ -40,3 +41,34 @@ assert.deepEqual(parseParameters("$a, $b"), [
   { name: "a", type: "", optional: false, default: null },
   { name: "b", type: "", optional: false, default: null }]);
 assert.deepEqual(parseParameters(""), []);
+
+const at = (text, offset = text.length) => {
+  const r = argumentAt(text, offset);
+  return r && { kind: r.kind, name: r.name, position: r.position, word: r.span && r.span.text };
+};
+assert.equal(at("CALIPER 1", 3).kind, "command");
+assert.equal(at("CALIPER", 7).kind, "command");
+assert.equal(at("  CALIPER 1 2", 1), null);
+assert.deepEqual(at("CALIPER "), { kind: "slot", name: null, position: 0, word: null });
+assert.deepEqual(at("CALIPER 1 2 "), { kind: "slot", name: null, position: 2, word: null });
+assert.deepEqual(at("CALIPER 1 2"), { kind: "argument", name: null, position: 1, word: "2" });
+assert.deepEqual(at("CALIPER 1 2", 8), { kind: "argument", name: null, position: 0, word: "1" });
+assert.deepEqual(at("CALIPER 1 polarity=any", 14),
+  { kind: "argument", name: "polarity", position: 1, word: "polarity=any" });
+assert.deepEqual(at("CALIPER polarity=any 5"), { kind: "argument", name: null, position: 0, word: "5" });
+assert.deepEqual(at('SAVE "my out.png" 3', 9), { kind: "argument", name: null, position: 0, word: '"my out.png"' });
+assert.deepEqual(at("RESIZE ($w / 2) 5", 10), { kind: "argument", name: null, position: 0, word: "($w / 2)" });
+assert.deepEqual(at("THRESHOLD x==3"), { kind: "argument", name: null, position: 0, word: "x==3" });
+assert.equal(at("BLUR 3  # smooth ", 15), null);
+assert.deepEqual(at("BLUR 3  # smooth", 7), { kind: "slot", name: null, position: 1, word: null });
+
+const sum = { name: "SUM", params: [{ name: "a" }, { name: "rest…" }] };
+assert.equal(parameterFor(caliper, { name: null, position: 1 }).param.name, "y");
+assert.equal(parameterFor(caliper, { name: "polarity", position: 0 }).index, 5);
+assert.equal(parameterFor(caliper, { name: "nope", position: 0 }), null);
+assert.equal(parameterFor(caliper, { name: null, position: 7 }), null);
+assert.equal(parameterFor(sum, { name: null, position: 4 }).param.name, "rest…");
+
+assert.equal(signatureLabel({ name: "x", optional: false }), "<x>");
+assert.equal(signatureLabel({ name: "mode", optional: true, default: '"binary"' }), '[mode="binary"]');
+assert.equal(signatureLabel({ name: "search_x", optional: true, default: null }), "[search_x]");

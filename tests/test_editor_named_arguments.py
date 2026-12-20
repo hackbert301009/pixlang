@@ -91,7 +91,7 @@ def test_a_parameter_already_named_is_not_offered_again(chromium, serve_editor):
 def test_names_continue_on_the_next_line_of_a_call(chromium, serve_editor):
     page = open_editor(chromium, serve_editor({"p.pxl": SOURCE}), "p.pxl")
     type_at_end(page, "CALIPER 1 2 3 4 polarity=any \\\n  thr")
-    assert "threshold=" in labels(page)
+    assert "threshold=" in labels(page, expect="threshold=")
     page.close()
 
 
@@ -99,7 +99,7 @@ def test_func_parameters_are_offered_as_names(chromium, serve_editor):
     source = "FUNC GRID(cols, rows)\n    PRINT_INFO\nENDFUNC\n"
     page = open_editor(chromium, serve_editor({"p.pxl": source}), "p.pxl")
     type_at_end(page, "GRID cols=2 ro")
-    assert "rows=" in labels(page)
+    assert "rows=" in labels(page, expect="rows=")
     page.close()
 
 
@@ -118,7 +118,7 @@ def test_func_parameters_with_defaults_are_offered_as_names(chromium, serve_edit
 def test_variables_written_through_a_named_prefix_are_offered(chromium, serve_editor):
     page = open_editor(chromium, serve_editor({"p.pxl": 'LOAD "in.png"\nSTATS prefix=cam\n'}), "p.pxl")
     type_at_end(page, "SET y $cam_")
-    assert "$cam_mean" in labels(page)
+    assert "$cam_mean" in labels(page, expect="$cam_mean")
     page.close()
 
 

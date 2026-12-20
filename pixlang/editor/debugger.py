@@ -16,7 +16,14 @@ Stepping uses two counters maintained by :class:`DebugExecutor`:
 
 ``step_over`` runs until a statement at the same or a lower step depth,
 ``step_into`` stops at the very next statement, ``step_out`` leaves the current
-FUNC frame (or the innermost loop when called from the top level).
+FUNC frame (or the innermost loop when called from the top level).  An INCLUDE
+counts as one more step level, so its statements behave like a FUNC body.
+
+Statements of other files (IMPORTed modules, INCLUDEd files) pause like the
+edited file's own.  A file is named by an id (``ws:lib/x.pxl``) the browser can
+hand back for its source and its breakpoints; the id only ever resolves to a
+file the linker accepted for this session, so the debugger cannot be asked to
+show anything the run itself could not read.
 
 Clocks: the run time limit only counts time spent *running* — it is suspended
 while the session is paused.  A paused session that nobody touches is stopped
@@ -43,7 +50,7 @@ from typing import Any, Callable
 import numpy as np
 
 from pixlang import memory
-from pixlang.commands.confine import PathGuard
+from pixlang.commands.confine import PathGuard, is_within
 from pixlang.commands.image import to_display
 from pixlang.display import clip, int_text, short_repr
 from pixlang.executor.capture import CapturingExecutor
@@ -77,6 +84,7 @@ from .rungate import MAX_STDOUT_CHARS, RunGate, RunTicket, capture_thread_stdout
 
 DEFAULT_IDLE_TIMEOUT_S = 600.0      # paused + untouched for this long -> stopped
 MAX_BREAKPOINTS = 500
+MAX_BREAKPOINT_FILES = 100
 MAX_WATCH = 32
 MAX_EXPR_CHARS = 500
 MAX_LINE = 1_000_000
@@ -91,6 +99,46 @@ ACTIONS = ("continue", "step_over", "step_into", "step_out", "pause", "stop")
 
 _DENIED_BUILTINS = {"ZEROS"}        # allocates arbitrary amounts of memory
 _PASSIVE = (FuncDef, ImportStmt)    # statements that never "execute" anything
+
+
+class FileIds:
+    """Ids for the files a session may name, built from the directories the run may read.
+
+    ``ws:`` is the first root (the workspace), ``ro1:``, ``ro2:`` ... are the
+    others, with the path relative to that root.
+    """
+
+    def __init__(self, roots: list[Path]) -> None:
+        self.roots = [Path(r).resolve() for r in roots]
+
+    def _prefix(self, index: int) -> str:
+        return "ws" if index == 0 else f"ro{index}"
+
+    def id_of(self, key: str) -> str | None:
+        path = Path(key)
+        for i, root in enumerate(self.roots):
+            if is_within(path, root):
+                return f"{self._prefix(i)}:{path.resolve().relative_to(root).as_posix()}"
+        return None
+
+    def display(self, file_id: str) -> str:
+        prefix, _, rel = file_id.partition(":")
+        index = next((i for i in range(len(self.roots)) if self._prefix(i) == prefix), 0)
+        return rel if index == 0 else f"{self.roots[index].name}/{rel}"
+
+    def key_of(self, file_id: Any) -> str | None:
+        """The resolved path an id names, or None when it names nothing inside the roots."""
+        if not isinstance(file_id, str):
+            return None
+        prefix, _, rel = file_id.partition(":")
+        rel = rel.strip()
+        index = next((i for i in range(len(self.roots)) if self._prefix(i) == prefix), None)
+        if index is None or not rel or "\0" in rel or rel.startswith("/") or "\\" in rel:
+            return None
+        path = (self.roots[index] / rel).resolve()
+        if not is_within(path, self.roots[index]) or path.suffix.lower() != ".pxl":
+            return None
+        return str(path)
 
 
 class DebugAbort(BaseException):
@@ -307,6 +355,15 @@ class DebugExecutor(CapturingExecutor):
         self._deep.add(id(fn.body))
         return super()._call_function(fn, qual, args, node)
 
+    def _include_file(self, stmt: Any) -> None:
+        # The included statements run in the caller's frame, so without this
+        # Step Over on an INCLUDE would stop inside the file.
+        self.step_depth += 1
+        try:
+            super()._include_file(stmt)
+        finally:
+            self.step_depth -= 1
+
     def _error(self, msg: str, node: Any = None, raw: bool = False) -> Any:
         if self.error_frames is None and not self._evaluating:
             self.error_frames = list(self.frames)
@@ -390,6 +447,22 @@ def normalize_breakpoints(raw: Any) -> list[tuple[int, str | None]]:
     return sorted(out.items())
 
 
+def normalize_file_breakpoints(raw: Any) -> dict[str, list[tuple[int, str | None]]]:
+    """``{"ws:lib/x.pxl": [12, {"line": 14, "condition": "$i == 2"}]}`` for files other than the edited one."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise DebugError("file_breakpoints must be an object of breakpoint lists")
+    if len(raw) > MAX_BREAKPOINT_FILES:
+        raise DebugError(f"Breakpoints in at most {MAX_BREAKPOINT_FILES} files are supported")
+    out = {}
+    for file_id, items in raw.items():
+        out[str(file_id)] = normalize_breakpoints(items)
+    if sum(len(v) for v in out.values()) > MAX_BREAKPOINTS:
+        raise DebugError(f"At most {MAX_BREAKPOINTS} breakpoints are supported")
+    return out
+
+
 def normalize_watch(raw: Any) -> list[str]:
     if raw is None:
         return []
@@ -411,7 +484,8 @@ class DebugSession:
     def __init__(self, manager: DebugManager, *, code: str, pipeline: Any,
                  pipeline_path: Path | None,
                  breakpoints: list[tuple[int, str | None]], watch: list[str],
-                 stop_on_entry: bool) -> None:
+                 stop_on_entry: bool | None, guard: PathGuard | None = None,
+                 file_breakpoints: dict[str, list[tuple[int, str | None]]] | None = None) -> None:
         import io
         self.manager = manager
         self.id = uuid.uuid4().hex
@@ -435,7 +509,8 @@ class DebugSession:
         self._snap: dict[str, Any] = {}
         self._resume: dict | None = None
         self._pause_req = False
-        self._entry = stop_on_entry
+        self._entry_auto = stop_on_entry is None
+        self._entry = (not breakpoints) if stop_on_entry is None else stop_on_entry
         self._mode = "continue"
         self._target_depth = 0
         self._target_frames = 0
@@ -450,17 +525,32 @@ class DebugSession:
         self._watch_results: list[dict] = []
         self.stmt_lines = {s.line for s in walk_statements(_pipeline_body(pipeline))
                            if not isinstance(s, _PASSIVE) and s.line}
+        self.guard = guard
+        self.file_ids = FileIds(guard.read_roots if guard is not None else [manager.root])
         self._bps: dict[int, _Breakpoint] = {}
-        self._set_bps(breakpoints)
+        self._file_bps: dict[str, dict[int, _Breakpoint]] = {}
+        self._unit_lines: dict[str, set[int]] = {}
+        self._files: dict[str, dict] = {}       # ids shown in snapshots -> path and name
+        self._set_bps(breakpoints, file_breakpoints or {})
 
-    def _set_bps(self, items: list[tuple[int, str | None]]) -> None:
+    def _set_bps(self, items: list[tuple[int, str | None]],
+                 file_items: dict[str, list[tuple[int, str | None]]] | None = None) -> None:
         reg = self.manager.registry
         self._bps = {line: _Breakpoint(line, cond, reg) for line, cond in items}
+        if file_items is None:
+            return
+        self._file_bps = {}
+        for file_id, entries in file_items.items():
+            key = self.file_ids.key_of(file_id)
+            if key is not None and entries:
+                self._file_bps[key] = {line: _Breakpoint(line, cond, reg)
+                                       for line, cond in entries}
 
-    def set_breakpoints(self, items: list[tuple[int, str | None]]) -> None:
+    def set_breakpoints(self, items: list[tuple[int, str | None]],
+                        file_items: dict[str, list[tuple[int, str | None]]] | None = None) -> None:
         with self.cond:
             self._touched = time.monotonic()
-            self._set_bps(items)
+            self._set_bps(items, file_items)
             self.seq += 1
             self.cond.notify_all()
 
@@ -627,12 +717,13 @@ class DebugSession:
     def on_statement(self, ex: DebugExecutor, stmt: Any) -> None:
         if self.stop_reason:
             raise DebugAbort(self.stop_reason)
-        if stmt.file is not None or isinstance(stmt, _PASSIVE):
-            return                       # statements of other files never pause
+        if isinstance(stmt, _PASSIVE):
+            return
         line = stmt.line
         reason = None
         message = None
-        bp = self._bps.get(line)
+        table = self._bps if stmt.file is None else self._file_bps.get(stmt.file, {})
+        bp = table.get(line)
         if bp is not None:
             if bp.text is None:
                 reason = "breakpoint"
@@ -655,8 +746,12 @@ class DebugSession:
             if self._pause_req:
                 self._pause_req = False
                 reason = "pause"
-            elif self._entry:
-                reason = "entry"
+            elif self._entry and stmt.file is None:
+                # module initialisers run before the first statement of the edited file
+                if self._entry_auto and self._stops_in_linked_file(ex):
+                    self._entry = False
+                else:
+                    reason = "entry"
             elif self._mode == "into":
                 reason = "step"
             elif self._mode == "over" and ex.step_depth <= self._target_depth:
@@ -668,6 +763,11 @@ class DebugSession:
         if reason is not None:
             self._entry = False
             self._park(ex, stmt, reason, message)
+
+    def _stops_in_linked_file(self, ex: DebugExecutor) -> bool:
+        """Whether a breakpoint sits in a file this run links: the stop on entry would only be in the way."""
+        program = ex.program
+        return program is not None and any(key in program.units for key in self._file_bps)
 
     def _park(self, ex: DebugExecutor, stmt: Any, reason: str, message: str | None) -> None:
         self._pauses += 1
@@ -737,13 +837,14 @@ class DebugSession:
         for i in range(n - 1, -1, -1):
             fr = frames[i]
             if i == n - 1 and stmt is not None:
-                line, col, file = stmt.line, stmt.col, stmt.file
+                line, col, key = stmt.line, stmt.col, stmt.file
             elif i + 1 < n:
                 cn = frames[i + 1].call_node
-                line, col, file = getattr(cn, "line", 0), getattr(cn, "col", 0), \
+                line, col, key = getattr(cn, "line", 0), getattr(cn, "col", 0), \
                     getattr(cn, "file", None)
             else:
-                line, col, file = 0, 0, None
+                line, col, key = 0, 0, None
+            file = self._file_id(key)
             if fr.func is not None:
                 args = ", ".join(f"{p}={clip(short_repr(fr.locals.get(p)), 24)}"
                                  for p in fr.func.params)
@@ -754,8 +855,7 @@ class DebugSession:
             else:
                 label, kind = fr.name.strip("<>"), "init"
             stack.append({"index": len(stack), "name": label, "kind": kind,
-                          "line": line or None, "col": col or None, "file": file,
-                          "unit": Path(fr.unit).name if fr.unit else None})
+                          "line": line or None, "col": col or None, "file": file})
             local_vars = []
             if fr.func is not None:
                 local_vars += [{**describe_value(k, v), "scope": "local"}
@@ -807,6 +907,7 @@ class DebugSession:
             "reason": reason,
             "message": message,
             "location": None if stmt is None else self._location(stmt, stack),
+            "files": dict(self._files),
             "stack": stack if keep_stack else [],
             "variables": {"globals": gvars, "frames": variables_by_frame,
                           "coordinate_frames": [_describe_origin(o) for o in origins]},
@@ -819,15 +920,27 @@ class DebugSession:
             "visited_lines": sorted(ex.visited),
         }
 
-    @staticmethod
-    def _location(stmt: Any, stack: list[dict]) -> dict:
-        """Where the editor should point: a statement in another file is shown
-        at the innermost call in the edited file instead."""
-        line, col = stmt.line, stmt.col
-        if stmt.file is not None:
-            site = next((e for e in stack if e["file"] is None), None)
-            line, col = (site["line"], site["col"]) if site else (None, None)
-        return {"line": line or None, "col": col or None, "statement": type(stmt).__name__}
+    def _file_id(self, key: str | None) -> str | None:
+        """The id of an executed file, or None for the edited file itself."""
+        if key is None:
+            return None
+        file_id = self.file_ids.id_of(key)
+        if file_id is None:
+            # not a name the browser can ask for; its source is refused
+            file_id = f"ext:{Path(key).name}"
+            self._files.setdefault(file_id, {"path": Path(key).name, "name": Path(key).name})
+            return file_id
+        self._files.setdefault(file_id, {"path": self.file_ids.display(file_id),
+                                         "name": Path(key).name})
+        return file_id
+
+    def _location(self, stmt: Any, stack: list[dict]) -> dict:
+        """Where execution is, and the innermost call in the edited file (what
+        the flow diagram highlights while the program is in another file)."""
+        site = next((e for e in stack if e["file"] is None), None)
+        return {"line": stmt.line or None, "col": stmt.col or None,
+                "file": self._file_id(stmt.file), "statement": type(stmt).__name__,
+                "entry_site": {"line": site["line"], "col": site["col"]} if site else None}
 
     def control(self, action: str, settle: float = 1.0) -> dict:
         if action not in ACTIONS:
@@ -891,11 +1004,16 @@ class DebugSession:
         bps = [{"line": b.line, "condition": b.text, "verified": b.line in self.stmt_lines,
                 "error": b.error}
                for b in sorted(self._bps.values(), key=lambda b: b.line)]
+        file_bps = [{"file": self.file_ids.id_of(key) or key, "line": b.line,
+                     "condition": b.text, "verified": self._line_verified(key, b.line),
+                     "error": b.error}
+                    for key, table in self._file_bps.items()
+                    for b in sorted(table.values(), key=lambda b: b.line)]
         d: dict[str, Any] = {
             "session_id": self.id, "state": self.state, "seq": self.seq,
             "running_ms": round(self.running_seconds() * 1000, 1),
             "idle_timeout": self.manager.idle_timeout,
-            "breakpoints": bps,
+            "breakpoints": bps, "file_breakpoints": file_bps, "files": dict(self._files),
             "watch": [{"expr": e, "pending": True} for e in self.watch_exprs],
             "pause": 0, "reason": None, "message": None, "location": None, "stack": [],
             "variables": {"globals": [], "frames": []}, "buffers": [], "image": None,
@@ -908,6 +1026,40 @@ class DebugSession:
 
     def png(self, name: str, thumb: bool) -> bytes | None:
         return self.images.png(name, thumb)
+
+    def _linked_unit(self, key: str) -> Any:
+        ex = self.executor
+        program = ex.program if ex is not None else None
+        if program is None or key == program.entry:
+            return None
+        return program.units.get(key)
+
+    def _line_verified(self, key: str, line: int) -> bool:
+        """Whether a statement sits on *line* of a linked file (True while the file is unknown)."""
+        lines = self._unit_lines.get(key)
+        if lines is None:
+            unit = self._linked_unit(key)
+            if unit is None:
+                return True
+            lines = {s.line for s in walk_statements(_pipeline_body(unit.pipeline))
+                     if not isinstance(s, _PASSIVE) and s.line}
+            self._unit_lines[key] = lines
+        return line in lines
+
+    def source(self, file_id: str) -> dict | None:
+        """Text of a file this session linked, as it was linked; None for anything else.
+
+        Only names that resolve to a unit of the linked program are served, and
+        the linker has already put each of them through the path guard, so a
+        symlink or ``..`` that leaves the workspace never gets here.  The guard
+        is asked again because this is the one place file text leaves the run.
+        """
+        key = self.file_ids.key_of(file_id)
+        unit = self._linked_unit(key) if key is not None else None
+        if unit is None or (self.guard is not None and not self.guard.allows(Path(key))):
+            return None
+        return {"file": file_id, "path": self.file_ids.display(file_id),
+                "name": Path(key).name, "code": unit.source}
 
     def evaluate_paused(self, text: str) -> dict:
         """Evaluate *text* in the paused frame (request threads)."""
@@ -977,7 +1129,9 @@ class DebugManager:
 
     def start(self, *, code: str, pipeline: Any, pipeline_path: Path | None,
               guard: PathGuard, breakpoints: list[tuple[int, str | None]],
-              watch: list[str], stop_on_entry: bool | None) -> DebugSession:
+              watch: list[str], stop_on_entry: bool | None,
+              file_breakpoints: dict[str, list[tuple[int, str | None]]] | None = None,
+              ) -> DebugSession:
         """Stop any running session, then start a new one.
 
         Raises :class:`RuntimeError` when the interpreter is busy with
@@ -990,10 +1144,10 @@ class DebugManager:
         if ticket is None:
             raise RuntimeError("Another run is still in progress")
         try:
-            entry = (not breakpoints) if stop_on_entry is None else bool(stop_on_entry)
             sess = DebugSession(self, code=code, pipeline=pipeline,
                                 pipeline_path=pipeline_path,
-                                breakpoints=breakpoints, watch=watch, stop_on_entry=entry)
+                                breakpoints=breakpoints, watch=watch, stop_on_entry=stop_on_entry,
+                                guard=guard, file_breakpoints=file_breakpoints)
             loader = None
             if self.plugins:
                 try:

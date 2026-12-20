@@ -162,6 +162,14 @@ them after `name=`. For every other text parameter the old rule stays, and the
 linter warns (PX018) when a bare word there is also a variable: write `$name`
 or `"name"`.
 
+**Parameter documentation.** A command's docstring can describe its
+parameters in an `Args:` section, one `name (unit): sentence` entry each (the
+unit is optional). `/api/language` sends each parameter's `doc`, `unit`,
+`choices`, type and default. In the editor, hovering any argument of a call
+(by position, or as `name=value`) shows that card, and so does typing in a
+call: a small card above the line marks the parameter being filled (Escape
+closes it). `FUNC` parameters show their declared default.
+
 ## 4. Statements
 
 | Statement | Meaning |
@@ -585,6 +593,31 @@ including file, as before.
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
+
+### Debugging imported code
+
+The editor's step debugger steps through imported and `INCLUDE`d code like
+the edited file's own. Step Into on a call of an imported `FUNC` enters its
+body and the editor shows that file read-only over the edited one (a bar names
+the file and offers a way back); Step Over runs the call as one step; Step Out
+returns to the caller's file. An `INCLUDE` counts as one more level, so Step
+Over skips the included statements and Step Into enters them. The call stack
+lists `file:line` for each frame, Variables shows the callee's locals and the
+globals (including a module's initialisers), and an error inside an imported
+`FUNC` is shown at its own file and line.
+
+Breakpoints are set per file: open the file in the editor, or click the gutter
+of the imported file while paused. They are remembered per file like the edited
+file's, and apply whenever the program links that file. Two `FUNC`s with the
+same name in different files are told apart by file, and a module imported
+twice (under two names, or from two files) is linked once, so a breakpoint in
+it hits for every caller. Module initialisers run before the first statement
+of the edited file and do not take the stop on entry; a breakpoint in them
+does pause.
+
+The debugger shows only files the linker resolved inside the editor's
+workspace (or its bundled examples): an `IMPORT` through `..` or a symlink that
+leaves the workspace is a link error, and no other file can be requested.
 
 ## 8. Buffers, pointers and memory
 

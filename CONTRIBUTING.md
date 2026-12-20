@@ -31,7 +31,7 @@ uv venv --python 3.9 .venv39 && uv pip install --python .venv39/bin/python -e ".
 - No banner or section-divider comments. They add noise and go stale.
 - Comments say why, never what. The code already says what.
 - No version numbers in code, names, docstrings or test file names. They are wrong after the next release.
-- Docstrings only where the name and signature do not already say it. No `Args:` / `Returns:` blocks.
+- Docstrings only where the name and signature do not already say it. No `Returns:` blocks, and `Args:` only in a command's docstring (see below), where the editor shows it on hover.
 - No `except Exception` outside a thread or process boundary. Catch what you can handle, so bugs stay visible.
 - No `getattr(x, "attr", None)` for attributes the type defines. It hides typos and type changes.
 - Search for an existing helper before writing one.
@@ -54,7 +54,7 @@ What a package exports (its `__init__.py` / `__all__`) is the public API. Names 
 
 1. Write the function in `pixlang/commands/builtin.py` (or `lowlevel.py` for hardware-near ones) inside the `_register_*` function of its theme (`_register_filters`, `_register_geometry`, ...), decorated with `@_command(r, "NAME")`. The first parameter is the image. Later ones are the DSL arguments; type annotations drive argument coercion and the usage line. Add `_ctx` to receive the executor context.
 2. Add the name to `CATEGORIES` in `builtin.py`; it is what `pixlang commands` and the editor group by.
-3. Make the docstring's first line `NAME args — description`. It becomes the command summary shown by `pixlang commands` and the editor hover.
+3. Make the docstring's first line `NAME args — description`. It becomes the command summary shown by `pixlang commands` and the editor hover. Describe the parameters in an `Args:` section, one `name (unit): sentence` entry each (the unit is optional; a deeper-indented line continues the sentence). The editor shows them when a user hovers an argument or types in a call, so every parameter of a measuring command needs one. `tests/test_param_docs.py` checks that the names match the declared parameters.
 4. Parameters that hold file paths are called `path`, as in `LOAD`, `SAVE` and `HISTOGRAM_SAVE`. Write images with `write_image` from `pixlang.commands.image`, which checks the extension and creates directories.
 5. Return a new array and keep metadata (contours, ...); `_command` carries it over for bare arrays. Commands that move pixels (resize, crop, rotate, ...) go into `GEOMETRY_CHANGING`; the registry then drops contours and components. `tests/test_command_geometry.py` lists every command, so add yours there. Plugins pass `geometry="preserves"` to `register` when output pixels stay where they were (the default is `"changes"`).
 6. A command that writes variables or buffers into the context declares them: `defines=("cal_n", ...)` and `buffers=("cal_edges",)`, with `{param}` for names built from an argument (`"{prefix}_mean"`). The linter and the editor's autocomplete rely on it, `tests/test_command_declarations.py` runs each declaring command and compares, and the docstring must mention every declared name.

@@ -34,6 +34,7 @@ for interactive top-level help and `run`.
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 import traceback
 from pathlib import Path
@@ -43,6 +44,7 @@ from pixlang.display import escape_controls
 
 # Lint findings that make a run pointless; the rest stay advisory.
 PREFLIGHT_CODES = ("PX011", "PARSE")
+PROGRESS_MODES = ("auto", "always", "never")
 
 
 def _version() -> str:
@@ -106,6 +108,13 @@ def _add_test_options(p: argparse.ArgumentParser) -> None:
                    help="Percentage of pixels allowed to exceed --max-diff (default: 0)")
     p.add_argument("--artifacts", metavar="DIR",
                    help="Write actual, expected and difference images of failed golden checks")
+    p.add_argument("--max-failures", type=int, metavar="N",
+                   help="Stop after N images did not match; the run is reported as incomplete")
+    p.add_argument("--progress", choices=PROGRESS_MODES, default="auto",
+                   help="Progress on stderr: an updating line on a terminal, plain lines "
+                        "elsewhere (auto: no plain lines for a short dataset)")
+    p.add_argument("--quiet", action="store_true",
+                   help="No progress; the report lists only images that did not match")
 
 
 def main(argv=None):
@@ -338,7 +347,13 @@ def _cmd_test(args):
     from pixlang.config import load_config
     from pixlang.executor.reports import ReportError, validate_report_spec
     from pixlang.executor.results import EXIT_ERROR
-    from pixlang.testing import DatasetError, format_console, run_dataset, write_dataset_reports
+    from pixlang.testing import (
+        DatasetError,
+        format_console,
+        format_timing,
+        run_dataset,
+        write_dataset_reports,
+    )
 
     path = _require_file(args.file, EXIT_ERROR)
     cfg = load_config(path)
@@ -353,6 +368,7 @@ def _cmd_test(args):
     if not args.no_preflight:
         _preflight(pipeline, path, loader)
 
+    progress = _make_progress(args)
     try:
         result = run_dataset(
             path, Path(args.dataset), variables=variables, input_var=args.input_var,
@@ -362,15 +378,41 @@ def _cmd_test(args):
             max_changed_pct=args.max_changed_pct,
             artifacts=Path(args.artifacts) if args.artifacts else None, repeat=args.repeat,
             follow_symlinks=args.follow_symlinks,
-            allow_no_checks=args.allow_no_checks)
+            allow_no_checks=args.allow_no_checks, max_failures=args.max_failures,
+            on_image=progress.update if progress else None)
     except DatasetError as exc:
         _error(str(exc), EXIT_ERROR)
-    print(format_console(result, Style()), end="")
+    finally:
+        if progress:
+            progress.close()
+    print(format_console(result, Style(), quiet=args.quiet), end="")
+    if not args.quiet:
+        print(format_timing(result), end="", file=sys.stderr)
     try:
         write_dataset_reports(args.report, result)
     except OSError as exc:
         _error(f"Cannot write report: {exc}", EXIT_ERROR)
     _exit_unless_pass(result.exit_code)
+
+
+def _make_progress(args):
+    """The progress line for `pixlang test`, or None when stderr should stay quiet."""
+    from pixlang.testing.progress import PLAIN_EVERY, Progress
+
+    if args.quiet or args.progress == "never":
+        return None
+    live = sys.stderr.isatty()
+    if not live and args.progress == "auto" and _dataset_size(args.dataset) <= PLAIN_EVERY:
+        return None
+    return Progress(sys.stderr, live=live, columns=shutil.get_terminal_size().columns)
+
+
+def _dataset_size(dataset: str) -> int:
+    from pixlang.testing import DatasetError, collect_samples
+    try:
+        return len(collect_samples(Path(dataset)))
+    except DatasetError:
+        return 0
 
 
 def _exit_unless_pass(code: int) -> None:

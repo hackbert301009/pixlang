@@ -4,10 +4,11 @@ from __future__ import annotations
 import hashlib
 import math
 import statistics
+import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -63,14 +64,21 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 artifacts: Optional[Path] = None,
                 repeat: int = 1,
                 follow_symlinks: bool = False,
-                allow_no_checks: bool = False) -> DatasetResult:
+                allow_no_checks: bool = False,
+                max_failures: Optional[int] = None,
+                clock: Callable[[], float] = time.perf_counter,
+                on_image: Optional[Callable[[int, int, ImageResult], None]] = None) -> DatasetResult:
     """Run *pipeline* once per image of *dataset* and judge each verdict against its folder.
 
     Every run gets a new executor, so nothing leaks from one image to the next.
+    *max_failures* ends the run once that many images have not matched; the rest are
+    counted in ``not_run``. *on_image* is called with (images done, total, result) after each image.
     Raises DatasetError when the test itself cannot be set up.
     """
     if repeat < 1:
         raise DatasetError(f"--repeat must be at least 1, got {repeat}")
+    if max_failures is not None and max_failures < 1:
+        raise DatasetError(f"--max-failures must be at least 1, got {max_failures}")
     pipeline = Path(pipeline)
     samples = collect_samples(dataset, follow_symlinks=follow_symlinks)
     expectations: List[Expectation] = []
@@ -104,7 +112,12 @@ def run_dataset(pipeline: Path, dataset: Path, *,
 
     images = []
     written: List[str] = []
+    failures = 0
+    run_started = clock()
     for sample in samples:
+        if max_failures is not None and failures >= max_failures:
+            break
+        started = clock()
         runs = [execute(sample, keep_image=n == 0) for n in range(repeat)]
         first = runs[0]
         mismatches = _verdict_mismatches(sample, first.report)
@@ -127,9 +140,14 @@ def run_dataset(pipeline: Path, dataset: Path, *,
             stability = _repeatability(runs)
             if not stability.deterministic:
                 mismatches.append(Mismatch(KIND_REPEAT, _describe_instability(stability)))
-        images.append(ImageResult(sample, first.report, tuple(mismatches), stability,
-                                  golden_status))
-    return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written))
+        image = ImageResult(sample, first.report, tuple(mismatches), stability, golden_status,
+                            clock() - started)
+        images.append(image)
+        failures += not image.matched
+        if on_image is not None:
+            on_image(len(images), len(samples), image)
+    return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written),
+                         len(samples) - len(images), max_failures, clock() - run_started)
 
 
 NO_CHECKS_MESSAGE = ("no CHECK or ASSERT was evaluated, so this PASS proves nothing "

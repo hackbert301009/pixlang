@@ -26,6 +26,7 @@ from pixlang.testing.results import DatasetResult, ImageResult, Instability, Out
 CSV_FIXED_COLUMNS = ("input", "expected", "verdict", "outcome", "matched", "mismatches")
 PERCENT = 100
 RATE_DIGITS = 1
+SLOWEST_SHOWN = 5
 
 _OUTCOME_LABEL = {
     Outcome.TRUE_ACCEPT: "true accept",
@@ -36,20 +37,30 @@ _OUTCOME_LABEL = {
 }
 
 
-def format_console(result: DatasetResult, style: Optional[Style] = None) -> str:
-    """False accepts first, then every other image in dataset order, then the totals."""
+def format_console(result: DatasetResult, style: Optional[Style] = None, *,
+                   quiet: bool = False) -> str:
+    """False accepts first, then every other image in dataset order, then the totals.
+
+    *quiet* leaves out the images that matched; the totals still count them.
+    """
     style = style if style is not None else plain_style()
     dangerous = [i for i in result.images if i.outcome is Outcome.FALSE_ACCEPT]
     ordered = dangerous + [i for i in result.images if i.outcome is not Outcome.FALSE_ACCEPT]
     lines: List[str] = []
     for image in ordered:
+        if quiet and image.matched:
+            continue
         lines.extend(_image_lines(image, style))
     for path in result.golden_written:
         lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_controls(path)}")
     lines.append("")
     lines.extend(_confusion_table(result, style))
     lines.append("")
+    lines.extend(_folder_lines(result))
+    lines.append("")
     lines.append(_summary_line(result, style))
+    if not result.complete:
+        lines.append(_incomplete_line(result, style))
     return "\n".join(lines) + "\n"
 
 
@@ -89,6 +100,28 @@ def _confusion_table(result: DatasetResult, style: Style) -> List[str]:
     return lines
 
 
+def _folder_lines(result: DatasetResult) -> List[str]:
+    folders = list(dict.fromkeys(i.sample.folder for i in result.images))
+    lines = []
+    for folder in folders:
+        images = [i for i in result.images if i.sample.folder == folder]
+        matched = sum(i.matched for i in images)
+        line = f"  {folder}/  {len(images)} images, {matched} as expected"
+        if matched < len(images):
+            line += f", {len(images) - matched} mismatched"
+        lines.append(line)
+    return lines
+
+
+def format_timing(result: DatasetResult) -> str:
+    """The slowest images and the total time; kept apart from the report because it differs on every run."""
+    slowest = sorted(result.images, key=lambda i: -i.seconds)[:SLOWEST_SHOWN]
+    lines = [f"  slowest {len(slowest)} images"]
+    lines.extend(f"    {i.seconds:.2f} s  {escape_controls(i.sample.label)}" for i in slowest)
+    lines.append(f"  total time {result.seconds:.2f} s")
+    return "\n".join(lines) + "\n"
+
+
 def _summary_line(result: DatasetResult, style: Style) -> str:
     s = result.summary
     rate = round(s["pass_rate"] * PERCENT, RATE_DIGITS)
@@ -96,6 +129,14 @@ def _summary_line(result: DatasetResult, style: Style) -> str:
     return (f"  {s['images']} images: {s['passed']} as expected ({rate:g}%), "
             f"{s['false_accepts']} false accept, {s['false_rejects']} false reject, "
             f"{s['errors']} error  —  {verdict}")
+
+
+def _incomplete_line(result: DatasetResult, style: Style) -> str:
+    total = len(result.images) + result.not_run
+    limit = result.max_failures
+    plural = "mismatch" if limit == 1 else "mismatches"
+    return style.paint(f"  INCOMPLETE: stopped after {limit} {plural}, "
+                       f"{result.not_run} of {total} images not run", "red", "bold")
 
 
 def result_dict(result: DatasetResult) -> Dict[str, Any]:
@@ -176,5 +217,5 @@ def write_dataset_reports(specs: List[str], result: DatasetResult) -> List[Path]
     return [write_atomic(spec, _RENDERERS[fmt](result)) for spec, fmt in zip(specs, formats)]
 
 
-__all__ = ["ReportError", "format_console", "result_dict", "validate_report_spec",
+__all__ = ["ReportError", "format_console", "format_timing", "result_dict", "validate_report_spec",
            "write_dataset_reports"]

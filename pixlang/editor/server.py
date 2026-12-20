@@ -40,7 +40,7 @@ from flask.json.provider import DefaultJSONProvider
 
 from pixlang.commands import registry as pxl_registry
 from pixlang.commands.confine import PathGuard, is_within
-from pixlang.commands.registry import CommandInfo, CommandRegistry
+from pixlang.commands.registry import CommandInfo, CommandRegistry, split_param_docs
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.linter import Linter
 from pixlang.parser import parse as pxl_parse
@@ -72,6 +72,7 @@ from .debugger import (
     DebugError,
     DebugManager,
     normalize_breakpoints,
+    normalize_file_breakpoints,
     normalize_watch,
 )
 from .payload import (  # noqa: F401  (re-exported: tests and embedders import them from here)
@@ -493,15 +494,19 @@ def _serialize_stmts(stmts: list) -> tuple[list, list, str | None, str | None]:
 
 def _param_list(info: CommandInfo) -> list[dict]:
     out = []
+    docs = info.param_docs
     for p, (_name, type_name, _default) in zip(info.arguments, info.params):
         variadic = p.kind is p.VAR_POSITIONAL
         has_default = p.default is not inspect.Parameter.empty
+        doc = docs.get(p.name)
         out.append({"name": p.name + ("…" if variadic else ""),
                     "type": type_name,
                     "default": fmt_default(p.default) if has_default and p.default is not None
                     else None,
                     "optional": has_default or variadic,
-                    "doc": ""})
+                    "choices": list(info.choices.get(p.name, ())),
+                    "unit": doc.unit if doc else "",
+                    "doc": doc.text if doc else ""})
     return out
 
 
@@ -514,7 +519,7 @@ def fmt_default(v: Any) -> str:
 
 
 def _command_meta(info: Any) -> dict:
-    full_doc = inspect.cleandoc(info.fn.__doc__ or "") if getattr(info, "fn", None) else ""
+    full_doc = split_param_docs(info.fn.__doc__ or "")[0] if getattr(info, "fn", None) else ""
     lines = [ln.strip() for ln in full_doc.splitlines() if ln.strip()]
     first = lines[0] if lines else ""
     usage = getattr(info, "usage", None)
@@ -942,6 +947,7 @@ def _add_debug_routes(app: Flask, st: _EditorState) -> None:
         code = _code(data)
         try:
             bps = normalize_breakpoints(data.get("breakpoints", data.get("lines")))
+            file_bps = normalize_file_breakpoints(data.get("file_breakpoints"))
             watch = normalize_watch(data.get("watch"))
         except DebugError as exc:
             return _err(str(exc), 400)
@@ -955,7 +961,8 @@ def _add_debug_routes(app: Flask, st: _EditorState) -> None:
             return jsonify(dbg.failed(code=code, exc=exc).view())
         try:
             sess = dbg.start(code=code, pipeline=pipeline, pipeline_path=pipeline_path,
-                             guard=guard, breakpoints=bps, watch=watch, stop_on_entry=entry)
+                             guard=guard, breakpoints=bps, watch=watch, stop_on_entry=entry,
+                             file_breakpoints=file_bps)
         except RuntimeError as exc:
             return _err(str(exc), 409)
         return jsonify(sess.wait_for_change(1, 1.0))
@@ -1000,10 +1007,20 @@ def _add_debug_routes(app: Flask, st: _EditorState) -> None:
         data = _body()
         try:
             items = normalize_breakpoints(data.get("breakpoints", data.get("lines")))
+            file_items = (normalize_file_breakpoints(data["file_breakpoints"])
+                          if "file_breakpoints" in data else None)
         except DebugError as exc:
             return _err(str(exc), 400)
-        s.set_breakpoints(items)
+        s.set_breakpoints(items, file_items)
         return jsonify(s.view())
+
+    @app.route("/api/debug/<sid>/source")
+    def api_debug_source(sid: str) -> Any:
+        """Text of a file the session linked (an IMPORTed or INCLUDEd one)."""
+        found = _session(sid).source(request.args.get("file", ""))
+        if found is None:
+            return _err("No such file in this debug session", 404)
+        return jsonify(found)
 
     @app.route("/api/debug/<sid>/watch", methods=["POST"])
     def api_debug_watch(sid: str) -> Any:

@@ -20,7 +20,7 @@ def test_json_document_has_the_documented_shape(lenient):
     assert list(doc) == ["schema", "pipeline", "dataset", "summary", "images"]
     assert doc["schema"] == 1
     assert doc["summary"] == {
-        "images": 2, "passed": 1, "failed": 1, "errors": 0, "true_accepts": 1,
+        "images": 2, "complete": True, "not_run": 0, "passed": 1, "failed": 1, "errors": 0, "true_accepts": 1,
         "true_rejects": 0, "false_accepts": 1, "false_rejects": 0, "pass_rate": 0.5}
     good, bad = doc["images"]
     assert set(good) == {"input", "expected", "verdict", "outcome", "matched", "measures",

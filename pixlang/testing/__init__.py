@@ -3,7 +3,7 @@ from pathlib import Path
 
 from .dataset import DatasetError, Sample, collect_samples
 from .expectations import Expectation, ExpectationError, load_expectations
-from .render import format_console, result_dict, write_dataset_reports
+from .render import format_console, format_timing, result_dict, write_dataset_reports
 from .results import DatasetResult, ImageResult, Instability, Mismatch, Outcome, Repeatability
 from .runner import DEFAULT_INPUT_VAR, run_dataset
 
@@ -18,6 +18,6 @@ def assert_inspection(pipeline: Path, dataset: Path, **options) -> DatasetResult
 __all__ = [
     "run_dataset", "assert_inspection", "DatasetResult", "ImageResult", "Mismatch", "Outcome",
     "Instability", "Repeatability", "Sample", "Expectation", "DatasetError", "ExpectationError",
-    "DEFAULT_INPUT_VAR", "collect_samples", "load_expectations", "format_console",
+    "DEFAULT_INPUT_VAR", "collect_samples", "load_expectations", "format_console", "format_timing",
     "result_dict", "write_dataset_reports",
 ]

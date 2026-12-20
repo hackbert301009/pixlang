@@ -7,7 +7,7 @@ OpenCV build that flips a verdict fails the build instead of reaching the line.
 
 ```
 pixlang test PIPELINE --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
-                      [--follow-symlinks]
+                      [--follow-symlinks] [--max-failures N] [--progress {auto,always,never}] [--quiet]
                       [--var k=v] [--report FILE] [--trust-plugins] [--input-var NAME]
 ```
 
@@ -60,8 +60,16 @@ $ pixlang test examples/v05/dataset/check_bar.pxl --dataset parts
   got FAIL  0 false reject  4 true reject
   error     0               0
 
+  pass/  5 images, 5 as expected
+  fail/  4 images, 4 as expected
+
   9 images: 9 as expected (100%), 0 false accept, 0 false reject, 0 error  —  OK
 ```
+
+The counts per folder are part of the report. The timing (the five slowest
+images and the total time) goes to stderr after the run, because it differs on
+every run and would make reports and logs of identical runs differ; it is not
+in `--report` files either. `--quiet` leaves it out.
 
 A **false accept** (a bad part that passed) is the dangerous outcome: such
 images are listed first, in red on a terminal, and the table names them. A
@@ -77,6 +85,37 @@ operands, or the error.
 | 0 | every image got its expected verdict and every other check below passed |
 | 1 | at least one mismatch: false accept or reject, an image whose run evaluated no `CHECK` or `ASSERT` (`no_checks`; `--allow-no-checks` accepts it), a measurement outside its tolerance, a golden image that differs, a result that is not repeatable |
 | 2 | an image ended in `ERROR`, a measurement named in `--expect` was never recorded, or the test cannot run (no dataset, missing `pass/` or `fail/`, no images, a bad expectation file, an unknown report format) |
+
+## Progress on large datasets
+
+While images run, progress goes to **stderr**; stdout carries only the report, so
+`pixlang test ... > report.txt` and `--report` files stay byte-identical with or
+without progress.
+
+* On a terminal: one line that is rewritten for every image,
+  `[ 37/120] pass/bar_03.png  ✓ 36 ✗ 1  ETA 0:12`, shortened to the width of the
+  terminal and removed when the run ends.
+* Where stderr is not a terminal (CI logs): plain lines, one per 10 images and one
+  for every mismatch (marked `MISMATCH`), without an ETA, so the log is the same on
+  every run.
+
+`--progress auto` (default) shows the live line on a terminal and plain lines for
+datasets of more than 10 images; `always` also prints plain lines for short
+datasets; `never` prints nothing. `--quiet` turns progress off and lists only the
+images that did not match in the console output (the totals still count all of
+them). File names are shown with control characters written out (`\x1b`), so an
+odd name cannot steer the terminal.
+
+## Stopping early: `--max-failures N`
+
+`--max-failures N` ends the run as soon as N images have not matched (any
+mismatch or error counts), so a broken threshold does not cost a pass over
+10 000 images. The run is then marked **incomplete**, never as a pass: the
+console report ends with `INCOMPLETE: stopped after 2 mismatches, 120 of 400
+images not run`, the exit code is 1 (or 2 when an image errored), and the JSON
+summary has `"complete": false` and `"not_run": 120`. The images that did run
+are reported as usual. A limit that is never reached changes nothing; N must be
+at least 1.
 
 ## Pinning measurements: `--expect`
 
@@ -165,7 +204,7 @@ a measure named like a fixed column becomes `measure_<name>`).
   "schema": 1,
   "pipeline": "inspect.pxl",
   "dataset": "parts",
-  "summary": {"images": 9, "passed": 8, "failed": 1, "errors": 0,
+  "summary": {"images": 9, "complete": true, "not_run": 0, "passed": 8, "failed": 1, "errors": 0,
               "true_accepts": 5, "true_rejects": 3, "false_accepts": 1,
               "false_rejects": 0, "pass_rate": 0.8889},
   "images": [
@@ -190,6 +229,7 @@ a measure named like a fixed column becomes `measure_<name>`).
 | `schema` | integer; incremented only when a field changes meaning or is removed |
 | `pipeline`, `dataset` | as given on the command line |
 | `summary.passed` | images that got their expected verdict with no other mismatch; `pass_rate` is `passed / images` (0 to 1) |
+| `summary.complete`, `not_run` | `false` and the number of images skipped when `--max-failures` stopped the run; otherwise `true` and 0 |
 | `summary.failed`, `errors` | images that mismatched; images that ended in an error (or an unknown `--expect` measure) |
 | `images[].input` | the image's path inside the dataset, `pass/a.png`, the same on every machine |
 | `images[].expected`, `verdict` | `PASS` or `FAIL`; the verdict may also be `ERROR` |
