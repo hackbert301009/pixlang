@@ -25,6 +25,7 @@ from .blobs import foreground
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
 from .cancel import check_cancel
 from .errors import CommandError
+from .frames import FRAME_KEY, Frame
 from .image import read_image, require_image, unwrap, value_max
 from .limits import check_array, check_image_file
 
@@ -43,6 +44,8 @@ SQUARE_TOLERANCE_PX = 0.5        # sides this close are a square: the long side 
 PIXEL_HALF = 0.5
 EDGE_POLARITIES = ("any", "dark_to_bright", "bright_to_dark")
 SCAN_DIRECTIONS = ("h", "v")
+BORDER_TOLERANCE_PX = 1e-9        # a region may touch the image border; this absorbs float noise from turning it
+EDGE_SELECTIONS = ("strongest", "outer", "first", "last")
 
 
 def _vars(cmd: str, ctx: Optional[dict]) -> dict:
@@ -120,6 +123,62 @@ def find_edges(profile: np.ndarray, sigma: float, threshold: float, polarity: st
     return np.array(rows, dtype=np.float64).reshape(-1, 3)
 
 
+def select_edges(edges: np.ndarray, how: str) -> np.ndarray:
+    """The (up to) two edges that `how` names, in scan order."""
+    if how == "strongest":
+        chosen = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
+        return chosen[np.argsort(chosen[:, 0])]
+    if how == "first":
+        return edges[:2]
+    if how == "last":
+        return edges[-2:]
+    return edges if len(edges) < 2 else edges[[0, -1]]
+
+
+def _bilinear(gray: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Intensities at pixel-centre coordinates (xs, ys), all inside the image."""
+    ih, iw = gray.shape
+    x0 = np.clip(np.floor(xs).astype(np.intp), 0, iw - 1)
+    y0 = np.clip(np.floor(ys).astype(np.intp), 0, ih - 1)
+    x1, y1 = np.minimum(x0 + 1, iw - 1), np.minimum(y0 + 1, ih - 1)
+    fx, fy = xs - x0, ys - y0
+    top = gray[y0, x0] * (1.0 - fx) + gray[y0, x1] * fx
+    bottom = gray[y1, x0] * (1.0 - fx) + gray[y1, x1] * fx
+    return top * (1.0 - fy) + bottom * fy
+
+
+def _turned_profile(img: np.ndarray, frame: Frame, x: int, y: int, w: int, h: int, direction: str):
+    """Profile of a region given in a rotated frame's coordinates, and how it sits in the image.
+
+    Returns ``(corner, along, across, profile)``: the image position of the
+    region's corner, the image directions of the scan axis and of the axis it is
+    averaged over (unit vectors), and the mean across the region at each pixel
+    step along the scan axis. The samples are bilinear, which keeps an edge
+    where it is because the kernel is symmetric.
+    """
+    ih, iw = img.shape[:2]
+    corner = frame.to_image(x, y)
+    x_axis, y_axis = frame.axes()
+    along, across = (x_axis, y_axis) if direction == "h" else (y_axis, x_axis)
+    steps, spread = (w, h) if direction == "h" else (h, w)
+    reach = [(corner[0] + a * (steps - 1) * along[0] + b * (spread - 1) * across[0],
+              corner[1] + a * (steps - 1) * along[1] + b * (spread - 1) * across[1])
+             for a in (0, 1) for b in (0, 1)]
+    xs_all, ys_all = zip(*reach)
+    if (min(xs_all) < -BORDER_TOLERANCE_PX or min(ys_all) < -BORDER_TOLERANCE_PX
+            or max(xs_all) > iw - 1 + BORDER_TOLERANCE_PX or max(ys_all) > ih - 1 + BORDER_TOLERANCE_PX):
+        raise CommandError("CALIPER", f"region x={x} y={y} w={w} h={h} of the FRAME at "
+                                      f"({frame.x:g}, {frame.y:g}), angle {frame.angle:g}, is not "
+                                      f"inside the {iw}x{ih} image")
+    if steps < 3:
+        raise CommandError("CALIPER", f"the region is only {steps} px long along the scan direction (need 3)")
+    i, j = np.arange(steps)[None, :], np.arange(spread)[:, None]
+    xs = corner[0] + i * along[0] + j * across[0]
+    ys = corner[1] + i * along[1] + j * across[1]
+    profile = _bilinear(_gray255(img), xs, ys).mean(axis=0)
+    return corner, along, across, profile
+
+
 def _largest_blob(cmd: str, image: Any):
     """Contour and pixel-edge corner hull of the largest connected foreground (nonzero) blob."""
     require_image(cmd, image)
@@ -163,7 +222,8 @@ def register(r):
         v["px_per_mm"] = 1.0 / mm_per_px
         return image
 
-    @_command(r, "CALIBRATE_FROM", defines=scale_names, points=(("x1", "y1"), ("x2", "y2")))
+    @_command(r, "CALIBRATE_FROM", defines=scale_names, points=(("x1", "y1"), ("x2", "y2")),
+              rotation="points")
     def cmd_calibrate_from(image, x1: float, y1: float, x2: float, y2: float,
                            known_mm: float, _ctx: dict = None):
         """CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm> — set the scale from two points a known distance apart.
@@ -177,14 +237,15 @@ def register(r):
             raise CommandError("CALIBRATE_FROM", f"known_mm must be > 0, got {known_mm!r}")
         return cmd_calibrate(image, known_mm / length, _ctx=_ctx)
 
-    @_command(r, "CALIPER", choices={"direction": SCAN_DIRECTIONS, "polarity": EDGE_POLARITIES},
-              buffers=("cal_edges",), points=(("x", "y"),),
+    @_command(r, "CALIPER", choices={"direction": SCAN_DIRECTIONS, "polarity": EDGE_POLARITIES,
+                                     "edges": EDGE_SELECTIONS},
+              buffers=("cal_edges",), points=(("x", "y"),), rotation="frame",
               defines=("cal_n", "cal_pos1", "cal_pos2", "cal_dist", "cal_dist_mm",
-                       "cal_score1", "cal_score2"))
+                       "cal_score1", "cal_score2", "cal_x1", "cal_y1", "cal_x2", "cal_y2"))
     def cmd_caliper(image, x: int, y: int, w: int, h: int, direction: str = "h",
                     polarity: str = "any", threshold: float = 20.0, sigma: float = 1.0,
-                    min_edges: int = 1, _ctx: dict = None):
-        """CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] — sub-pixel edge positions in a rectangle.
+                    min_edges: int = 1, edges: str = "strongest", _ctx: dict = None):
+        """CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] [edges=strongest] — sub-pixel edge positions in a rectangle.
 
         The rectangle is averaged across the scan direction (h: left to right,
         v: top to bottom), smoothed with a Gaussian of `sigma` pixels and
@@ -192,8 +253,19 @@ def register(r):
         pixel (0-255 scale; peak height scales with 1/sigma). polarity is
         any, dark_to_bright or bright_to_dark along the scan direction.
 
-        Writes $cal_n, $cal_pos1 / $cal_pos2 (the two strongest edges in scan
-        order, image pixels), $cal_dist, $cal_dist_mm (only while $mm_per_px
+        `edges` picks the two edges that become $cal_pos1 / $cal_pos2:
+        strongest (the two with the highest gradient), outer (the first and
+        the last edge, so a part is measured between its outermost edges
+        whatever structure lies between them), first or last (the two
+        nearest to either end of the scan line).
+
+        Inside a FRAME with an angle the rectangle and the scan axes turn with
+        the frame: h scans along the frame's x axis, v along its y axis.
+
+        Writes $cal_n, $cal_pos1 / $cal_pos2 (the selected edges in scan
+        order, image pixels along the scan axis), $cal_x1 / $cal_y1 and
+        $cal_x2 / $cal_y2 (the image position of each of them, in the middle
+        of the region), $cal_dist, $cal_dist_mm (only while $mm_per_px
         is set), $cal_score1 / $cal_score2 and the buffer cal_edges (rows of
         position, strength, polarity +1 for dark_to_bright). A value that
         could not be measured (a missing edge, the distance of fewer than two
@@ -207,46 +279,60 @@ def register(r):
         img, _ = unwrap(image)
         direction = _choice("CALIPER", "direction", direction, SCAN_DIRECTIONS)
         polarity = _choice("CALIPER", "polarity", polarity, EDGE_POLARITIES)
+        selection = _choice("CALIPER", "edges", edges, EDGE_SELECTIONS)
         if threshold <= 0 or sigma < 0:
             raise CommandError("CALIPER", "threshold must be > 0 and sigma >= 0")
         ih, iw = img.shape[:2]
         if w <= 0 or h <= 0:
             raise CommandError("CALIPER", f"width and height must be > 0, got {w}x{h}")
-        if x < 0 or y < 0 or x + w > iw or y + h > ih:
-            raise CommandError("CALIPER", f"region x={x} y={y} w={w} h={h} is not inside the "
-                                          f"{iw}x{ih} image")
-        region = _gray255(img[y:y + h, x:x + w])
-        origin, profile = (x, region.mean(axis=0)) if direction == "h" else (y, region.mean(axis=1))
-        if len(profile) < 3:
-            raise CommandError("CALIPER", f"the region is only {len(profile)} px long along the scan direction (need 3)")
-        edges = find_edges(profile, sigma, threshold, polarity)
-        edges[:, 0] += origin
-        if len(edges) < min_edges:
-            raise CommandError("CALIPER", f"found {len(edges)} edge(s), expected at least {min_edges} "
+        frame = _ctx.get(FRAME_KEY) if _ctx else None
+        if frame is not None and frame.rotated:
+            corner, along, across, profile = _turned_profile(img, frame, x, y, w, h, direction)
+        else:
+            if x < 0 or y < 0 or x + w > iw or y + h > ih:
+                raise CommandError("CALIPER", f"region x={x} y={y} w={w} h={h} is not inside the "
+                                              f"{iw}x{ih} image")
+            region = _gray255(img[y:y + h, x:x + w])
+            corner = (float(x), float(y))
+            along, across = ((1.0, 0.0), (0.0, 1.0)) if direction == "h" else ((0.0, 1.0), (1.0, 0.0))
+            profile = region.mean(axis=0) if direction == "h" else region.mean(axis=1)
+            if len(profile) < 3:
+                raise CommandError("CALIPER", f"the region is only {len(profile)} px long along the scan direction (need 3)")
+        origin = corner[0] * along[0] + corner[1] * along[1]
+        middle = ((h if direction == "h" else w) - 1) / 2.0
+        found = find_edges(profile, sigma, threshold, polarity)
+        found[:, 0] += origin
+        if len(found) < min_edges:
+            raise CommandError("CALIPER", f"found {len(found)} edge(s), expected at least {min_edges} "
                                           f"(threshold {threshold:g}, polarity {polarity}); lower the threshold "
                                           f"or check the fixture position")
 
-        strongest = edges[np.argsort(-edges[:, 1], kind="stable")[:2]]
-        strongest = strongest[np.argsort(strongest[:, 0])]
-        pos = [float(e[0]) for e in strongest] + [MISSING] * (2 - len(strongest))
-        score = [float(e[1]) for e in strongest] + [MISSING] * (2 - len(strongest))
-        both = len(strongest) == 2
+        chosen = select_edges(found, selection)
+        pos = [float(e[0]) for e in chosen] + [MISSING] * (2 - len(chosen))
+        score = [float(e[1]) for e in chosen] + [MISSING] * (2 - len(chosen))
+        both = len(chosen) == 2
         dist = pos[1] - pos[0] if both else MISSING
-        v.update(cal_n=len(edges), cal_pos1=pos[0], cal_pos2=pos[1], cal_dist=dist,
-                 cal_score1=score[0], cal_score2=score[1])
+        points = [(corner[0] + (p - origin) * along[0] + middle * across[0],
+                   corner[1] + (p - origin) * along[1] + middle * across[1]) if not math.isnan(p)
+                  else (MISSING, MISSING) for p in pos]
+        v.update(cal_n=len(found), cal_pos1=pos[0], cal_pos2=pos[1], cal_dist=dist,
+                 cal_score1=score[0], cal_score2=score[1],
+                 cal_x1=points[0][0], cal_y1=points[0][1], cal_x2=points[1][0], cal_y2=points[1][1])
         scale = v.get("mm_per_px")
         if isinstance(scale, (int, float)) and not isinstance(scale, bool) and scale > 0:
             v["cal_dist_mm"] = dist * scale if both else MISSING
         else:
             v.pop("cal_dist_mm", None)
         if not both:
-            reason = "no edge was found" if not len(strongest) else "only one edge was found"
-            _mark_missing(_ctx, ("cal_pos2", "cal_dist", "cal_dist_mm", "cal_score2")
-                          + (("cal_pos1", "cal_score1") if not len(strongest) else ()), reason)
-        _store_buffer(_ctx, "cal_edges", edges if len(edges) else None)
+            reason = "no edge was found" if not len(chosen) else "only one edge was found"
+            _mark_missing(_ctx, ("cal_pos2", "cal_dist", "cal_dist_mm", "cal_score2", "cal_x2", "cal_y2")
+                          + (("cal_pos1", "cal_score1", "cal_x1", "cal_y1") if not len(chosen) else ()),
+                          reason)
+        _store_buffer(_ctx, "cal_edges", found if len(found) else None)
         return image
 
     @_command(r, "LINE_PROFILE", buffers=("profile",), points=(("x1", "y1"), ("x2", "y2")),
+              rotation="points",
               defines=("profile_len", "profile_min", "profile_max", "profile_mean"))
     def cmd_line_profile(image, x1: float, y1: float, x2: float, y2: float, width: int = 1,
                          _ctx: dict = None):

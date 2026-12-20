@@ -285,8 +285,9 @@ only then does the loop or function end. An error inside a `ROI` also restores
 
 ### FRAME
 
-`FRAME x y` ... `END` makes the positions in its body relative to an origin,
-so a measurement is written once and follows the part. After a mark has been
+`FRAME x y [angle=a]` ... `END` makes the positions in its body relative to
+an origin, and optionally turned by `a` degrees, so a measurement is written
+once and follows the part. After a mark has been
 located, every region no longer has to be offset by hand:
 
 ```
@@ -319,6 +320,67 @@ with `points=` when they register, see CONTRIBUTING):
 Frames nest: inside `FRAME 10 0` inside
 `FRAME 5 5` the origin is (15, 5). The origin is evaluated when the block
 starts and may be any expression (`FRAME $tpl_x ($tpl_y + 5)`).
+
+**Rotation.** `FRAME x y angle=a` also turns the coordinate system by `a`
+degrees about the origin, so the coordinates inside the block are written in
+the part's own system, whatever the part's pose:
+
+```
+LOAD "part.png"
+GRAYSCALE
+THRESHOLD_OTSU
+FIT_RECT                          # rect_cx, rect_cy, rect_w, rect_h, rect_angle
+LOAD "part.png"                   # the gray picture again, to measure on
+GRAYSCALE
+FRAME $rect_cx $rect_cy angle=$rect_angle
+    CALIPER -20 -40 41 80 direction=v edges=outer   # across the part, its width
+    CALIPER -80 -10 161 21 direction=h              # along it, its length
+END
+```
+
+* **The angle** is in degrees, positive from the x axis towards the y axis
+  (clockwise on the screen, because y points down): exactly what `FIT_RECT`
+  reports as `rect_angle` for the long side, so `FRAME $rect_cx $rect_cy
+  angle=$rect_angle` puts the x axis along the part. A point (u, v) inside the
+  block is at the image position `origin + (u cos a - v sin a, u sin a + v cos a)`.
+  Multiples of 90 degrees are exact. It is any expression of one finite number
+  and defaults to 0; with no angle the block is the translation described
+  above, bit for bit.
+* **Nesting.** Angles add and an inner origin is turned by the frames around it:
+  inside `FRAME 10 0 angle=90`, `FRAME 5 0 angle=-90` has its origin at (10, 5)
+  and no rotation left. `ROI` and `WITH` bodies still start a coordinate system
+  of their own (no rotation, no origin), and FUNCs called inside inherit the
+  rotation like they inherit the origin.
+* **What follows a rotation.** A turned rectangle is no longer a rectangle
+  of whole pixel rows, so each command says how it takes part:
+
+  | Command | In a rotated FRAME |
+  |---------|--------------------|
+  | `CALIPER` | the rectangle and its scan axes turn with the frame: `h` scans along the frame's x axis, `v` along its y axis; the strip is sampled bilinearly |
+  | `LINE_PROFILE`, `CALIBRATE_FROM`, `WARP_PERSPECTIVE` | every point is turned |
+  | `DRAW_TEXT` | the anchor point is turned; the text itself stays upright |
+  | `CROP`, `ROI`, `FIND_TEMPLATE` with a search window | **refused**: they cut or search an axis-aligned region |
+
+  The refusal is an error at the command (`[CROP] takes an axis-aligned
+  region, so it cannot run inside the rotated FRAME of line 12 (angle 30). Level
+  the picture with ROTATE first, or put the command outside the FRAME. Commands
+  that follow it: ...`) and the linter reports it before the run (PX021) when
+  the angles are constants. Nothing is silently approximated: there is no
+  bounding box and no rounding of the rectangle to the pixel grid. Positions
+  of whole-pixel parameters (`DRAW_TEXT x y`) take the turned position rounded
+  to the nearest pixel, halves up. A command with positions that has no
+  rule (a plugin without `rotation=`) is refused the same way; commands without
+  any position (`BLUR`, `THRESHOLD`, ...) are not affected.
+* **Results are still in image coordinates.** `$cal_pos1` and `$cal_pos2` are
+  the edges' coordinates along the scan axis, measured in image pixels
+  (the image x for `h` without rotation, the image y for `v`); `$cal_x1`,
+  `$cal_y1`, `$cal_x2` and `$cal_y2` are the image positions of the two edges, in
+  the middle of the region, so they can be drawn or used as the origin of the
+  next block. `$cal_dist` is the distance along the scan axis whatever the angle.
+* **The region must stay inside the image**: a turned `CALIPER` region with a
+  corner outside is an error that names the frame and its angle.
+* **Angles that cancel** (`angle=30` inside `angle=-30`) are no rotation, and
+  the translation rules apply again.
 
 **Results are in image coordinates.** A FRAME moves what goes *into* a
 command, never what comes out: `$cal_pos1`, `$tpl_x`, `blobs[...]`, the
@@ -358,10 +420,8 @@ back, so a result can be used as the origin of the next frame.
   warns (PX016) when the origin uses a result that can be NaN without that test.
 * The block does not follow geometry changes made inside it: after a `CROP`
   the picture has new coordinates, but the origin stays where it was.
-* **Rotation is not supported.** The origin only translates. `FRAME x y angle`
-  is reserved for later and is a syntax error now (`FRAME rotation is not
-  supported yet`); a part that is rotated has to be levelled first
-  (`ROTATE $rect_angle`, see `FIT_RECT`).
+* **Without `angle=` the origin only translates**, and everything above about
+  rounding, `ROI` and the commands applies as it always did.
 * A command whose parameters are named like positions (`x`, `y`, `x1`, ...)
   but that does not declare them is refused inside a `FRAME` rather than run
   with unshifted coordinates.
@@ -422,13 +482,38 @@ SHARPEN_TWICE 3
 SET y clamp($x, 0, 255)
 ```
 
+A parameter can have a default, which a call may leave out:
+
+```
+FUNC GRID(cols, rows=4)
+    ...
+ENDFUNC
+
+GRID 3                 # rows is 4
+GRID 3 5
+GRID cols=2            # parameters can be named, as with commands (section 4)
+GRID 2 rows=6
+```
+
+* A default is a **constant expression**: literals and arithmetic of
+  literals (`rows=4`, `scale=2 * 0.5`, `mode="fast"`). It cannot read a
+  variable, a buffer or another function, so it means the same in every call
+  and scope; the parser rejects anything else. It is evaluated at each call that
+  leaves the parameter out.
+* Parameters with defaults come last: a parameter without one after a
+  parameter with one is a syntax error.
+* Calling with too few arguments names the missing parameter
+  (`GRID() takes 1 to 2 arguments (cols, rows=4), got 0, missing 'cols'`);
+  the linter reports it before the run (PX017). The same holds for an
+  `EXPORT`ed FUNC called through `IMPORT` or `FROM ... IMPORT`.
+
 * **Command FUNCs** (ALL_CAPS) are called like commands. They receive the
   caller's current image as `_` and the caller sees the callee's final image.
   `RETURN <image>` replaces it. They cannot be used inside expressions.
 * **Expression FUNCs** (any other name) return a value (`none` without
   `RETURN`) and leave the caller's image untouched. They can also be called as
   statements.
-* `FUNC` may appear only at the top level of a file. Arity is checked.
+* `FUNC` may appear only at the top level of a file. Arity is checked, defaults included.
 * **Frames**: each call has its own variable frame. Parameters are locals;
   scalars are passed by value, buffers by reference. `SET` inside a function
   writes a local unless the name is declared `GLOBAL name`. Reads fall back to
@@ -678,6 +763,7 @@ A value above a limit is an error, never silently clamped.
 | PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
+| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0 (section 4) |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -708,9 +794,9 @@ after the call so that the pipeline decides what a missing edge means.
 `FIND_TEMPLATE` never stops: `$tpl_x`, `$tpl_y`, `$tpl_cx`,
 `$tpl_cy` are NaN and `$tpl_score` is whatever scored best when nothing was
 found, so using any of them needs a read of `$tpl_found` after the call.
-`DETECTIONS_TO_VARS` writes zeros and an empty label when nothing was found,
-so using `$det_best_x` and its siblings needs a read of `$det_count` (or of the
-prefix you gave it) after the call. A later call of the same command ends the
+`DETECTIONS_TO_VARS` writes NaN numbers and an empty label when nothing was
+found, so using `$det_best_x` and its siblings in arithmetic needs a read of
+`$det_count` (or of the prefix you gave it) after the call. A later call of the same command ends the
 range that is searched.
 
 `pixlang run` and `pixlang batch` apply the PX011 and linker error checks
@@ -744,17 +830,18 @@ statement  := command | SET target ['='] expr | '*' unary '=' expr
             | FOR word ['='] expr TO expr [STEP expr] NL block END
             | BREAK | CONTINUE
             | ROI arg arg arg arg NL block ROI_RESET
-            | FRAME arg arg NL block END
+            | FRAME arg arg [angle '=' arg] NL block END
             | WITH expr NL block END
             | INCLUDE STRING | ASSERT expr [STRING]
             | MEASURE word expr [word | STRING]
             | CHECK expr [STRING]
             | VERDICT [FAIL STRING]
-            | [EXPORT] FUNC word ['(' [word (',' word)*] ')'] NL block ENDFUNC
+            | [EXPORT] FUNC word ['(' [param (',' param)*] ')'] NL block ENDFUNC
             | RETURN [expr] | GLOBAL word (',' word)*
             | IMPORT STRING [AS word] | FROM STRING IMPORT word (',' word)*
             | ALLOC word arg arg [arg] [dtype] [arg]
             | BUF word [expr] | USE expr | FREE word (',' word)*
+param      := word ['=' constant-expr]         # defaults come last; literals and arithmetic only
 command    := (COMMAND | word '.' COMMAND) arg* named*
 named      := word '=' arg                     # no spaces around '='; after all positional args
 arg        := INT | FLOAT | STRING | VAR | word | true | false | '(' expr ')'
@@ -905,8 +992,10 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   of a NaN records it (JSON `null`, CSV empty cell, `NaN` on the console with a
   warning marker) and does not change the verdict by itself; `IF` with a NaN
   is simply false. `FRAME` with a NaN origin is an error that names the
-  variable. `DETECTIONS_TO_VARS` is the exception: it keeps `0` and an empty
-  label, so test its `_count`.
+  variable. `DETECTIONS_TO_VARS` follows the same rule: with nothing detected
+  `det_best_conf`, `det_best_x`, `det_best_y`, `det_best_w` and `det_best_h` are
+  NaN and `det_best_label` is `""` (a string has no NaN), so a `CHECK` on a box
+  fails and `$det_count` tells the pipeline why.
 * **Calibration.** `CALIBRATE` / `CALIBRATE_FROM` define `mm_per_px` and
   `px_per_mm`. A command that measures a length (`CALIPER`) also writes a
   `..._mm` variable while `mm_per_px` is defined; blob analysis writes
@@ -916,7 +1005,7 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
 |---------|--------|
 | `CALIBRATE <mm_per_px>` | `mm_per_px`, `px_per_mm` |
 | `CALIBRATE_FROM <x1> <y1> <x2> <y2> <known_mm>` | same, from two points a known distance apart |
-| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1]` | `cal_n`, `cal_pos1`, `cal_pos2` (two strongest edges in scan order), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
+| `CALIPER <x> <y> <w> <h> [direction=h] [polarity=any] [threshold=20] [sigma=1.0] [min_edges=1] [edges=strongest]` | `cal_n`, `cal_pos1`, `cal_pos2` (the two edges `edges` selects, in scan order), `cal_x1`, `cal_y1`, `cal_x2`, `cal_y2` (their image positions), `cal_dist`, `cal_dist_mm`, `cal_score1`, `cal_score2`, buffer `cal_edges` (rows: position, strength, polarity) |
 | `LINE_PROFILE <x1> <y1> <x2> <y2> [width=1]` | buffer `profile` (1 x N, read `profile[0, i]`), `profile_len`, `profile_min`, `profile_max`, `profile_mean` |
 | `FIT_RECT` | `rect_cx`, `rect_cy`, `rect_w` (>= `rect_h`), `rect_h`, `rect_angle` in (-90, 90] |
 | `FIT_CIRCLE` | `circle_cx`, `circle_cy`, `circle_r`, `circle_err` |
@@ -928,7 +1017,26 @@ takes the peaks of the gradient that reach `threshold` gray levels per pixel;
 each peak is refined to sub-pixel with a parabola. Polarity is along the scan
 direction: `dark_to_bright` is a rising intensity. The gradient peak of a
 step of height H is about 0.4 H / sigma, so lower the threshold when raising
-sigma. `cal_edges` is removed when no edge is found. On clean synthetic edges
+sigma. `cal_edges` is removed when no edge is found.
+
+`edges` chooses which two of the found edges become `cal_pos1` and `cal_pos2`:
+`strongest` (default) takes the two with the highest gradient, `outer` the
+first and the last edge, `first` the two nearest to the start of the scan line
+and `last` the two nearest to its end. Use `outer` to measure the width of a
+part between its outermost edges when something inside it (a hole, a step, a
+print) has stronger edges than the outline; `cal_n` and `cal_edges` still hold
+every edge. With fewer than two edges `cal_pos2` and `cal_dist` are NaN, as
+for any selection, and `CHECK` on them fails.
+
+`cal_pos1` and `cal_pos2` are the edge coordinates along the scan axis in image
+pixels: the image x for `direction=h`, the image y for `v`. `cal_x1`, `cal_y1`
+and `cal_x2`, `cal_y2` are the same two edges as image positions, taken in the
+middle of the region across the scan, and are NaN when the edge is missing. In a
+rotated `FRAME` (section 4) the region and its axes turn with the frame and
+`cal_pos` is the coordinate along the turned scan axis; the two points are what
+to draw or chain. On synthetic bars the width in a rotated frame is within 0.03
+px at random angles, 0.08 px worst case (45 degrees), also with noise of 2 and 5
+gray levels. On clean synthetic edges
 the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
 stays below 0.01 and 0.03 px.
 
@@ -984,12 +1092,35 @@ SAVE "detected.jpg"
 | `DRAW_DETECTIONS [thickness=2] [min_conf=0]` | draws each box and a `label 0.87` chip in a colour per class; gray becomes BGR, alpha is kept, other depths are scaled |
 | `CROP_DETECTION [index=0] [padding=0]` | crops to the index-th most confident detection (0 is the best), grown by `padding` pixels and clamped to the image |
 | `DETECTIONS_TO_VARS [prefix=det]` | sets `{prefix}_count`, `{prefix}_best_conf`, `{prefix}_best_label`, `{prefix}_best_x`, `{prefix}_best_y`, `{prefix}_best_w`, `{prefix}_best_h` |
+| `CLASSIFY_TO_VARS [prefix=cls]` | for a classifier: sets `{prefix}_label`, `{prefix}_conf`, `{prefix}_index` of the best class and, for the best three, `{prefix}_1_label`, `{prefix}_1_conf`, `{prefix}_1_index`, `{prefix}_2_label`, `{prefix}_2_conf`, `{prefix}_2_index`, `{prefix}_3_label`, `{prefix}_3_conf`, `{prefix}_3_index` |
 
 `ASSERT` and `CHECK` read the number of detections as `detection_count`, and
 expressions as `_.detection_count`; it is 0 before any inference.
 `DETECTIONS_TO_VARS` sets the number and the most confident detection; with
-nothing detected the numbers are 0 and the label is `""`, which the linter
-(PX016) wants you to rule out with `$det_count` before using the box.
+nothing detected the numbers are NaN (a `CHECK` on them fails, with the reason
+in its message) and the label is `""`; the linter (PX016) wants you to rule
+this out with `$det_count` before using the box in arithmetic.
+
+`CLASSIFY_TO_VARS` is the same for a classifier model, whose output is a score
+vector: `INFER model conf iou labels` reads it as `classification` (softmax
+applied unless the scores already sum to 1; the class names come from the
+labels file, else `class_<id>`), and the command turns the best three into
+variables. `{prefix}_label` is the name of the best class, `{prefix}_conf` its
+probability and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
+and `{prefix}_3_*` are the best, second and third (rank 1 repeats the best).
+A rank the model cannot fill (a two-class model has no third) and scores that are
+not numbers give an empty label and NaN for `conf` and `index`, never `-1`, so
+`CHECK $cls_conf >= 0.9` fails instead of passing. Only the top three are
+written; use the `classification` metadata through a plugin for more.
+
+```
+LOAD "part.png"
+INFER "ok_nok.onnx" labels="ok_nok.names"
+CLASSIFY_TO_VARS
+CHECK $cls_label == "ok" "classified as $cls_label ($cls_conf:.2f)"
+CHECK $cls_conf >= 0.9 "not sure enough"
+```
+
 
 ### What INFER feeds the model
 
@@ -1052,7 +1183,7 @@ Plugins can read them with the registry (`image["detections"]`).
 never ran on this image (or its detections were dropped by a command that moves
 pixels), so run `INFER` after the last command that changes the size of the
 image. An `INFER` that found nothing is not an error for the first three (they
-draw nothing, keep nothing, write zeros); `CROP_DETECTION` stops, because
+draw nothing, keep nothing, write NaN); `CROP_DETECTION` stops, because
 there is nothing to crop to.
 
 Inside `ROI`, `INFER` sees only the region, and at `ROI_RESET` the boxes it

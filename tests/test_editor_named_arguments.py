@@ -103,6 +103,18 @@ def test_func_parameters_are_offered_as_names(chromium, serve_editor):
     page.close()
 
 
+def test_func_parameters_with_defaults_are_offered_as_names(chromium, serve_editor):
+    source = "FUNC GRID(cols, rows=2 * 3, tag=\"a, b\")\n    PRINT_INFO\nENDFUNC\n"
+    page = open_editor(chromium, serve_editor({"p.pxl": source}), "p.pxl")
+    type_at_end(page, "GRID cols=2 ta")
+    assert "tag=" in labels(page, expect="tag=")
+    page.close()
+    page = open_editor(chromium, serve_editor({"p.pxl": source}), "p.pxl")
+    type_at_end(page, "GRID cols=2 ro")
+    assert "rows=" in labels(page, expect="rows=")
+    page.close()
+
+
 def test_variables_written_through_a_named_prefix_are_offered(chromium, serve_editor):
     page = open_editor(chromium, serve_editor({"p.pxl": 'LOAD "in.png"\nSTATS prefix=cam\n'}), "p.pxl")
     type_at_end(page, "SET y $cam_")

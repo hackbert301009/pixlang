@@ -32,7 +32,8 @@ def test_usage_comes_from_the_docstring_first_line(language):
 def test_optional_parameters_are_marked_optional(language):
     optional = {p["name"]: p["optional"] for p in language["CALIPER"]["params"]}
     assert optional == {"x": False, "y": False, "w": False, "h": False, "direction": True,
-                        "polarity": True, "threshold": True, "sigma": True, "min_edges": True}
+                        "polarity": True, "threshold": True, "sigma": True, "min_edges": True,
+                        "edges": True}
     template = {p["name"]: p["optional"] for p in language["FIND_TEMPLATE"]["params"]}
     assert template == {"path": False, "min_score": True, "search_x": True, "search_y": True,
                         "search_w": True, "search_h": True}

@@ -52,13 +52,19 @@ def test_flow_node_shows_the_origin_expressions(client):
     assert frame["args"] == "$tpl_x ($tpl_y + 5)"
 
 
+def test_flow_node_shows_the_angle(client):
+    code = "FRAME $rect_cx $rect_cy angle=$rect_angle\nEND\nFRAME 1 2 angle=0\nEND\n"
+    tree = client.post("/api/parse", json={"code": code}).get_json()["tree"]
+    assert [n["args"] for n in tree] == ["$rect_cx $rect_cy angle=$rect_angle", "1 2"]
+
+
 def test_language_lists_frame_as_a_keyword(client):
     assert "FRAME" in client.get("/api/language").get_json()["keywords"]
 
 
 def test_a_third_argument_is_a_parse_error_with_a_position(client):
     reply = client.post("/api/parse", json={"code": "FRAME 1 2 30\nEND\n"}).get_json()
-    assert "rotation is not supported yet" in str(reply)
+    assert "FRAME x y angle=30" in str(reply)
 
 
 def start(client, code):
@@ -93,6 +99,14 @@ def test_debugger_lists_the_frames_the_paused_line_is_inside(client):
     frames = snap["variables"]["coordinate_frames"]
     assert [(f["type"], f["value"]) for f in frames] == [
         ("frame", "origin (10, 20)"), ("frame", "origin (11.5, 22)")]
+
+
+def test_debugger_shows_the_angle_of_a_rotated_frame(client):
+    code = "FRAME 10 20 angle=30\n  FRAME 1 0 angle=15\n    SET a 1\n  END\nEND\nSET b 2\n"
+    snap = run_to_line(client, code, 3)
+    values = [f["value"] for f in snap["variables"]["coordinate_frames"]]
+    assert values[0] == "origin (10, 20), angle 30°"
+    assert values[1].endswith(", angle 45°") and values[1].startswith("origin (10.8")
 
 
 def test_debugger_lists_none_outside_a_frame(client):

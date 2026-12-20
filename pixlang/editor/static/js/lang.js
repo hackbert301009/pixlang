@@ -11,7 +11,7 @@ import {
 } from "../vendor/cm6.js";
 import { api, h, catVar } from "./util.js";
 import { declaredNames } from "./declared.js";
-import { splitTokens, freeParameters } from "./callcontext.js";
+import { splitTokens, freeParameters, parseParameters } from "./callcontext.js";
 
 // Keywords that open / close / redirect control flow get the control colour.
 const LINT_TIMEOUT_MS = 10_000;
@@ -422,9 +422,9 @@ function collectSymbols(doc, commands, upTo) {
   while ((m = reRef.exec(text))) vars.add(m[1]);
   const reFunc = /^\s*FUNC\s+([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?/gm;
   while ((m = reFunc.exec(text))) {
-    const params = (m[2] || "").split(/[\s,]+/).filter(Boolean).map(p => p.replace(/^\$/, ""));
+    const params = parseParameters(m[2] || "");
     funcs.set(m[1], params);
-    for (const p of params) vars.add(p);
+    for (const p of params) vars.add(p.name);
   }
   const reBuf = /^\s*(?:ALLOC|BUF|CHECKPOINT)\s+"?([A-Za-z_][\w-]*)"?/gm;
   while ((m = reBuf.exec(text))) bufs.add(m[1]);
@@ -440,8 +440,9 @@ function parameterOptions(doc, from, commands, funcs) {
     const line = doc.lineAt(from);
     const name = splitTokens(line.text)[0];
     if (!funcs.has(name)) return [];
-    command = { name, usage: `${name} ${funcs.get(name).map(p => `<${p}>`).join(" ")}`, category: "FUNC",
-      params: funcs.get(name).map(p => ({ name: p, type: "", optional: false })) };
+    const params = funcs.get(name);
+    command = { name, category: "FUNC", params,
+      usage: `${name} ${params.map(p => p.optional ? `[${p.name}=${p.default}]` : `<${p.name}>`).join(" ")}` };
     before = doc.sliceString(line.from, from);
   }
   return freeParameters(command, before).map(p => ({

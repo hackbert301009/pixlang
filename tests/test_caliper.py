@@ -250,3 +250,96 @@ ASSERT $cal_dist_mm > 5.9 and $cal_dist_mm < 6.1
     ex.run(parse(source))
     assert ex.context["vars"]["cal_dist_mm"] == pytest.approx(6.0, abs=0.1)
     assert ex.results == ()   # the ASSERT passed, so nothing is recorded
+
+
+def part_with_hole(part, hole, width=160):
+    """A bright part on a dark ground with a deeper hole inside it, so the hole edges are the strongest."""
+    body = edge_row(width, *part, dark=0.0, bright=1.0)
+    gap = edge_row(width, *hole, dark=0.0, bright=1.0)
+    return 100.0 + 60.0 * body - 90.0 * gap
+
+
+HOLE_TRUTH = (30.3, 110.7)
+INNER_TRUTH = (55.2, 70.8)
+
+
+@pytest.mark.parametrize("noise", [0.0, 2.0])
+def test_outer_edges_measure_the_part_width_despite_inner_structure(noise):
+    img = image_from_row(part_with_hole(HOLE_TRUTH, INNER_TRUTH), noise=noise, seed=3)
+    ctx, _ = caliper(img, *full_region(img, "h", "any", 5, 1.0, 1, "outer"))
+    v = ctx["vars"]
+    assert v["cal_n"] == 4
+    assert v["cal_pos1"] == pytest.approx(HOLE_TRUTH[0], abs=0.05)
+    assert v["cal_pos2"] == pytest.approx(HOLE_TRUTH[1], abs=0.05)
+    assert v["cal_dist"] == pytest.approx(HOLE_TRUTH[1] - HOLE_TRUTH[0], abs=0.1)
+
+
+def test_strongest_is_the_default_and_picks_the_hole_edges():
+    img = image_from_row(part_with_hole(HOLE_TRUTH, INNER_TRUTH))
+    default, _ = caliper(img, *full_region(img, "h", "any", 5))
+    named, _ = caliper(img, *full_region(img, "h", "any", 5, 1.0, 1, "strongest"))
+    assert default["vars"] == named["vars"]
+    assert default["vars"]["cal_pos1"] == pytest.approx(INNER_TRUTH[0], abs=0.05)
+    assert default["vars"]["cal_pos2"] == pytest.approx(INNER_TRUTH[1], abs=0.05)
+
+
+def test_first_and_last_take_the_two_edges_at_either_end():
+    img = image_from_row(part_with_hole(HOLE_TRUTH, INNER_TRUTH))
+    first, _ = caliper(img, *full_region(img, "h", "any", 5, 1.0, 1, "first"))
+    last, _ = caliper(img, *full_region(img, "h", "any", 5, 1.0, 1, "last"))
+    assert [first["vars"]["cal_pos1"], first["vars"]["cal_pos2"]] == pytest.approx(
+        [HOLE_TRUTH[0], INNER_TRUTH[0]], abs=0.05)
+    assert [last["vars"]["cal_pos1"], last["vars"]["cal_pos2"]] == pytest.approx(
+        [INNER_TRUTH[1], HOLE_TRUTH[1]], abs=0.05)
+
+
+@pytest.mark.parametrize("offset", SUBPIXEL_OFFSETS)
+def test_outer_width_is_accurate_for_any_subpixel_position(offset):
+    truth = (30.0 + offset, 100.0 + 0.5 * offset)
+    img = image_from_row(part_with_hole(truth, INNER_TRUTH), noise=2.0, seed=int(offset * 10))
+    ctx, _ = caliper(img, *full_region(img, "h", "any", 5, 1.0, 1, "outer"))
+    assert ctx["vars"]["cal_dist"] == pytest.approx(truth[1] - truth[0], abs=0.05)
+
+
+def test_vertical_outer_scan():
+    img = image_from_row(part_with_hole(HOLE_TRUTH, INNER_TRUTH)).T.copy()
+    ctx, _ = caliper(img, *full_region(img, "v", "any", 5, 1.0, 1, "outer"))
+    assert ctx["vars"]["cal_dist"] == pytest.approx(HOLE_TRUTH[1] - HOLE_TRUTH[0], abs=0.1)
+
+
+@pytest.mark.parametrize("edges", ["outer", "first", "last", "strongest"])
+def test_fewer_than_two_edges_leave_the_distance_nan(edges):
+    img = image_from_row(edge_row(80, 30.0))
+    ctx, _ = caliper(img, *full_region(img, "h", "any", 20, 1.0, 1, edges))
+    v = ctx["vars"]
+    assert v["cal_pos1"] == pytest.approx(30.0, abs=0.05)
+    assert math.isnan(v["cal_pos2"]) and math.isnan(v["cal_dist"])
+    flat = image_from_row(np.full(80, 100.0))
+    ctx, _ = caliper(flat, *full_region(flat, "h", "any", 20, 1.0, 0, edges))
+    assert math.isnan(ctx["vars"]["cal_pos1"]) and math.isnan(ctx["vars"]["cal_dist"])
+
+
+def test_the_edges_buffer_keeps_every_edge_whatever_the_selection():
+    img = image_from_row(part_with_hole(HOLE_TRUTH, INNER_TRUTH))
+    ctx, _ = caliper(img, *full_region(img, "h", "any", 5, 1.0, 1, "outer"))
+    assert ctx["checkpoints"]["cal_edges"][0].shape == (4, 3)
+
+
+def test_unknown_edge_selection_names_the_choices():
+    img = image_from_row(edge_row(80, 30.0))
+    with pytest.raises(ValueError, match="edges must be one of strongest, outer, first, last"):
+        caliper(img, *full_region(img, "h", "any", 20, 1.0, 1, "widest"))
+
+
+def test_edges_can_be_given_by_name_in_a_pipeline():
+    source = """
+ALLOC part 160 20 1 u8 100
+SET part[:, 30:110] 160
+SET part[:, 55:71] 70
+USE part
+CALIPER 0 0 160 20 edges=outer threshold=5
+ASSERT $cal_dist > 79 and $cal_dist < 81
+"""
+    ex = Executor(registry=registry)
+    ex.run(parse(source))
+    assert ex.context["vars"]["cal_dist"] == pytest.approx(80.0, abs=0.1)

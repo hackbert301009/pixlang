@@ -1,4 +1,6 @@
 """FILTER_DETECTIONS, DRAW_DETECTIONS, CROP_DETECTION and DETECTIONS_TO_VARS on a given list."""
+import math
+
 import numpy as np
 import pytest
 
@@ -180,12 +182,20 @@ def test_variables_take_a_prefix():
     assert not [k for k in ctx["vars"] if k.startswith("det_")]
 
 
-def test_with_nothing_detected_the_numbers_are_zero_and_the_label_empty():
+def test_with_nothing_detected_the_numbers_are_nan_and_the_label_empty():
     ctx = {"vars": {}}
     registry.invoke("DETECTIONS_TO_VARS", scene([]), [], ctx)
-    assert ctx["vars"] == {
-        "det_count": 0, "det_best_conf": 0.0, "det_best_label": "",
-        "det_best_x": 0, "det_best_y": 0, "det_best_w": 0, "det_best_h": 0}
+    v = ctx["vars"]
+    assert v["det_count"] == 0 and v["det_best_label"] == ""
+    best = ("conf", "x", "y", "w", "h")
+    assert all(math.isnan(v[f"det_best_{name}"]) for name in best)
+    assert set(v) == {"det_count", "det_best_label"} | {f"det_best_{name}" for name in best}
+
+
+def test_the_names_that_are_nan_say_why():
+    ctx = {"vars": {}}
+    registry.invoke("DETECTIONS_TO_VARS", scene([]), ["pet"], ctx)
+    assert ctx["missing_reasons"]["pet_best_w"] == "nothing was detected"
 
 
 def test_a_prefix_that_is_not_a_name_is_refused():

@@ -25,6 +25,22 @@ def test_the_commands_that_declare_positions():
     assert declared == DECLARED
 
 
+def test_how_each_command_follows_a_rotated_frame():
+    follows = {info.name: info.rotation for info in registry.list_info() if info.points}
+    assert follows == {
+        "CALIBRATE_FROM": "points", "CALIPER": "frame", "DRAW_TEXT": "points",
+        "LINE_PROFILE": "points", "WARP_PERSPECTIVE": "points",
+        "CROP": None, "FIND_TEMPLATE": None}
+
+
+def test_an_unknown_rotation_mode_is_refused():
+    local = CommandRegistry()
+    with pytest.raises(ValueError, match="rotation must be one of points, frame, got 'turn'"):
+        @local.register("TURNED", points=(("x", "y"),), rotation="turn")
+        def cmd_turned(image, x: int, y: int):
+            return image
+
+
 def test_no_command_with_a_position_like_parameter_forgets_to_declare():
     forgotten = {info.name: info.undeclared_points for info in registry.list_info()
                  if info.undeclared_points}

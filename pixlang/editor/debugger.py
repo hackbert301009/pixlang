@@ -131,6 +131,8 @@ def _describe_origin(origin: Origin) -> dict:
     where = f"line {origin.line}"
     if origin.kind == FRAME_KIND:
         value = f"origin ({_num_text(origin.x)}, {_num_text(origin.y)})"
+        if origin.angle:
+            value += f", angle {_num_text(origin.angle)}°"
     else:
         value = "its own coordinates"
     return {"name": f"{origin.kind} {where}", "type": origin.kind, "kind": "other", "value": value}

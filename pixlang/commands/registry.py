@@ -33,7 +33,7 @@ import numpy as np
 
 from .binding import ArgumentError, ParamSlot, bind_arguments
 from .confine import PATH_MODES, PATH_PARAM_NAMES
-from .frames import POSITION_PARAM_NAMES, Point, as_number, whole_pixels
+from .frames import POSITION_PARAM_NAMES, ROTATION_MODES, Frame, Point, as_number, whole_pixels
 
 PRESERVES_GEOMETRY = "preserves"
 CHANGES_GEOMETRY = "changes"
@@ -71,6 +71,7 @@ class CommandInfo:
     buffers: Tuple[str, ...] = ()   # buffer slots the command writes
     points: Optional[Tuple[Point, ...]] = None   # image positions, see CommandRegistry.register
     choices: Dict[str, Tuple[str, ...]] = field(default_factory=dict)   # parameter -> accepted words
+    rotation: Optional[str] = None   # how the command follows a rotated FRAME, see CommandRegistry.register
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -177,6 +178,50 @@ class CommandInfo:
             out[index] = number + (whole_pixels(offset) if types[names[index]] == "int" else offset)
         return out
 
+    def has_position(self, args: Sequence[Any]) -> bool:
+        """Whether the call sets any declared position (an omitted one counts at its default)."""
+        for index, _axis, default in self.point_slots():
+            value = args[index] if index < len(args) else default
+            if value is not None:
+                return True
+        return False
+
+    def turned(self, args: Sequence[Any], frame: Frame) -> List[Any]:
+        """*args* with every declared (x, y) pair taken from the frame's coordinates to the image's.
+
+        Whole-number parameters take the turned position rounded to a pixel. A
+        pair left unset stays unset; one with a single axis, or with only one
+        of its two values set, cannot be turned and is an error. Text that is
+        not a number is left for the command to reject.
+        """
+        out = list(args)
+        types = {name: tname for name, tname, _ in self.params}
+        names = [p.name for p in self._arg_params]
+        defaults = {index: default for index, _axis, default in self.point_slots()}
+        for pair in self.points or ():
+            if None in pair:
+                axis = next(name for name in pair if name)
+                raise ValueError(f"'{axis}' is a position with one axis, which has no meaning in a "
+                                 "rotated frame")
+            indexes = [names.index(name) for name in pair]
+            values = [out[i] if i < len(out) else defaults.get(i) for i in indexes]
+            if all(v is None for v in values):
+                continue
+            if any(v is None for v in values):
+                raise ValueError(f"{pair[0]} and {pair[1]} are positions in a rotated frame, so it "
+                                 f"needs both {pair[0]} and {pair[1]}")
+            numbers = [as_number(v) for v in values]
+            if None in numbers:
+                continue
+            turned = frame.to_image(*numbers)
+            for index, name, value in zip(indexes, pair, turned):
+                if index > len(out):
+                    raise ValueError(f"give {pair[0]} and {pair[1]} together")
+                if index == len(out):
+                    out.append(None)
+                out[index] = whole_pixels(value) if types[name] == "int" else value
+        return out
+
     @property
     def undeclared_points(self) -> List[str]:
         """Parameters named like a position that ``points=`` does not cover."""
@@ -249,7 +294,8 @@ class CommandRegistry:
                  geometry: str = CHANGES_GEOMETRY, defines: Sequence[str] = (),
                  buffers: Sequence[str] = (),
                  points: Optional[Sequence[Sequence[Optional[str]]]] = None,
-                 choices: Optional[Mapping[str, Sequence[str]]] = None):
+                 choices: Optional[Mapping[str, Sequence[str]]] = None,
+                 rotation: Optional[str] = None):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
@@ -275,6 +321,17 @@ class CommandRegistry:
         command with parameters named like positions (``x``, ``y1``, ...) must
         declare them, or ``points=()`` when they are something else.
 
+        ``rotation`` says how the command follows a FRAME with an angle. A
+        rotated frame turns a rectangle, which a command that cuts or searches an
+        axis-aligned region cannot use, so the default is that the command is
+        refused there (when it has a position to move). ``"points"`` lets the
+        executor turn every declared (x, y) pair, right for commands whose
+        positions are independent points (a line, a text anchor). ``"frame"``
+        leaves the arguments as written and puts the active
+        :class:`~pixlang.commands.frames.Frame` into the context under
+        ``FRAME_KEY`` for the command to apply itself, for a command that scans
+        along the turned axes.
+
         ``choices`` maps a text parameter to the closed set of words it
         accepts (``{"direction": ("h", "v")}``). A bare word in that position is
         that word even when a variable of the same name exists; ``$name`` still
@@ -283,6 +340,9 @@ class CommandRegistry:
         if geometry not in GEOMETRY_MODES:
             raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
                              f"{', '.join(GEOMETRY_MODES)}, got {geometry!r}")
+        if rotation is not None and rotation not in ROTATION_MODES:
+            raise ValueError(f"[PixLang Registry] {name}: rotation must be one of "
+                             f"{', '.join(ROTATION_MODES)}, got {rotation!r}")
 
         def decorator(fn: Callable) -> Callable:
             key = name.upper()
@@ -310,7 +370,7 @@ class CommandRegistry:
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
                 geometry=geometry, defines=written, buffers=slots,
-                points=positions, choices=words,
+                points=positions, choices=words, rotation=rotation,
             )
             return fn
         return decorator

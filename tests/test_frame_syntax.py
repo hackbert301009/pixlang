@@ -53,12 +53,36 @@ def test_a_roi_block_inside_keeps_its_own_closer():
     assert isinstance(frame.body[0], RoiBlock)
 
 
-def test_an_angle_is_not_supported_yet():
+def test_without_an_angle_the_frame_is_not_rotated():
+    assert only("FRAME 1 2\nEND").angle == 0
+
+
+def test_the_angle_is_a_named_argument_taking_an_expression():
+    frame = only("FRAME 10 20 angle=30\n  BLUR 3\nEND")
+    assert (frame.x, frame.y, frame.angle) == (10, 20, 30)
+    computed = only("FRAME $cx $cy angle=($rect_angle + 90)\nEND")
+    assert computed.angle.op == "+"
+    assert only("FRAME 1 2 angle=$rect_angle\nEND").angle == VarRef(var_name="rect_angle", line=1, col=17)
+
+
+def test_a_third_positional_value_asks_for_the_name():
     with pytest.raises(PixSyntaxError) as err:
         parse("FRAME 1 2 30\nEND")
     assert (err.value.line, err.value.col) == (1, 11)
-    assert "rotation is not supported yet" in err.value.msg
-    assert "FRAME x y" in err.value.msg
+    assert "FRAME x y angle=30" in err.value.msg
+
+
+@pytest.mark.parametrize("source,message", [
+    ("FRAME 1 2 turn=30\nEND", "FRAME takes only the named argument angle"),
+    ("FRAME 1 2 angle=1 angle=2\nEND", "argument 'angle' is given twice"),
+    ("FRAME 1 2 angle=\nEND", "argument 'angle=' needs a value"),
+    ("FRAME 1 2 angle = 30\nEND", "without spaces around '='"),
+    ("FRAME 1 2 angle=30 40\nEND", "FRAME x y angle=30"),
+    ("FRAME angle=30\nEND", "FRAME does not take names for the origin; write FRAME x y angle=30"),
+])
+def test_bad_angle_arguments_are_explained(source, message):
+    with pytest.raises(PixSyntaxError, match=message):
+        parse(source)
 
 
 @pytest.mark.parametrize("source", ["FRAME\nEND", "FRAME 5\nEND"])

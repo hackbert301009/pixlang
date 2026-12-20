@@ -637,17 +637,26 @@ class _Parser:
         for _ in range(2):
             if self._is("NEWLINE") or self._peek() is None:
                 raise self._error("FRAME needs an origin: FRAME x y", kw)
-            self._reject_names("FRAME", "FRAME x y")
+            if self._at_named_arg():
+                raise self._error("FRAME does not take names for the origin; write FRAME x y angle=30",
+                                  self._peek())
             coords.append(self._parse_arg())
-        self._reject_names("FRAME", "FRAME x y")
+        angle: Any = 0
+        if self._at_named_arg():
+            label = self._advance()
+            if label.value != "angle":
+                raise self._error(f"FRAME takes only the named argument angle, not "
+                                  f"'{label.value}': FRAME x y angle=30", label)
+            angle = self._parse_named_value(label)
+            if self._at_named_arg() and self._peek().value == "angle":
+                raise self._error("argument 'angle' is given twice", self._peek())
         if not (self._is("NEWLINE") or self._peek() is None):
-            # the third slot is kept free for an angle, so FRAME x y angle can come later
-            raise self._error("FRAME rotation is not supported yet: write FRAME x y")
-        self._end_of_statement("FRAME x y")
+            raise self._error("write the angle by name: FRAME x y angle=30")
+        self._end_of_statement("FRAME x y angle=30")
         body = self._parse_block({"END"}, kw, "FRAME", "END")
         self._expect("KEYWORD", "END")
         self._end_of_statement("END")
-        return FrameBlock(x=coords[0], y=coords[1], body=body, **self._loc(kw))
+        return FrameBlock(x=coords[0], y=coords[1], angle=angle, body=body, **self._loc(kw))
 
     def _parse_with(self) -> WithBlock:
         kw = self._advance()
@@ -667,6 +676,7 @@ class _Parser:
             raise self._error("FUNC definitions are only allowed at the top level", first)
         name = self._expect_word("a function name after FUNC")
         params: List[str] = []
+        defaults: Dict[str, Any] = {}
         if self._is_op("("):
             self._advance()
             while not self._is_op(")"):
@@ -674,6 +684,13 @@ class _Parser:
                 if p.value in params:
                     raise self._error(f"duplicate parameter {p.value!r}", p)
                 params.append(p.value)
+                if self._is_op("="):
+                    self._advance()
+                    defaults[p.value] = self._parse_default(p)
+                elif defaults:
+                    raise self._error(
+                        f"parameter {p.value!r} needs a default because "
+                        f"{next(iter(defaults))!r} has one; parameters with defaults come last", p)
                 if self._is_op(","):
                     self._advance()
                 elif not self._is_op(")"):
@@ -689,8 +706,22 @@ class _Parser:
             self._loop_depth = saved_loop
         self._expect("KEYWORD", "ENDFUNC")
         self._end_of_statement("ENDFUNC")
-        return FuncDef(name=name.value, params=params, body=body, exported=exported,
-                       **self._loc(first))
+        return FuncDef(name=name.value, params=params, defaults=defaults, body=body,
+                       exported=exported, **self._loc(first))
+
+    def _parse_default(self, param: Token) -> Any:
+        """The default of a FUNC parameter: literals and operators only.
+
+        It is evaluated at every call that leaves the parameter out, so it must
+        not depend on a scope, on variables or on other functions.
+        """
+        value = self._expr()
+        for node in walk_expr(value):
+            if not isinstance(node, (Literal, Unary, Binary, Chain)):
+                raise self._error(
+                    f"default of {param.value!r} must be a constant: literals and "
+                    f"arithmetic only, not {node.to_source()!r}", param)
+        return value
 
     def _parse_return(self) -> ReturnStmt:
         kw = self._advance()

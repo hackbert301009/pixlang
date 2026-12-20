@@ -83,3 +83,33 @@ def amplifier(path: Path, dims=(1, 3, 20000, 20000)) -> Path:
     model = helper.make_model(
         graph, opset_imports=[helper.make_opsetid("", demo.OPSET)], ir_version=demo.IR_VERSION)
     return save(model, path)
+
+
+CLASSIFIER_SIZE = 32
+
+
+def colour_classifier(path: Path, class_count: int = 3, gain: float = 10.0) -> Path:
+    """A softmax classifier on the mean colour: class 0 is red, 1 green, 2 blue, further classes score 0.
+
+    The image is averaged per channel, a weight matrix turns the three means
+    (0..1, RGB) into one logit per class, and Softmax makes them probabilities,
+    so the graph is a real classifier whose answer depends on the picture.
+    """
+    weights = np.zeros((3, class_count), np.float32)
+    for channel in range(min(3, class_count)):
+        weights[channel, channel] = gain
+
+    def constant(name, array):
+        return helper.make_node("Constant", [], [name], value=onnx.numpy_helper.from_array(array))
+
+    graph = helper.make_graph(
+        [constant("weights", weights),
+         helper.make_node("ReduceMean", ["images"], ["means"], axes=[2, 3], keepdims=0),
+         helper.make_node("MatMul", ["means", "weights"], ["logits"]),
+         helper.make_node("Softmax", ["logits"], ["output0"], axis=1)], "colour_classifier",
+        [helper.make_tensor_value_info(
+            "images", onnx.TensorProto.FLOAT, [1, 3, CLASSIFIER_SIZE, CLASSIFIER_SIZE])],
+        [helper.make_tensor_value_info("output0", onnx.TensorProto.FLOAT, [1, class_count])])
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", demo.OPSET)], ir_version=demo.IR_VERSION)
+    return save(model, path)

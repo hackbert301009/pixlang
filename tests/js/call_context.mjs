@@ -1,7 +1,7 @@
 // Run by tests/test_editor_named_arguments.py: how the editor reads the arguments of a call.
 import assert from "node:assert/strict";
 
-const { splitTokens, splitArguments, joinContinuations, freeParameters } =
+const { splitTokens, splitArguments, joinContinuations, freeParameters, parseParameters } =
   await import(process.argv[2]);
 
 assert.deepEqual(splitTokens('RESIZE 10 20'), ["RESIZE", "10", "20"]);
@@ -30,3 +30,13 @@ assert.deepEqual(free("CALIPER 1 2 3 4 polarity=any "), ["direction", "min_edges
 assert.deepEqual(free("CALIPER x=1 "), ["y", "w", "h", "direction", "polarity", "min_edges"]);
 assert.deepEqual(freeParameters({ name: "SUM", params: [{ name: "a" }, { name: "rest…" }] }, "SUM 1 ")
   .map(p => p.name), []);
+
+assert.deepEqual(parseParameters("cols, rows=4"), [
+  { name: "cols", type: "", optional: false, default: null },
+  { name: "rows", type: "", optional: true, default: "4" }]);
+assert.deepEqual(parseParameters("a, b = 2 * (3 + 1), c=\"x, y\"").map(p => [p.name, p.default]),
+  [["a", null], ["b", "2 * (3 + 1)"], ["c", '"x, y"']]);
+assert.deepEqual(parseParameters("$a, $b"), [
+  { name: "a", type: "", optional: false, default: null },
+  { name: "b", type: "", optional: false, default: null }]);
+assert.deepEqual(parseParameters(""), []);

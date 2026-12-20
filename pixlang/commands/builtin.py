@@ -88,7 +88,8 @@ GEOMETRY_CHANGING = {
 
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
              paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = (),
-             points: Optional[tuple] = None, choices: Optional[dict] = None):
+             points: Optional[tuple] = None, choices: Optional[dict] = None,
+             rotation: Optional[str] = None):
     """Register a built-in, preserving input metadata on bare-array results.
 
     ``fresh=True`` marks loaders whose result must not inherit metadata.
@@ -104,7 +105,7 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
         geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
         r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
                    geometry=geometry, defines=defines, buffers=buffers,
-                   points=points, choices=choices)(target)
+                   points=points, choices=choices, rotation=rotation)(target)
         return target
     return deco
 
@@ -497,7 +498,8 @@ def _register_drawing(r: CommandRegistry):
         "script":     cv2.FONT_HERSHEY_SCRIPT_SIMPLEX,
     }
 
-    @_command(r, "DRAW_TEXT", points=(("x", "y"),), choices={"font": tuple(_FONT_MAP)})
+    @_command(r, "DRAW_TEXT", points=(("x", "y"),), rotation="points",
+              choices={"font": tuple(_FONT_MAP)})
     def cmd_draw_text(
         image,
         text:       str,
