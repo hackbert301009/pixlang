@@ -72,6 +72,7 @@ from .debugger import (
     DebugError,
     DebugManager,
     normalize_breakpoints,
+    normalize_file_breakpoints,
     normalize_watch,
 )
 from .payload import (  # noqa: F401  (re-exported: tests and embedders import them from here)
@@ -946,6 +947,7 @@ def _add_debug_routes(app: Flask, st: _EditorState) -> None:
         code = _code(data)
         try:
             bps = normalize_breakpoints(data.get("breakpoints", data.get("lines")))
+            file_bps = normalize_file_breakpoints(data.get("file_breakpoints"))
             watch = normalize_watch(data.get("watch"))
         except DebugError as exc:
             return _err(str(exc), 400)
@@ -959,7 +961,8 @@ def _add_debug_routes(app: Flask, st: _EditorState) -> None:
             return jsonify(dbg.failed(code=code, exc=exc).view())
         try:
             sess = dbg.start(code=code, pipeline=pipeline, pipeline_path=pipeline_path,
-                             guard=guard, breakpoints=bps, watch=watch, stop_on_entry=entry)
+                             guard=guard, breakpoints=bps, watch=watch, stop_on_entry=entry,
+                             file_breakpoints=file_bps)
         except RuntimeError as exc:
             return _err(str(exc), 409)
         return jsonify(sess.wait_for_change(1, 1.0))
@@ -1004,10 +1007,20 @@ def _add_debug_routes(app: Flask, st: _EditorState) -> None:
         data = _body()
         try:
             items = normalize_breakpoints(data.get("breakpoints", data.get("lines")))
+            file_items = (normalize_file_breakpoints(data["file_breakpoints"])
+                          if "file_breakpoints" in data else None)
         except DebugError as exc:
             return _err(str(exc), 400)
-        s.set_breakpoints(items)
+        s.set_breakpoints(items, file_items)
         return jsonify(s.view())
+
+    @app.route("/api/debug/<sid>/source")
+    def api_debug_source(sid: str) -> Any:
+        """Text of a file the session linked (an IMPORTed or INCLUDEd one)."""
+        found = _session(sid).source(request.args.get("file", ""))
+        if found is None:
+            return _err("No such file in this debug session", 404)
+        return jsonify(found)
 
     @app.route("/api/debug/<sid>/watch", methods=["POST"])
     def api_debug_watch(sid: str) -> Any:

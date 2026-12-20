@@ -105,6 +105,7 @@ class ObjectUnit:
     key: str                                   # resolved path or "<input>"
     path: Optional[Path]
     sha256: str
+    source: str
     pipeline: Pipeline
     funcs: Dict[str, FuncDef] = field(default_factory=dict)
     exports: Dict[str, FuncDef] = field(default_factory=dict)
@@ -260,7 +261,8 @@ class Linker:
         if source is None and path is not None and path.exists():
             source = path.read_text(encoding="utf-8")
         digest = hashlib.sha256((source or "").encode("utf-8")).hexdigest()
-        unit = ObjectUnit(key=key, path=path, sha256=digest, pipeline=pipeline)
+        unit = ObjectUnit(key=key, path=path, sha256=digest, source=source or "",
+                          pipeline=pipeline)
 
         stmts = pipeline.commands
         if splice_includes:

@@ -921,6 +921,24 @@ button.check-row:hover { background: var(--bg-3); }
 .dbg-banner .icon { color: var(--debug-edge); }
 .editor-pane.debugging .dbg-banner { display: inline-flex; }
 
+/* The file a paused program is in (imported / included), shown over the edited file */
+.dbg-fileview { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; min-width: 0; background: var(--bg-2); }
+.dbg-fileview[hidden] { display: none; }
+.editor-pane[data-viewing="file"] #codemirror-host, .editor-pane[data-viewing="file"] .dbg-banner { visibility: hidden; }
+.dbg-fileview-bar {
+  display: flex; align-items: center; gap: var(--sp-2); flex: none; min-width: 0; height: 30px;
+  padding: 0 var(--sp-3); border-bottom: 1px solid var(--border); background: var(--bg-1);
+  font-size: var(--fs-12); color: var(--text-2);
+}
+.dbg-fileview-bar .icon { flex: none; }
+.dbg-fileview-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--text-1); font-weight: 500; }
+.dbg-fileview-tag { flex: none; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--border-2); font-size: var(--fs-11); color: var(--text-2); }
+.dbg-fileview-bar .btn { flex: 0 1 auto; min-width: 0; max-width: 45%; }
+.dbg-fileview-bar .btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dbg-file-host { position: relative; flex: 1 1 auto; min-height: 0; }
+#dbg-file-host .cm-editor { height: 100%; }
+.app[data-debug="error"] .cm-editor .cm-line.cm-debug-line { background: var(--danger-soft); box-shadow: inset 3px 0 0 var(--danger); }
+
 /* Preview badge */
 .pv-debug {
   position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); z-index: 4;

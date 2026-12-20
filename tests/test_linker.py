@@ -449,6 +449,18 @@ class TestLinkedProgram:
         assert probe_reg.log == [(2,)]
 
 
+class TestUnitSource:
+
+    def test_a_unit_keeps_the_text_it_was_linked_from(self, tmp_path):
+        lib = write(tmp_path, "lib.pxl", LIB)
+        main = write(tmp_path, "m.pxl", 'FROM "lib.pxl" IMPORT clamp\nSET r clamp(1, 0, 2)\n')
+        program = link(main, search_paths=[])
+        unit = program.units[str(lib.resolve())]
+        # a debugger shows exactly this text, whatever the file looks like by then
+        lib.write_text("SET changed 1\n")
+        assert unit.source == textwrap.dedent(LIB)
+
+
 class TestLinkCLI:
 
     def cli(self, *args):

@@ -5,7 +5,8 @@
 
 import {
   EditorView, EditorState, StateField, StateEffect, Decoration, RangeSet, GutterMarker,
-  gutter, Compartment,
+  gutter, Compartment, keymap, lineNumbers, highlightSpecialChars, drawSelection,
+  defaultKeymap, search, searchKeymap,
 } from "../vendor/cm6.js";
 
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -229,4 +230,40 @@ export function readOnlyExtension(onBlocked) {
 
 export function setReadOnly(view, on) {
   view.dispatch({ effects: readOnlyCompartment.reconfigure(EditorState.readOnly.of(on)) });
+}
+
+// ── Imported files ───────────────────────────────────────────────────────────
+
+/**
+ * A second, read-only editor for the files a paused program is in (imported or
+ * included ones). It has the breakpoint gutter and the current-line band of the
+ * main editor but none of the editing machinery, so it neither lints nor
+ * touches the problems panel of the edited file.
+ */
+export function createFileView(parent, languageExtensions, handlers) {
+  return new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: "",
+      extensions: [
+        debugGutter(handlers),
+        lineNumbers(),
+        highlightSpecialChars(),
+        drawSelection(),
+        EditorState.readOnly.of(true),
+        search({ top: true }),
+        keymap.of([...defaultKeymap, ...searchKeymap]),
+        ...languageExtensions,
+        EditorView.contentAttributes.of({ "aria-label": "Imported PixLang source, read-only" }),
+      ],
+    }),
+  });
+}
+
+export function setDocText(view, text) {
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    selection: { anchor: 0 },
+    effects: [setDebugLineEffect.of({ line: null, site: null })],
+  });
 }

@@ -236,6 +236,15 @@
     <section class="center" aria-label="Editor">
       <div class="editor-pane">
         <div id="codemirror-host"></div>
+        <div class="dbg-fileview" id="dbg-fileview" hidden>
+          <div class="dbg-fileview-bar">
+            <svg class="icon icon-sm muted" aria-hidden="true"><use href="#i-file-code"/></svg>
+            <span class="dbg-fileview-path" id="dbg-fileview-path"></span>
+            <span class="dbg-fileview-tag">Read-only</span>
+            <button class="btn btn-secondary btn-sm" id="dbg-fileview-back" title="Show the edited file again"><svg class="icon icon-xs" aria-hidden="true"><use href="#i-corner"/></svg><span>Back to <span id="dbg-fileview-back-name"></span></span></button>
+          </div>
+          <div id="dbg-file-host"></div>
+        </div>
         <div class="dbg-banner" id="dbg-banner"><svg class="icon icon-xs" aria-hidden="true"><use href="#i-bug"/></svg><span>Read-only while debugging</span></div>
       </div>
       <div class="splitter h" data-split="bottom" role="separator" aria-orientation="horizontal" aria-label="Resize bottom panel" tabindex="0"></div>
