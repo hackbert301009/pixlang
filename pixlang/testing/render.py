@@ -56,6 +56,8 @@ def format_console(result: DatasetResult, style: Optional[Style] = None, *,
     lines.extend(_confusion_table(result, style))
     lines.append("")
     lines.append(_summary_line(result, style))
+    if not result.complete:
+        lines.append(_incomplete_line(result, style))
     return "\n".join(lines) + "\n"
 
 
@@ -102,6 +104,14 @@ def _summary_line(result: DatasetResult, style: Style) -> str:
     return (f"  {s['images']} images: {s['passed']} as expected ({rate:g}%), "
             f"{s['false_accepts']} false accept, {s['false_rejects']} false reject, "
             f"{s['errors']} error  —  {verdict}")
+
+
+def _incomplete_line(result: DatasetResult, style: Style) -> str:
+    total = len(result.images) + result.not_run
+    limit = result.max_failures
+    plural = "mismatch" if limit == 1 else "mismatches"
+    return style.paint(f"  INCOMPLETE: stopped after {limit} {plural}, "
+                       f"{result.not_run} of {total} images not run", "red", "bold")
 
 
 def result_dict(result: DatasetResult) -> Dict[str, Any]:

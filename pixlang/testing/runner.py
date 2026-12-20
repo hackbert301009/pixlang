@@ -64,15 +64,19 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 repeat: int = 1,
                 follow_symlinks: bool = False,
                 allow_no_checks: bool = False,
+                max_failures: Optional[int] = None,
                 on_image: Optional[Callable[[int, int, ImageResult], None]] = None) -> DatasetResult:
     """Run *pipeline* once per image of *dataset* and judge each verdict against its folder.
 
     Every run gets a new executor, so nothing leaks from one image to the next.
-    *on_image* is called with (images done, total, result) after each image.
+    *max_failures* ends the run once that many images have not matched; the rest are
+    counted in ``not_run``. *on_image* is called with (images done, total, result) after each image.
     Raises DatasetError when the test itself cannot be set up.
     """
     if repeat < 1:
         raise DatasetError(f"--repeat must be at least 1, got {repeat}")
+    if max_failures is not None and max_failures < 1:
+        raise DatasetError(f"--max-failures must be at least 1, got {max_failures}")
     pipeline = Path(pipeline)
     samples = collect_samples(dataset, follow_symlinks=follow_symlinks)
     expectations: List[Expectation] = []
@@ -106,7 +110,10 @@ def run_dataset(pipeline: Path, dataset: Path, *,
 
     images = []
     written: List[str] = []
+    failures = 0
     for sample in samples:
+        if max_failures is not None and failures >= max_failures:
+            break
         runs = [execute(sample, keep_image=n == 0) for n in range(repeat)]
         first = runs[0]
         mismatches = _verdict_mismatches(sample, first.report)
@@ -131,9 +138,11 @@ def run_dataset(pipeline: Path, dataset: Path, *,
                 mismatches.append(Mismatch(KIND_REPEAT, _describe_instability(stability)))
         image = ImageResult(sample, first.report, tuple(mismatches), stability, golden_status)
         images.append(image)
+        failures += not image.matched
         if on_image is not None:
             on_image(len(images), len(samples), image)
-    return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written))
+    return DatasetResult(str(pipeline), str(dataset), tuple(images), tuple(written),
+                         len(samples) - len(images), max_failures)
 
 
 NO_CHECKS_MESSAGE = ("no CHECK or ASSERT was evaluated, so this PASS proves nothing "

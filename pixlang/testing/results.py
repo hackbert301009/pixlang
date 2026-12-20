@@ -99,6 +99,12 @@ class DatasetResult:
     dataset: str
     images: Tuple[ImageResult, ...]
     golden_written: Tuple[str, ...] = ()
+    not_run: int = 0
+    max_failures: Optional[int] = None
+
+    @property
+    def complete(self) -> bool:
+        return self.not_run == 0
 
     def count(self, outcome: Outcome) -> int:
         return sum(i.outcome is outcome for i in self.images)
@@ -111,7 +117,10 @@ class DatasetResult:
     def exit_code(self) -> int:
         if any(i.errored for i in self.images):
             return EXIT_ERROR
-        return EXIT_PASS if all(i.matched for i in self.images) else EXIT_FAIL
+        # Images that never ran prove nothing, so a cut-short run cannot exit 0.
+        if not self.complete or not all(i.matched for i in self.images):
+            return EXIT_FAIL
+        return EXIT_PASS
 
     @property
     def summary(self) -> Dict[str, object]:
@@ -119,6 +128,8 @@ class DatasetResult:
         passed = sum(i.matched for i in self.images)
         return {
             "images": total,
+            "complete": self.complete,
+            "not_run": self.not_run,
             "passed": passed,
             "failed": sum(not i.matched and not i.errored for i in self.images),
             "errors": sum(i.errored for i in self.images),
