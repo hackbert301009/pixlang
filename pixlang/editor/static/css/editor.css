@@ -846,12 +846,20 @@ button.check-row:hover { background: var(--bg-3); }
 .toast.err .icon { color: var(--danger); }
 
 /* ── CodeMirror tooltips (hover docs, completion info) ───────────────────── */
-.px-doc { max-width: 380px; padding: var(--sp-3); font-family: var(--font-ui); }
+.px-doc { max-width: min(380px, calc(100vw - 32px)); padding: var(--sp-3); font-family: var(--font-ui); }
 .px-doc-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: 6px; }
 .px-doc-name { font: 600 var(--fs-13)/1.2 var(--font-mono); color: var(--text-1); }
 .px-doc-cat { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-11); color: var(--text-3); }
 .px-doc-cat::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: var(--rail); }
 .px-doc-usage { font: 400 var(--fs-12)/1.5 var(--font-mono); color: var(--syn-command); background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--r-1); padding: 4px 8px; margin-bottom: 8px; overflow-x: auto; white-space: pre; }
+.px-doc-sig { white-space: normal; overflow-wrap: anywhere; overflow-x: visible; }
+.px-doc-active { color: var(--accent-text); background: var(--accent-soft); border-radius: 3px; padding: 0 3px; margin: 0 -3px; font-weight: 600; }
+.px-doc-meta { display: flex; flex-wrap: wrap; align-items: baseline; font-size: var(--fs-12); color: var(--text-3); margin-bottom: 6px; }
+.px-doc-meta span + span::before { content: "·"; margin: 0 6px; color: var(--text-3); font-weight: 400; }
+.px-doc-choices { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.px-doc-choices span { font: 400 var(--fs-11)/1.5 var(--font-mono); color: var(--text-2); border: 1px solid var(--border-2); border-radius: var(--r-1); padding: 0 6px; }
+.px-doc-choices .is-default { color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft); }
+.px-doc-compact { padding: var(--sp-2) var(--sp-3); }
 .px-doc-sum { font-size: var(--fs-13); color: var(--text-2); line-height: 1.5; }
 .px-doc-params { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .px-doc-params li { font-size: var(--fs-12); color: var(--text-3); }

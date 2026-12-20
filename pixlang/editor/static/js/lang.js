@@ -7,11 +7,12 @@
 import {
   StreamLanguage, HighlightStyle, syntaxHighlighting, LanguageSupport, indentUnit,
   tags as t, EditorView, hoverTooltip, Decoration, StateField, StateEffect,
-  snippetCompletion, linter, lintGutter, forceLinting,
-} from "../vendor/cm6.js";
+  snippetCompletion, linter, lintGutter, forceLinting, } from "../vendor/cm6.js";
 import { api, h, catVar } from "./util.js";
 import { declaredNames } from "./declared.js";
-import { splitTokens, freeParameters, parseParameters } from "./callcontext.js";
+import {
+  splitTokens, freeParameters, parseParameters, argumentAt, parameterFor, signatureLabel,
+} from "./callcontext.js";
 
 // Keywords that open / close / redirect control flow get the control colour.
 const LINT_TIMEOUT_MS = 10_000;
@@ -339,21 +340,43 @@ export function commandDoc(cmd) {
         h("code", null, p.name),
         p.type ? ` · ${p.type}` : "",
         p.default != null ? ` · default ${p.default}` : (p.optional ? " · optional" : ""),
+        p.unit ? ` · ${p.unit}` : "",
         p.doc ? ` — ${p.doc}` : ""))) : null,
     cmd.doc ? h("div", { class: "px-doc-body" }, cmd.doc) : null,
   );
 }
 
-export function paramDoc(cmd, param) {
-  return h("div", { class: "px-doc" },
-    h("div", { class: "px-doc-head" },
-      h("span", { class: "px-doc-name" }, param.name + "="),
+/** The call as a usage line, `CALIPER <x> [polarity="any"]`, with the parameter at `active` marked. */
+function signatureLine(cmd, active) {
+  const parts = [cmd.name];
+  (cmd.params || []).forEach((p, i) => {
+    parts.push(" ", i === active ? h("span", { class: "px-doc-active" }, signatureLabel(p)) : signatureLabel(p));
+  });
+  return h("div", { class: "px-doc-usage px-doc-sig" }, parts);
+}
+
+/**
+ * What one parameter is: name, type, default, unit, the words it accepts and what it does.
+ * `active` is its index in the command's parameters (marked in the usage line);
+ * `compact` leaves out the heading, for the tooltip that follows the cursor.
+ */
+export function paramDoc(cmd, param, active = null, { compact = false } = {}) {
+  const facts = [
+    param.type,
+    param.default != null ? `default ${param.default}` : (param.optional ? "optional" : "required"),
+    param.unit,
+  ].filter(Boolean);
+  return h("div", { class: "px-doc" + (compact ? " px-doc-compact" : "") },
+    compact ? null : h("div", { class: "px-doc-head" },
+      h("span", { class: "px-doc-name" }, param.name),
       h("span", { class: "px-doc-cat", style: { "--rail": catVar(cmd.category) } }, cmd.name)),
-    h("div", { class: "px-doc-usage" }, cmd.usage || cmd.name),
-    h("div", { class: "px-doc-sum" },
-      [param.type, param.default != null ? `default ${param.default}` : (param.optional ? "optional" : "required")]
-        .filter(Boolean).join(" · ")),
-    param.doc ? h("div", { class: "px-doc-body" }, param.doc) : null);
+    signatureLine(cmd, active),
+    h("div", { class: "px-doc-meta" },
+      compact ? h("span", { class: "px-doc-name" }, param.name) : null,
+      facts.map(f => h("span", null, f))),
+    param.choices && param.choices.length ? h("div", { class: "px-doc-choices" },
+      param.choices.map(c => h("span", { class: `"${c}"` === param.default ? "is-default" : "" }, c))) : null,
+    param.doc ? h("div", { class: "px-doc-sum" }, param.doc) : null);
 }
 
 /** The command a line (with its backslash-continued lines above it) calls, and the text before `pos`. */
@@ -367,28 +390,75 @@ function callBefore(doc, pos, commands) {
   return command ? { command, before: text } : null;
 }
 
+/** A line with the lines it continues above it: its text, the cursor in it and where it starts in the document. */
+function logicalLine(doc, pos) {
+  const line = doc.lineAt(pos);
+  let prefix = "";
+  for (let n = line.number - 1; n >= 1 && /\\\s*$/.test(doc.line(n).text); n--) {
+    prefix = doc.line(n).text.replace(/\\\s*$/, " ") + prefix;
+  }
+  return { text: prefix + line.text, offset: prefix.length + pos - line.from, shift: line.from - prefix.length };
+}
+
+/** A FUNC as a command description, so its parameters read like a command's. */
+function funcCommand(name, params, line) {
+  return {
+    name, category: "FUNC", line, params,
+    usage: `${name} ${params.map(signatureLabel).join(" ")}`.trim(),
+    summary: `FUNC defined on line ${line}.`,
+  };
+}
+
+function findFuncs(text) {
+  const out = new Map();
+  const re = /^\s*FUNC\s+([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?/gm;
+  let m;
+  while ((m = re.exec(text))) {
+    const line = text.slice(0, m.index).split("\n").length;
+    out.set(m[1], funcCommand(m[1], parseParameters(m[2] || "").map(p => ({ ...p, doc: `Parameter of the FUNC ${m[1]}, defined on line ${line}.` })), line));
+  }
+  return out;
+}
+
+/** What the word at `pos` calls: a registered command, or a FUNC defined in the document. */
+function calledCommand(doc, text, byName, keywords) {
+  const name = splitTokens(text)[0];
+  if (!name) return null;
+  if (byName.has(name)) return byName.get(name);
+  if (keywords.has(name) || !/^[A-Za-z_]\w*$/.test(name)) return null;
+  return findFuncs(doc.toString()).get(name) || null;
+}
+
 export function pixlangHover(lang) {
   const byName = new Map((lang.commands || []).map(c => [c.name, c]));
+  const keywords = new Set(lang.keywords || []);
   return hoverTooltip((view, pos) => {
-    const line = view.state.doc.lineAt(pos);
+    const doc = view.state.doc;
+    const line = doc.lineAt(pos);
+    const where = logicalLine(doc, pos);
+    const at = argumentAt(where.text, where.offset);
+    const span = at && at.span;
+    if (at && span && where.offset < span.end) {
+      const cmd = calledCommand(doc, where.text, byName, keywords);
+      const from = Math.max(line.from, where.shift + span.start), to = where.shift + span.end;
+      if (cmd && at.kind === "command") {
+        return { pos: from, end: to, above: true, create: () => ({ dom: commandDoc(cmd) }) };
+      }
+      const found = cmd && at.kind === "argument" ? parameterFor(cmd, at) : null;
+      if (found) {
+        return {
+          pos: from, end: to, above: true,
+          create: () => ({ dom: paramDoc(cmd, found.param, found.index) }),
+        };
+      }
+    }
     const text = line.text;
     let s = pos - line.from, e = s;
     while (s > 0 && /\w/.test(text[s - 1])) s--;
     while (e < text.length && /\w/.test(text[e])) e++;
-    if (s === e) return null;
-    const word = text.slice(s, e);
-    if (text[e] === "=" && text[e + 1] !== "=" && !/[$&]/.test(text[s - 1] || "")) {
-      const call = callBefore(view.state.doc, line.from + s, byName);
-      const param = call && (call.command.params || []).find(p => p.name === word);
-      if (!param) return null;
-      return {
-        pos: line.from + s, end: line.from + e, above: true,
-        create: () => ({ dom: paramDoc(call.command, param) }),
-      };
-    }
-    const cmd = byName.get(word);
+    if (s === e || /[$&]/.test(text[s - 1] || "")) return null;
+    const cmd = byName.get(text.slice(s, e));
     if (!cmd) return null;
-    if (/[$&]/.test(text[s - 1] || "")) return null;
     return {
       pos: line.from + s, end: line.from + e, above: true,
       create: () => ({ dom: commandDoc(cmd) }),
@@ -420,11 +490,9 @@ function collectSymbols(doc, commands, upTo) {
   while ((m = reFor.exec(text))) vars.add(m[1]);
   const reRef = /\$([A-Za-z_]\w*)/g;
   while ((m = reRef.exec(text))) vars.add(m[1]);
-  const reFunc = /^\s*FUNC\s+([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?/gm;
-  while ((m = reFunc.exec(text))) {
-    const params = parseParameters(m[2] || "");
-    funcs.set(m[1], params);
-    for (const p of params) vars.add(p.name);
+  for (const [name, fn] of findFuncs(text)) {
+    funcs.set(name, fn);
+    for (const p of fn.params) vars.add(p.name);
   }
   const reBuf = /^\s*(?:ALLOC|BUF|CHECKPOINT)\s+"?([A-Za-z_][\w-]*)"?/gm;
   while ((m = reBuf.exec(text))) bufs.add(m[1]);
@@ -440,15 +508,13 @@ function parameterOptions(doc, from, commands, funcs) {
     const line = doc.lineAt(from);
     const name = splitTokens(line.text)[0];
     if (!funcs.has(name)) return [];
-    const params = funcs.get(name);
-    command = { name, category: "FUNC", params,
-      usage: `${name} ${params.map(p => p.optional ? `[${p.name}=${p.default}]` : `<${p.name}>`).join(" ")}` };
+    command = funcs.get(name);
     before = doc.sliceString(line.from, from);
   }
   return freeParameters(command, before).map(p => ({
     label: p.name + "=", type: "property", boost: 2,
     detail: [p.type, p.default != null ? `= ${p.default}` : ""].filter(Boolean).join(" "),
-    info: () => paramDoc(command, p),
+    info: () => paramDoc(command, p, command.params.indexOf(p)),
   }));
 }
 
