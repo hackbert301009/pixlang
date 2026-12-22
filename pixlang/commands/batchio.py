@@ -43,6 +43,9 @@ def register_batch_commands(registry: CommandRegistry) -> None:
             ext           : file extension
             dir           : parent directory
 
+        Args:
+            pattern: glob pattern for the files, relative to the pipeline file; ** matches folders.
+
         Examples:
             LOAD_GLOB "images/*.jpg"
             LOAD_GLOB "frames/frame_*.png"
@@ -103,6 +106,9 @@ def register_batch_commands(registry: CommandRegistry) -> None:
             {<var>}          — any pipeline variable
 
         The output directory is created automatically if it does not exist.
+
+        Args:
+            template: output path with {name}, {stem}, {ext}, {index}, {index1}, {dir}, {parent}, {path}, {hash} or {variable} placeholders.
 
         Examples:
             SAVE_EACH "output/{stem}.png"

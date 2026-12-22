@@ -116,7 +116,11 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
 def _register_io(r: CommandRegistry):
     @_command(r, "LOAD", fresh=True, paths={"path": "read"})
     def cmd_load(image, path: str):
-        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
+        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha).
+
+        Args:
+            path: image file to read (any depth, alpha is kept).
+        """
         check_image_file("LOAD", str(path))
         img = read_image(path)
         if img is None:
@@ -132,6 +136,9 @@ def _register_io(r: CommandRegistry):
         Depth is adapted to the format: float images are written as float
         only to .tif/.tiff/.exr/.hdr/.pfm, otherwise scaled to 8-bit;
         16-bit is kept for PNG/TIFF/PNM/JP2 and reduced to 8-bit for JPEG etc.
+
+        Args:
+            path: output file; the extension picks the format, missing folders are created.
         """
         require_image("SAVE", image)
         img, _ = unwrap(image)
@@ -230,7 +237,7 @@ def _register_geometry(r: CommandRegistry):
 
     @_command(r, "FLIP")
     def cmd_flip(image, axis: int):
-        """FLIP 0=vertical  1=horizontal  -1=both
+        """FLIP axis  — mirror the image: 0 top to bottom, 1 left to right, -1 both.
 
         Args:
             axis: 0 flips top to bottom, 1 left to right, -1 both.
@@ -530,6 +537,9 @@ def _register_drawing(r: CommandRegistry):
         Supported colormaps: jet, inferno (default), plasma, hot, cool,
                              rainbow, viridis, bone
 
+        Args:
+            colormap: colour map: jet, inferno, plasma, hot, cool, rainbow, viridis or bone.
+
         Examples:
             HEATMAP
             HEATMAP jet
@@ -572,20 +582,22 @@ def _register_drawing(r: CommandRegistry):
         thickness:  int   = 2,
         font:       str   = "simplex",
     ):
-        """DRAW_TEXT "label" x y [scale] [R G B] [thickness] [font]
+        """DRAW_TEXT "label" x y [scale] [R G B] [thickness] [font]  — draw a text string on the image.
 
-        Annotate the current image with a text string at pixel position (x, y).
-        All parameters after the text are optional and positional.
+        The text starts at pixel column x with its baseline on row y. All
+        parameters after the text are optional and positional.
         Colours are given in 8-bit units and scaled for 16-bit/float images.
 
-        Parameters:
-            text       — quoted string to render
-            x, y       — top-left anchor in pixels  (default: 10 30)
-            scale      — font scale factor           (default: 1.0)
-            R G B      — colour components 0-255     (default: 255 255 255 = white)
-            thickness  — stroke width in pixels      (default: 2)
-            font       — one of: simplex (default), plain, duplex, complex,
-                         triplex, small, script
+        Args:
+            text: the string to draw.
+            x (px): left edge of the text.
+            y (px): baseline of the text: the letters are drawn above this row, descenders below it.
+            scale: font size factor; 1 gives capital letters about 21 px tall in the default font.
+            r_col: red part of the colour, 0 to 255 (scaled for 16-bit and float images).
+            g_col: green part of the colour, 0 to 255.
+            b_col: blue part of the colour, 0 to 255.
+            thickness (px): stroke width; 1 or more.
+            font: font face: simplex, plain, duplex, complex, triplex, small or script.
 
         Examples:
             DRAW_TEXT "Pass" 20 40
@@ -619,6 +631,9 @@ def _register_composition(r: CommandRegistry):
         Use OVERLAY / BLEND / COMPARE (or any command taking a buffer name)
         to use it later.
 
+        Args:
+            name: name the snapshot is stored under; saving again under the same name replaces it.
+
         Examples:
             CHECKPOINT
             CHECKPOINT original
@@ -641,9 +656,9 @@ def _register_composition(r: CommandRegistry):
             result = alpha * checkpoint + (1 - alpha) * current
         The current image's depth and alpha channel are preserved.
 
-        Parameters:
-            name   — checkpoint name to blend (default: "default")
-            alpha  — weight of the checkpoint layer, 0.0–1.0 (default: 0.5)
+        Args:
+            name: name of the checkpoint blended onto the current image.
+            alpha: weight of the checkpoint layer, 0 to 1; 0.5 mixes both equally.
 
         Examples:
             OVERLAY
@@ -846,6 +861,9 @@ def _register_resize_percent(r: CommandRegistry):
         Unlike RESIZE which requires absolute pixel dimensions, RESIZE_PERCENT
         scales proportionally. Useful inside REPEAT loops.
 
+        Args:
+            pct (%): new size as a percentage of the current size; above 0, 50 halves and 200 doubles it.
+
         Examples:
             RESIZE_PERCENT 50       # half size
             RESIZE_PERCENT 200      # double size
@@ -875,6 +893,9 @@ def _register_reports(r: CommandRegistry):
         the image depth (0-255, 0-65535, or 0-1/0-255 for floats) and saves it
         as a PNG. Grayscale → single curve, BGR(A) → B/G/R curves (alpha is
         ignored). Passes the image through unchanged; parent dirs are created.
+
+        Args:
+            path: PNG file to write; missing folders are created.
 
         Examples:
             HISTOGRAM_SAVE
@@ -965,6 +986,9 @@ def _register_reports(r: CommandRegistry):
           - MAD  (mean absolute difference)
           - Pixel-level difference image is stored as checkpoint "diff"
 
+        Args:
+            checkpoint_name: name of the checkpoint the current image is compared with.
+
         Examples:
             CHECKPOINT "reference"
             <processing...>
@@ -1007,6 +1031,9 @@ def _register_auto_crop(r: CommandRegistry):
         Finds the tight bounding box around all non-zero (colour) pixels and
         crops to it, with optional padding in pixels (≥ 0). An all-black
         image is passed through unchanged.
+
+        Args:
+            padding (px): margin kept around the bounding box of the non-zero content, limited by the image edges; 0 or more.
 
         Examples:
             AUTO_CROP
@@ -1051,6 +1078,11 @@ def _register_blend(r: CommandRegistry):
             add        — additive blend (clamps at full scale)
             lighten    — max per-pixel value
             darken     — min per-pixel value
+
+        Args:
+            checkpoint_name: name of the checkpoint blended onto the current image.
+            alpha: weight of the checkpoint layer, 0 to 1; difference ignores it.
+            mode: compositing mode: normal, difference, multiply, screen, add, lighten or darken.
 
         Examples:
             BLEND "original" 0.5
