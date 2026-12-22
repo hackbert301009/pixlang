@@ -11,6 +11,8 @@ PERSON = {"class_id": 0, "label": "person", "confidence": 0.9, "bbox": [20, 30, 
 DOG = {"class_id": 16, "label": "dog", "confidence": 0.7, "bbox": [100, 40, 30, 30]}
 CAT = {"class_id": 15, "label": "Cat", "confidence": 0.4, "bbox": [150, 60, 20, 20]}
 HEIGHT, WIDTH = 120, 200
+FLAT_BACKGROUND = 128
+TEXT_CONTRAST = 40              # luminance the text must differ from the chip by
 
 
 def scene(detections=(PERSON, DOG, CAT), dtype=np.uint8, channels=3):
@@ -61,14 +63,21 @@ def test_draw_outlines_every_box_in_its_class_colour():
     assert tuple(out[y + h // 2, x]) == box_color(0)
     assert tuple(out[y + h, x + w // 2]) == box_color(0)
     x, y, w, h = DOG["bbox"]
-    assert tuple(out[y + h // 2, x + w]) == box_color(16)
+    assert tuple(out[y + h - 3, x + w]) == box_color(16)       # below the cat's chip, whose width depends on OpenCV's font metrics
     assert box_color(0) != box_color(16) != box_color(15)
     assert np.array_equal(out[60:, :10], image["_image"][60:, :10])
 
 
 def chip_colours(out):
     x, y, _, _ = PERSON["bbox"]
-    return {tuple(int(v) for v in p) for p in out[y - 14:y - 2, x + 1:x + 60].reshape(-1, 3)}
+    # tall and wide enough for the chip in every OpenCV release; text metrics differ between 4.x and 5.x
+    window = out[max(0, y - 40):y - 1, x + 1:x + 90].reshape(-1, 3)
+    return {tuple(int(v) for v in p) for p in window if not (p == FLAT_BACKGROUND).all()}
+
+
+def luminance(bgr):
+    blue, green, red = bgr
+    return 0.114 * blue + 0.587 * green + 0.299 * red
 
 
 def test_draw_puts_a_filled_label_chip_above_the_box():
@@ -79,13 +88,19 @@ def test_draw_puts_a_filled_label_chip_above_the_box():
     assert not (chip == 128).all(axis=1).any(), "the chip should cover what is behind it"
 
 
-@pytest.mark.parametrize("class_id, text, other", [
-    (0, (255, 255, 255), (0, 0, 0)),        # red: dark enough for white text
-    (2, (0, 0, 0), (255, 255, 255))])       # light green: black text
-def test_chip_text_is_white_on_dark_colours_and_black_on_light_ones(class_id, text, other):
+@pytest.mark.parametrize("class_id, text_is_white", [
+    (0, True),                  # red: dark enough for white text
+    (2, False)])                # light green: black text
+def test_chip_text_is_white_on_dark_colours_and_black_on_light_ones(class_id, text_is_white):
     detection = {**PERSON, "class_id": class_id}
     colours = chip_colours(registry.invoke("DRAW_DETECTIONS", flat_scene([detection]), [2], {})["_image"])
-    assert text in colours and other not in colours
+    fill = luminance(box_color(class_id))
+    lightest, darkest = max(map(luminance, colours)), min(map(luminance, colours))
+    # anti-aliased strokes are only close to the text colour; how close depends on OpenCV's rasteriser
+    if text_is_white:
+        assert lightest > fill + TEXT_CONTRAST and darkest > fill - 1
+    else:
+        assert darkest < fill - TEXT_CONTRAST and lightest < fill + 1
 
 
 def test_a_box_at_the_top_edge_puts_the_chip_inside():

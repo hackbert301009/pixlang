@@ -64,6 +64,8 @@ SAVE "output/result.png"
 
 ## Installation
 
+Python 3.9 to 3.13, OpenCV 4.10 or newer (4.x and 5.x are tested) and NumPy 1.24 or newer.
+
 ```bash
 git clone https://github.com/hackbert301009/pixlang.git
 cd pixlang

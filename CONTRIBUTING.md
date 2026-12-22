@@ -26,6 +26,14 @@ uv venv --python 3.9 .venv39 && uv pip install --python .venv39/bin/python -e ".
 .venv39/bin/python -m pytest
 ```
 
+## Dependency floors
+
+`pyproject.toml` names the oldest versions PixLang supports, and CI installs exactly those on Python 3.9
+(`uv pip install --resolution lowest-direct -e ".[dev,editor]"`) next to the newest ones. Raise a floor only
+with evidence: the first version that passes the whole suite. OpenCV 4.10.0.84 is the floor because earlier
+wheels cannot be imported next to NumPy 2. OpenCV 4.x and 5.x differ in text metrics, rasteriser strokes and
+fixed-point interpolation, so tests that read pixels must not assume one release's exact values.
+
 ## Code style
 
 - No banner or section-divider comments. They add noise and go stale.
