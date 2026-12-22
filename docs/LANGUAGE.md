@@ -808,7 +808,7 @@ A value above a limit is an error, never silently clamped.
 | Rule | Severity | Checks |
 |------|----------|--------|
 | PX000 | warning | a rule crashed (reported instead of hidden) |
-| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE` or `INCLUDE` |
+| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` or a call of a user `FUNC` |
 | PX002 | warning | no `SAVE` / `SAVE_EACH` |
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
 | PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
@@ -816,7 +816,7 @@ A value above a limit is an error, never silently clamped.
 | PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
-| PX009 | info | empty pipeline |
+| PX009 | info | empty pipeline (PX002 is reported for it as well) |
 | PX010 | info | `THRESHOLD` on an image that may still be colour (a `LOAD` cannot be known to be gray, so this is a hint; anything that makes the image gray ends it) |
 | PX011 | error | unknown command |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |

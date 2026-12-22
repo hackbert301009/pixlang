@@ -240,7 +240,7 @@ THRESHOLD_OTSU
 SAVE_EACH "output/{stem}_processed.png"
 ```
 
-Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}`
+Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}` `{parent}` `{path}` `{hash}`
 
 ---
 
@@ -377,15 +377,15 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 
 | Code | Severity | Description |
 |---|---|---|
-| PX001 | ERROR | Pipeline does not start with LOAD |
+| PX001 | ERROR | Pipeline does not start with LOAD (`LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` and a call of a user `FUNC` are accepted too) |
 | PX002 | WARNING | No SAVE — output never written |
 | PX003 | WARNING | FIND_CONTOURS without a draw command |
 | PX004 | ERROR | OVERLAY references undefined CHECKPOINT |
 | PX005 | ERROR / WARNING | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it); a warning when it is set on only some paths (one `IF` branch, a loop that may run zero times or stop early) |
 | PX006 | INFO | Identical consecutive commands |
 | PX007 | WARNING | RESIZE after filtering step |
-| PX008 | ERROR | REPEAT with count ≤ 0 |
-| PX009 | INFO | Empty pipeline |
+| PX008 | ERROR / WARNING | `REPEAT` with a negative or non-integer count (error) or a count of 0 (warning, the body never runs) |
+| PX009 | INFO | Empty pipeline (PX002 is reported for it as well) |
 | PX010 | INFO | THRESHOLD on an image that may still be colour |
 | PX011 | ERROR | Unknown command name |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
@@ -412,9 +412,11 @@ pixlang/
 ├── commands/       registry (arity, type coercion, usage) + built-in OpenCV handlers
 ├── executor/       linked-program runner: frames, buffers/pointers, loops, functions
 ├── plugins/        three-tier discovery loader
-├── linter/         11-rule static analyser
+├── linter/         21-rule static analyser (plus PX000 for a crashed rule)
 ├── watcher/        polling file-change detector
 ├── batch/          LOAD_GLOB / SAVE_EACH / BatchRunner
+├── testing/        pixlang test: dataset runner, golden images, reports
+├── editor/         browser IDE: Flask server, step debugger, bundled front end
 └── config/         pixlang.toml discovery + parser
 ```
 
@@ -436,7 +438,7 @@ pixlang editor --timeout 60 --no-plugins
 - **Feedback:** Problems panel (lint + runtime errors with line/col, click to jump), Output and per-command Timing.
 - **Flow:** live flow diagram with nested `IF/ELIF/ELSE`, loops, `ROI`/`WITH` and `FUNC` blocks and per-step timing.
 - **Debugger:** click the gutter (or `F9`) to set breakpoints — right-click for a conditional one — then press *Debug* (`Ctrl/Cmd+Shift+D`). Step with `F10` over / `F11` into / `Shift+F11` out, continue with `F8`, pause with `F6`, stop with `Shift+F5`. Step Into on a call of an imported or `INCLUDE`d `FUNC` opens that file read-only at the right line, the call stack names `file:line`, and breakpoints can be set in imported files (stored per file). A **Debug** side view shows the call stack, variables (typed, expandable), your **Watch** expressions (read-only PixLang expressions evaluated in the paused frame; they persist per file), buffers with thumbnails and the breakpoint list, while the preview, flow diagram, Output and Timing follow the current line. The editor is read-only during a session, run time is counted only while the program is actually running, and an abandoned paused session is stopped after 10 minutes.
-- **Files:** open/save `.pxl` files in the workspace (`Ctrl/Cmd+S`), bundled examples, `Ctrl/Cmd+K` command palette, dark and light theme.
+- **Files:** open/save `.pxl` files in the workspace (`Ctrl/Cmd+S`), bundled examples (the `.pxl` files directly in `examples/`; the ones in `examples/v05/` open from the workspace), `Ctrl/Cmd+K` command palette, dark and light theme.
 
 Relative `LOAD`/`SAVE`/`INCLUDE` paths resolve against the opened file's folder. `pixlang run` differs: file arguments such as `LOAD` and `SAVE` start in the current directory, `INCLUDE` and `LOAD_GLOB` in the pipeline's folder ([details](docs/LANGUAGE.md#where-relative-paths-point)).
 The server listens on 127.0.0.1 only; API calls need a per-session token, foreign origins are rejected,
@@ -459,9 +461,8 @@ pytest tests/test_executor_assert.py  # one subject
 ## Roadmap
 
 - [x] v0.5 — expressions, `FUNC`, `WHILE`/`FOR`, typed buffers & pointers, linker, hardware-near commands, editor redesign
-- [x] v0.5.1 — editor step debugger: breakpoints, step over/into/out, watch expressions
+- [ ] v0.5.1 — editor step debugger, blob analysis, metrology, inspection tests and ONNX model inference (`INFER`): implemented, listed under *Unreleased* in the CHANGELOG, not released yet
 - [ ] v0.6 — IR/bytecode stage with `pixlang dis`
-- [ ] v0.6 — ONNX model inference (`INFER model.onnx`)
 - [ ] v0.7 — compile cache for linked modules, tiling for very large images
 - [ ] v1.0 — Language spec, stable API, PyPI release
 

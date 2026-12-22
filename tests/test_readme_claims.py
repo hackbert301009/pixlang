@@ -26,7 +26,8 @@ def test_command_count_matches_the_registry():
 
 
 def test_rule_count_matches_the_linter():
-    assert claimed(r"(\d+) rules\b") == [Linter(registry).rule_count]
+    counts = claimed(r"(\d+)[ -]rules?\b")
+    assert counts and set(counts) == {Linter(registry).rule_count}
 
 
 def test_every_rule_is_in_the_readme_and_language_tables():
@@ -70,3 +71,10 @@ def test_testing_usage_block_lists_exactly_the_options_of_pixlang_test(capsys):
     block = re.search(r"```\n(pixlang test PIPELINE.*?)```", TESTING, re.S).group(1)
     assert set(OPTION.findall(block)) == usage_options("test", capsys)
 
+
+def test_architecture_tree_lists_every_package():
+    tree = re.search(r"## Architecture\n\n```\n(.*?)```", README, re.S).group(1)
+    listed = set(re.findall(r"[├└]── (\w+)/", tree))
+    packages = {p.name for p in (ROOT / "pixlang").iterdir()
+                if (p / "__init__.py").exists()}
+    assert listed == packages
