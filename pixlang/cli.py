@@ -23,6 +23,9 @@ Exit codes of run and batch: 0 every check passed (PASS), 1 the inspection
 rejected the part (FAIL), 2 the pipeline could not run (ERROR). A batch exits
 with the worst result of its files.
 
+A pipeline file that does not exist is exit 2 in every command; lint, validate
+and link use 1 for what they found wrong in a file that does.
+
 Exit codes of test: 0 every image got its expected verdict, 1 a mismatch (a
 false accept, false reject, deviating measurement or golden image), 2 an error
 or an unusable dataset.
@@ -846,7 +849,7 @@ def _print_banner():
     print(f"{S.dim}  Computer Vision Pipeline DSL  v{_version()}{S.reset}\n")
 
 
-def _require_file(filepath, code: int = 1):
+def _require_file(filepath, code: int = 2):
     p = Path(filepath)
     if not p.exists():
         _error(f"File not found: {filepath}", code)

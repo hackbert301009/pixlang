@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Changed
+- **A missing pipeline file exits 2 in `validate`, `lint`, `link` and `plugins`** as it does in `run`, `test` and `watch` (it was 1, the code for "the file has problems").
 - **`pixlang test` summary counts right verdicts with another mismatch.** With only missing goldens the line read `0 as expected (0%), 0 false accept, 0 false reject` although every true accept had run; it now adds `N right verdict but another mismatch`.
 - **`pixlang editor --port`** accepts 1 to 65535 and exits 2 with a clear message otherwise (a larger number silently wrapped to another port while the banner printed the typed one).
 - **`SAVE` with an unknown extension lists the formats it can write** (`SAVE "x.bmpp"` showed OpenCV's raw `could not find encoder` text).
