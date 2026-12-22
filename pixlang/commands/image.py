@@ -6,6 +6,7 @@ convert between the two and are what plugin authors should use.
 """
 from __future__ import annotations
 
+import functools
 import os
 import tempfile
 from pathlib import Path
@@ -18,6 +19,9 @@ from .errors import CommandError
 
 FLOAT_FORMATS = {".tif", ".tiff", ".exr", ".hdr", ".pfm"}
 U16_FORMATS = {".png", ".tif", ".tiff", ".pgm", ".ppm", ".pnm", ".jp2"}
+# Extensions worth offering in an "unsupported format" message; the build decides which encode
+WRITE_CANDIDATES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".jp2",
+                    ".ppm", ".pgm", ".pbm", ".exr", ".hdr", ".pfm", ".sr", ".ras")
 NO_ALPHA_FORMATS = {".jpg", ".jpeg", ".jpe", ".ppm", ".pgm", ".pnm"}
 
 
@@ -131,6 +135,28 @@ def merge_alpha(color: np.ndarray, alpha: Optional[np.ndarray]) -> np.ndarray:
     return np.dstack([color, alpha])
 
 
+def where(path: Union[str, os.PathLike[str]]) -> str:
+    """The absolute form of *path*, with the current directory when *path* is relative.
+
+    A bare file name in an error leaves the reader guessing which folder the run
+    looked in, and that depends on where pixlang was started.
+    """
+    given = Path(path)
+    absolute = Path(os.path.abspath(given))
+    if given.is_absolute():
+        return repr(str(absolute))
+    return f"{str(absolute)!r}; relative paths start at the current directory {os.getcwd()!r}"
+
+
+def unreadable_reason(path: Union[str, os.PathLike[str]]) -> str:
+    """Why *path* could not be read as an image, with where it was looked for."""
+    if Path(path).is_file():
+        return f"the file exists but is not an image OpenCV can decode: {where(path)}"
+    if Path(path).exists():
+        return f"not a file: {where(path)}"
+    return f"file does not exist: {where(path)}"
+
+
 def read_image(path: Union[str, os.PathLike[str]],
                flags: int = cv2.IMREAD_UNCHANGED) -> Optional[np.ndarray]:
     """Decode an image file, or ``None`` when it is missing or not an image.
@@ -177,6 +203,13 @@ def write_bytes_atomic(path: Union[str, os.PathLike[str]], data: bytes) -> Path:
     return target
 
 
+@functools.lru_cache(maxsize=1)
+def supported_write_extensions() -> tuple:
+    """The extensions of ``WRITE_CANDIDATES`` this OpenCV build can encode."""
+    probe = np.zeros((2, 2), np.uint8)
+    return tuple(ext for ext in WRITE_CANDIDATES if encode_image(ext, probe) is not None)
+
+
 def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     """imwrite with parent-dir creation, depth adaptation and clear errors."""
     p = Path(path)
@@ -201,6 +234,10 @@ def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     try:
         ok, buf = cv2.imencode(ext, out)
     except cv2.error as exc:
+        if ext not in supported_write_extensions():
+            raise CommandError(cmd, f"Cannot write {path!r}: {ext!r} is not an image format "
+                                    f"OpenCV can write. Use one of: "
+                                    f"{', '.join(supported_write_extensions())}") from None
         raise OSError(f"[{cmd}] Cannot write {path!r}: unsupported format "
                       f"or data ({str(exc).strip().splitlines()[-1]})") from None
     if not ok:
@@ -208,7 +245,8 @@ def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     try:
         buf.tofile(os.fspath(p))     # imwrite would take the name through a C string
     except OSError as exc:
-        raise OSError(f"[{cmd}] Failed to write: {path!r} ({exc.strerror or exc})") from None
+        raise OSError(f"[{cmd}] Failed to write: {path!r} ({exc.strerror or exc}); "
+                      f"{where(path)}") from None
     return p
 
 

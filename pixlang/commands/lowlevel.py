@@ -73,6 +73,8 @@ _DEPTHS = {
     "f64": np.float64, "float64": np.float64, "64f": np.float64, "double": np.float64,
 }
 
+SOBEL_UNIT_KERNEL_ORDERS = 3     # ksize 1 is a 3x1 kernel, so orders up to 2 work
+
 COLOR_SPACES = ("hsv", "lab", "ycrcb", "rgb", "bgr", "gray")
 ENDIANS = ("le", "be")
 RAW_FORMATS = ("gray8", "rgb565", "rgb888", "bgr888", "rgba8888")
@@ -263,6 +265,10 @@ def _register_depth(r: CommandRegistry):
         With scale, values are multiplied by scale and saturated (like
         OpenCV's convertTo).
 
+        Args:
+            depth: target depth: u8, u16, f32 or f64.
+            scale: multiplier applied to the values instead of the default range mapping; the result is saturated to the new depth.
+
         Examples:
             CONVERT_DEPTH f32
             CONVERT_DEPTH u16
@@ -287,6 +293,10 @@ def _register_depth(r: CommandRegistry):
     @_command(r, "CONVERT_SCALE")
     def cmd_convert_scale(image, alpha: float, beta: float = 0.0):
         """CONVERT_SCALE <alpha> [beta]  — out = saturate(in × alpha + beta), same depth.
+
+        Args:
+            alpha: multiplier of every value.
+            beta: offset added after the multiplication; the result is saturated to the depth.
 
         Examples:
             CONVERT_SCALE 1.5 0      # +50% contrast
@@ -328,6 +338,9 @@ def _register_bitwise(r: CommandRegistry):
             f"{_name} <buffer|const>  — per-pixel bitwise {_word} with a buffer or an integer.\n\n"
             f"        The constant may be decimal, hex (0xF0) or binary (0b1010). A buffer\n"
             f"        must have the same size and dtype (channels are matched).\n\n"
+            f"        Args:\n"
+            f"            operand: integer constant (decimal, 0x hex or 0b binary) or the name of a "
+            f"buffer of the same size and dtype.\n\n"
             f"        Examples:\n"
             f"            {_name} 0xF0\n"
             f"            {_name} mask\n"
@@ -344,7 +357,11 @@ def _register_bitwise(r: CommandRegistry):
 
     @_command(r, "SHIFT_LEFT")
     def cmd_shift_left(image, n: int):
-        """SHIFT_LEFT n  — shift pixel bits left by n (bits shifted out are lost)."""
+        """SHIFT_LEFT n  — shift pixel bits left by n (bits shifted out are lost).
+
+        Args:
+            n: number of bits to shift by, 0 up to the bit depth minus 1.
+        """
         require_image("SHIFT_LEFT", image)
         img, _ = unwrap(image)
         _require_int_image("SHIFT_LEFT", img)
@@ -354,7 +371,11 @@ def _register_bitwise(r: CommandRegistry):
 
     @_command(r, "SHIFT_RIGHT")
     def cmd_shift_right(image, n: int):
-        """SHIFT_RIGHT n  — shift pixel bits right by n (logical for unsigned)."""
+        """SHIFT_RIGHT n  — shift pixel bits right by n (logical for unsigned).
+
+        Args:
+            n: number of bits to shift by, 0 up to the bit depth minus 1.
+        """
         require_image("SHIFT_RIGHT", image)
         img, _ = unwrap(image)
         _require_int_image("SHIFT_RIGHT", img)
@@ -364,7 +385,11 @@ def _register_bitwise(r: CommandRegistry):
 
     @_command(r, "BIT_PLANE")
     def cmd_bit_plane(image, n: int):
-        """BIT_PLANE n  — extract bit n (0 = LSB) as a uint8 0/255 image (gray first)."""
+        """BIT_PLANE n  — extract bit n (0 = LSB) as a uint8 0/255 image (gray first).
+
+        Args:
+            n: bit to extract, 0 for the least significant, below the bit depth of the image.
+        """
         require_image("BIT_PLANE", image)
         img, _ = unwrap(image)
         _require_int_image("BIT_PLANE", img)
@@ -375,7 +400,11 @@ def _register_bitwise(r: CommandRegistry):
 
     @_command(r, "MASK")
     def cmd_mask(image, buffer: str, _ctx: dict = None):
-        """MASK <buffer>  — keep pixels where the buffer is non-zero, zero elsewhere."""
+        """MASK <buffer>  — keep pixels where the buffer is non-zero, zero elsewhere.
+
+        Args:
+            buffer: name of the mask buffer; pixels where it is 0 become 0. It must have the image's width and height.
+        """
         require_image("MASK", image)
         img, _ = unwrap(image)
         m = _gray_buffer("MASK", _ctx, buffer, img.shape) != 0
@@ -390,6 +419,9 @@ def _register_lut(r: CommandRegistry):
         """GAMMA g  — gamma correction out = max·(in/max)^(1/g); g > 1 brightens.
 
         Uses a lookup table for 8/16-bit images; alpha is untouched.
+
+        Args:
+            g: gamma, above 0; above 1 brightens, below 1 darkens.
         """
         require_image("GAMMA", image)
         if g <= 0:
@@ -411,6 +443,9 @@ def _register_lut(r: CommandRegistry):
 
         Integer images are masked (value & ~(2^(depth-bits)-1)), floats are
         quantised to 2^bits levels. Alpha is untouched.
+
+        Args:
+            bits: number of most significant bits kept per channel, 1 up to the bit depth of the image.
         """
         require_image("POSTERIZE", image)
         img, _ = unwrap(image)
@@ -436,6 +471,9 @@ def _register_lut(r: CommandRegistry):
         The table has 256 entries (uint8 images) or 65536 entries (uint16),
         optionally with a trailing channel axis (256×C) for per-channel tables.
         The output dtype is the table's dtype. Alpha is untouched.
+
+        Args:
+            path: .npy lookup table: 256 entries for uint8, 65536 for uint16, optionally with a trailing channel axis.
         """
         require_image("LUT", image)
         img, _ = unwrap(image)
@@ -471,6 +509,9 @@ def _register_lut(r: CommandRegistry):
         Each colour channel is reduced to *levels* evenly spaced values over the
         image's full range (2 → 0/255 for uint8). Alpha is untouched.
 
+        Args:
+            levels: number of values each channel is reduced to, 2 to 65536; 2 gives black and white.
+
         Examples:
             GRAYSCALE
             DITHER          # 1-bit black/white
@@ -486,7 +527,11 @@ def _register_lut(r: CommandRegistry):
 def _register_channels(r: CommandRegistry):
     @_command(r, "EXTRACT_CHANNEL")
     def cmd_extract_channel(image, n: int):
-        """EXTRACT_CHANNEL n  — keep channel n (0=B, 1=G, 2=R, 3=A) as a gray image."""
+        """EXTRACT_CHANNEL n  — keep channel n (0=B, 1=G, 2=R, 3=A) as a gray image.
+
+        Args:
+            n: channel to keep: 0 blue, 1 green, 2 red, 3 alpha; a gray image has only 0.
+        """
         require_image("EXTRACT_CHANNEL", image)
         img, _ = unwrap(image)
         c = _channels(img)
@@ -496,7 +541,14 @@ def _register_channels(r: CommandRegistry):
 
     @_command(r, "MERGE_CHANNELS")
     def cmd_merge_channels(image, b: str, g: str, r: str, a: str = None, _ctx: dict = None):
-        """MERGE_CHANNELS <b> <g> <r> [a]  — build a BGR(A) image from named gray buffers."""
+        """MERGE_CHANNELS <b> <g> <r> [a]  — build a BGR(A) image from named gray buffers.
+
+        Args:
+            b: name of the gray buffer used as the blue channel.
+            g: name of the gray buffer used as the green channel.
+            r: name of the gray buffer used as the red channel.
+            a: name of the gray buffer used as the alpha channel; leave out for a BGR image. All buffers need the same size and dtype.
+        """
         names = [b, g, r] + ([a] if a is not None else [])
         planes = []
         for name in names:
@@ -531,7 +583,11 @@ def _register_channels(r: CommandRegistry):
 
     @_command(r, "ADD_ALPHA")
     def cmd_add_alpha(image, value: float = None):
-        """ADD_ALPHA [value]  — add an alpha channel (default fully opaque); gray → BGRA."""
+        """ADD_ALPHA [value]  — add an alpha channel (default fully opaque); gray → BGRA.
+
+        Args:
+            value: opacity of the new alpha channel, from 0 (transparent) to the depth's maximum (255 for u8, 1.0 for float); leave out for fully opaque.
+        """
         require_image("ADD_ALPHA", image)
         img, _ = unwrap(image)
         color, _a = split_alpha(img)
@@ -552,6 +608,11 @@ def _register_raw(r: CommandRegistry):
         Pixels are written row-major with no header (data is converted to
         8-bit first). Endianness only affects rgb565.
 
+        Args:
+            path: file to write; missing folders are created.
+            fmt: pixel format: gray8, rgb565, rgb888, bgr888 or rgba8888.
+            endian: byte order, le or be; only rgb565 depends on it.
+
         Examples:
             SAVE_RAW "frame.bin" rgb565 le
             SAVE_RAW "mask.bin" gray8
@@ -568,6 +629,13 @@ def _register_raw(r: CommandRegistry):
 
         The inverse of SAVE_RAW; returns gray (gray8), BGR, or BGRA (rgba8888).
         The file size must equal w × h × bytes-per-pixel.
+
+        Args:
+            path: headerless pixel dump to read.
+            w (px): width of the image in pixels.
+            h (px): height of the image in pixels.
+            fmt: pixel format: gray8, rgb565, rgb888, bgr888 or rgba8888; the file size must be w x h x bytes per pixel.
+            endian: byte order, le or be; only rgb565 depends on it.
         """
         f = _raw_fmt("LOAD_RAW", fmt)
         if w <= 0 or h <= 0:
@@ -592,6 +660,11 @@ def _register_raw(r: CommandRegistry):
         Emits NAME_WIDTH / NAME_HEIGHT / NAME_FORMAT / NAME_BYTES_PER_PIXEL
         defines and ``const uint8_t name[]`` (``uint16_t`` for rgb565).
         Default format: gray8 for single-channel images, rgb565 otherwise.
+
+        Args:
+            path: header file to write; missing folders are created.
+            name: name of the C array; the defines carry it in upper case (NAME_WIDTH, ...). Must be a C identifier.
+            fmt: pixel format: gray8, rgb565, rgb888, bgr888 or rgba8888; gray8 for a one-channel image, else rgb565.
 
         Examples:
             EXPORT_C_ARRAY "logo.h" logo rgb565
@@ -645,6 +718,9 @@ def _register_analysis(r: CommandRegistry):
         Sets $<prefix>_mean, _std, _min, _max (over all colour channels),
         _width, _height and _channels. Passes the image through.
 
+        Args:
+            prefix: start of every variable name written: stats gives stats_mean, stats_std, stats_min, stats_max, stats_width, stats_height and stats_channels.
+
         Example:
             STATS img
             IF img_mean < 60
@@ -679,6 +755,9 @@ def _register_analysis(r: CommandRegistry):
             components       list of {label, x, y, w, h, area, cx, cy}
             component_count  number of components (background excluded)
             labels           int32 label image
+
+        Args:
+            connectivity: 4 or 8: whether pixels that touch only at a corner belong to the same component (8) or not (4).
         """
         require_image("CONNECTED_COMPONENTS", image)
         if connectivity not in (4, 8):
@@ -700,7 +779,11 @@ def _register_analysis(r: CommandRegistry):
 
     @_command(r, "ABSDIFF")
     def cmd_absdiff(image, buffer: str, _ctx: dict = None):
-        """ABSDIFF <buffer>  — per-pixel |image − buffer| (same size; channels/dtype matched)."""
+        """ABSDIFF <buffer>  — per-pixel |image − buffer| (same size; channels/dtype matched).
+
+        Args:
+            buffer: name of the buffer or checkpoint to subtract; it must have the image's width and height.
+        """
         require_image("ABSDIFF", image)
         img, _ = unwrap(image)
         other, _m = _get_buffer(_ctx, buffer, "ABSDIFF")
@@ -729,6 +812,9 @@ def _register_color_spaces(r: CommandRegistry):
         The current colour space is tracked in metadata ("colorspace",
         default bgr), so ``CVT_COLOR bgr`` converts back from hsv/lab/...
         Alpha is dropped.
+
+        Args:
+            space: target colour space: hsv, lab, ycrcb, rgb, bgr or gray.
         """
         require_image("CVT_COLOR", image)
         img, meta = unwrap(image)
@@ -760,7 +846,8 @@ def _register_color_spaces(r: CommandRegistry):
                      h1: float = None, h2: float = None, h3: float = None):
         """IN_RANGE l1 l2 l3 h1 h2 h3  — uint8 mask of pixels inside [low, high] per channel.
 
-        For single-channel images use ``IN_RANGE low high``.
+        For single-channel images use ``IN_RANGE low high``; six bounds on a
+        gray image are an error.
 
         Args:
             l1: lower bound of the first channel (the only one for a gray image).
@@ -784,6 +871,9 @@ def _register_color_spaces(r: CommandRegistry):
             return cv2.inRange(gray.astype(np.float32), float(l1), float(l2))
         if len(given) != 4:
             raise CommandError("IN_RANGE", "give 2 values (gray) or 6 values (3 channels)")
+        if color.ndim == 2 or color.shape[2] == 1:
+            raise CommandError("IN_RANGE", "a gray image takes 2 bounds (IN_RANGE low high); "
+                                           "6 bounds are for a 3-channel image")
         c3 = _match_channels(color, 3).astype(np.float32)
         return cv2.inRange(c3, np.array([l1, l2, l3], np.float32), np.array([h1, h2, h3], np.float32))
 
@@ -793,6 +883,10 @@ def _register_color_spaces(r: CommandRegistry):
 
         Gray images are equalised directly, colour images on the L channel of
         Lab. Supports uint8 and uint16 (gray).
+
+        Args:
+            clip: contrast limit per tile; above 0, higher values give stronger local contrast and more noise.
+            tile: the image is divided into tile x tile regions that are equalised separately; 1 or more.
         """
         require_image("CLAHE", image)
         if clip <= 0 or tile < 1:
@@ -855,8 +949,8 @@ def _register_convolution(r: CommandRegistry):
         """SOBEL [dx dy ksize]  — Sobel derivative of the gray image (|result|, uint8 for int input).
 
         Args:
-            dx: order of the derivative along x.
-            dy: order of the derivative along y; dx and dy cannot both be 0.
+            dx: order of the derivative along x; below ksize (at most 2 for ksize 1 and 3).
+            dy: order of the derivative along y; below ksize like dx, and dx and dy cannot both be 0.
             ksize (px): size of the Sobel kernel: 1, 3, 5 or 7.
         """
         require_image("SOBEL", image)
@@ -864,6 +958,10 @@ def _register_convolution(r: CommandRegistry):
             raise CommandError("SOBEL", f"need dx, dy ≥ 0 and dx + dy > 0, got {dx}, {dy}")
         if ksize not in (1, 3, 5, 7):
             raise CommandError("SOBEL", f"ksize must be 1, 3, 5 or 7, got {ksize}")
+        highest = (ksize if ksize > 1 else SOBEL_UNIT_KERNEL_ORDERS) - 1
+        if max(dx, dy) > highest:
+            raise CommandError("SOBEL", f"dx and dy must each be at most {highest} for ksize {ksize} "
+                                        f"(the order stays below the kernel size), got {dx}, {dy}")
         img, _ = unwrap(image)
         gray = _ensure_gray_raw(img)
         res = _cv("SOBEL", gray, cv2.Sobel, gray.astype(np.float32), cv2.CV_32F, dx, dy, ksize=ksize)
@@ -946,7 +1044,11 @@ def _register_geometry(r: CommandRegistry):
 
     @_command(r, "ROTATE90")
     def cmd_rotate90(image, k: int = 1):
-        """ROTATE90 [k]  — rotate k × 90° counter-clockwise, losslessly (negative k = clockwise)."""
+        """ROTATE90 [k]  — rotate k × 90° counter-clockwise, losslessly (negative k = clockwise).
+
+        Args:
+            k: number of quarter turns counter-clockwise; negative values turn clockwise.
+        """
         require_image("ROTATE90", image)
         img, _ = unwrap(image)
         k %= 4

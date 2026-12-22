@@ -1,17 +1,17 @@
 """The editor must start however mangled its saved browser state is.
 
-Needs Playwright and a Chromium build; skipped when either is missing.
+Needs Playwright and a Chromium build; skipped when either is missing (failed when CI is set).
 """
 from __future__ import annotations
 
 import json
-import os
 import threading
 
 import pytest
+from conftest import launch_chromium, playwright_api
 
 pytest.importorskip("flask")
-sync_api = pytest.importorskip("playwright.sync_api")
+sync_api = playwright_api()
 
 from werkzeug.serving import make_server  # noqa: E402
 
@@ -26,10 +26,7 @@ GARBAGE = ["5", "-5", "{}", "[]", "null", '"text"', "true", '{"a":{"b":[1]}}',
 @pytest.fixture(scope="module")
 def browser():
     with sync_api.sync_playwright() as pw:
-        try:
-            b = pw.chromium.launch(executable_path=os.environ.get("PIXLANG_TEST_CHROMIUM"))
-        except sync_api.Error as exc:
-            pytest.skip(f"Chromium is not available: {str(exc).splitlines()[0]}")
+        b = launch_chromium(pw, sync_api)
         yield b
         b.close()
 

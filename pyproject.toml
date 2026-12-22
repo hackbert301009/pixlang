@@ -28,8 +28,10 @@ classifiers = [
 ]
 
 dependencies = [
-    # Tested on OpenCV 4.8+ and 5.x; any of opencv-python(-headless) works.
-    "opencv-python>=4.8,<6",
+    # 4.10.0.84 is the first wheel built for NumPy 2; older ones fail to import next to it, and
+    # numpy>=1.24 alone would let pip pick that pair. CI tests the floor (resolution lowest-direct)
+    # and the 5.x line.
+    "opencv-python>=4.10.0.84,<6",
     "numpy>=1.24",
     "tomli>=1.1; python_version<'3.11'",
 ]
@@ -39,16 +41,17 @@ dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
     "ruff==0.16.8",
-    "onnxruntime>=1.17",    # so CI runs the ML tests; they skip without it
+    "onnxruntime>=1.18",    # so CI runs the ML tests; they skip without it
     "onnxruntime>=1.24.1; python_version >= '3.11'",
     "onnx>=1.14",
     "hypothesis>=6.100",     # property tests; 6.100 still installs on Python 3.9
+    "playwright>=1.45",      # editor tests in a real browser; needs a Chromium, see CONTRIBUTING.md
 ]
 editor = [
     "flask>=3.0",
 ]
 ml = [
-    "onnxruntime>=1.17",
+    "onnxruntime>=1.18",
     "onnxruntime>=1.24.1; python_version >= '3.11'",     # first release that rejects external-data path escapes
 ]
 
@@ -63,6 +66,10 @@ Issues = "https://github.com/hackbert301009/pixlang/issues"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["pixlang*"]
+
+[tool.setuptools.package-data]
+# The editor's page, scripts, styles and fonts are plain files, not Python modules.
+pixlang = ["editor/static/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

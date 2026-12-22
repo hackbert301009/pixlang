@@ -93,9 +93,52 @@ def test_a_roi_body_has_coordinates_of_its_own_so_it_is_not_searched():
     assert refusals(source) == []
 
 
-def test_functions_are_not_followed_into_from_a_rotated_frame():
+def test_a_command_func_called_in_a_rotated_frame_is_searched():
     source = "FUNC TRIM()\n  CROP 0 0 5 5\nENDFUNC\nFRAME 1 1 angle=30\n  TRIM\nEND\n"
+    (diag,) = refusals(source)
+    assert diag.line == 4 and "CROP" in diag.message
+    assert "TRIM" in diag.message and "line 7" in diag.message     # the call that brings the rotation in
+
+
+def test_an_expression_func_called_in_a_rotated_frame_is_searched():
+    source = "FUNC cut()\n  CROP 0 0 5 5\n  RETURN 1\nENDFUNC\nFRAME 1 1 angle=30\n  SET a cut()\nEND\n"
+    (diag,) = refusals(source)
+    assert diag.line == 4 and "cut" in diag.message and "line 8" in diag.message
+
+
+def test_a_func_reached_through_another_func_is_searched_once_per_command():
+    source = ("FUNC INNER()\n  CROP 0 0 5 5\nENDFUNC\nFUNC OUTER()\n  INNER\nENDFUNC\n"
+              "FRAME 1 1 angle=30\n  OUTER\n  OUTER\nEND\n")
+    assert len(refusals(source)) == 1
+
+
+def test_a_func_called_only_outside_the_frame_or_in_a_levelled_one_is_quiet():
+    funcs = "FUNC TRIM()\n  CROP 0 0 5 5\nENDFUNC\n"
+    assert refusals(funcs + "TRIM\nFRAME 1 1 angle=30\nEND\n") == []
+    assert refusals(funcs + "FRAME 1 1 angle=30\n  FRAME 0 0 angle=-30\n    TRIM\n  END\nEND\n") == []
+
+
+def test_a_func_with_its_own_frame_adds_its_angle_to_the_callers():
+    source = "FUNC TRIM()\n  FRAME 0 0 angle=-30\n    CROP 0 0 5 5\n  END\nENDFUNC\nFRAME 1 1 angle=30\n  TRIM\nEND\n"
     assert refusals(source) == []
+
+
+def test_a_frame_written_inside_a_func_is_searched_in_the_context_of_its_call():
+    body = "FUNC TRIM()\n  FRAME 0 0 angle=30\n    CROP 0 0 5 5\n  END\nENDFUNC\n"
+    assert len(refusals(body + "TRIM\n")) == 1
+    assert refusals(body.replace("angle=30", "angle=-30") + "FRAME 0 0 angle=30\n  TRIM\nEND\n") == []
+    assert refusals(body) == []                      # never called: no context to judge by
+
+
+def test_a_recursive_func_does_not_loop_the_linter():
+    source = "FUNC SPIN(n)\n  SPIN $n\n  CROP 0 0 5 5\nENDFUNC\nFRAME 1 1 angle=30\n  SPIN 1\nEND\n"
+    assert len(refusals(source)) == 1
+
+
+def test_a_roi_has_coordinates_of_its_own_for_the_funcs_called_inside_it():
+    funcs = "FUNC TRIM()\n  CROP 0 0 5 5\nENDFUNC\n"
+    found = refusals(funcs + "FRAME 1 1 angle=30\n  ROI 0 0 50 50\n    TRIM\n  ROI_RESET\nEND\n")
+    assert ["ROI" in d.message and "CROP" not in d.message for d in found] == [True]
 
 
 def test_variables_in_the_angle_are_read():

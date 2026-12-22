@@ -32,6 +32,8 @@ NEGLIGIBLE_ANGLE = 1e-9          # degrees: float noise from adding angles, not 
 
 def sin_cos(angle: float) -> Tuple[float, float]:
     """Sine and cosine of an angle in degrees, exact for the multiples of 90."""
+    # Reduce before converting: radians() of 1e19 degrees has no digits left for the turn.
+    angle = math.remainder(angle, FULL_TURN)
     quarters, rest = divmod(angle, QUARTER_TURN)
     if rest == 0.0:
         return ((0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0))[int(quarters) % 4]

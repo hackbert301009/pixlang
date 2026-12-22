@@ -43,6 +43,9 @@ def register_batch_commands(registry: CommandRegistry) -> None:
             ext           : file extension
             dir           : parent directory
 
+        Args:
+            pattern: glob pattern for the files, relative to the pipeline file; ** matches folders.
+
         Examples:
             LOAD_GLOB "images/*.jpg"
             LOAD_GLOB "frames/frame_*.png"
@@ -103,6 +106,10 @@ def register_batch_commands(registry: CommandRegistry) -> None:
             {<var>}          — any pipeline variable
 
         The output directory is created automatically if it does not exist.
+        LOAD_GLOB must have run first; for a single image use SAVE.
+
+        Args:
+            template: output path with {name}, {stem}, {ext}, {index}, {index1}, {dir}, {parent}, {path}, {hash} or {variable} placeholders.
 
         Examples:
             SAVE_EACH "output/{stem}.png"
@@ -114,7 +121,12 @@ def register_batch_commands(registry: CommandRegistry) -> None:
             raise RuntimeError("[SAVE_EACH] Requires executor context.")
 
         img, _ = unwrap(image)
-        current = Path(_ctx.get("batch_current") or "unknown.jpg")
+        if not _ctx.get("batch_current"):
+            # the template fields come from the current batch file; without one every
+            # run would write the same "unknown" name
+            raise RuntimeError("[SAVE_EACH] No batch file is current: run LOAD_GLOB first, "
+                               "or use SAVE for a single image")
+        current = Path(_ctx["batch_current"])
         idx = int(_ctx.get("batch_index", 0))
         fields: Dict[str, Any] = dict(_ctx.get("vars", {}))
         fields.update(input_fields(current, idx, common_base(_ctx.get("batch_files") or [current])))

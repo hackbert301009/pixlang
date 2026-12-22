@@ -25,6 +25,7 @@ import contextlib
 import copy as _copy
 import difflib
 import inspect
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
@@ -260,6 +261,11 @@ class CommandInfo:
             if None in numbers:
                 continue
             turned = frame.to_image(*numbers)
+            for name, number, value in zip(pair, numbers, turned):
+                if types[name] == "int" and not math.isfinite(value):
+                    bad = number if not math.isfinite(number) else value
+                    raise ValueError(f"parameter '{name}' is {bad}, not a position that can be turned "
+                                     "in a rotated frame")
             for index, name, value in zip(indexes, pair, turned):
                 if index > len(out):
                     raise ValueError(f"give {pair[0]} and {pair[1]} together")
@@ -695,6 +701,8 @@ def _coerce(cmd: str, pname: str, tname: str, value: Any) -> Any:
         )
 
     if tname == "str":
+        if isinstance(value, bool):
+            return "true" if value else "false"    # the word the user wrote, not Python's repr
         return value if isinstance(value, str) else str(value)
     if tname == "bool":
         if isinstance(value, bool):

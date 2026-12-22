@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -12,14 +14,36 @@ TOKEN = "browser-test-token"
 PAGE_TIMEOUT_MS = 5000
 
 
+def browser_required() -> bool:
+    """CI must exercise the editor in a browser; a silent skip there hid a whole test tier."""
+    explicit = os.environ.get("PIXLANG_REQUIRE_BROWSER")
+    if explicit is not None:
+        return explicit.strip().lower() not in ("", "0", "false", "no")
+    return bool(os.environ.get("CI"))
+
+
+def playwright_api():
+    if browser_required():
+        from playwright import sync_api
+        return sync_api
+    return pytest.importorskip("playwright.sync_api")
+
+
+def launch_chromium(pw, sync_api):
+    try:
+        return pw.chromium.launch(executable_path=os.environ.get("PIXLANG_TEST_CHROMIUM") or None)
+    except sync_api.Error as exc:
+        message = f"Chromium is not available: {str(exc).splitlines()[0]}"
+        if browser_required():
+            pytest.fail(message, pytrace=False)
+        pytest.skip(message)
+
+
 @pytest.fixture(scope="module")
 def chromium():
-    sync_api = pytest.importorskip("playwright.sync_api")
+    sync_api = playwright_api()
     with sync_api.sync_playwright() as pw:
-        try:
-            browser = pw.chromium.launch(executable_path=os.environ.get("PIXLANG_TEST_CHROMIUM"))
-        except sync_api.Error as exc:
-            pytest.skip(f"Chromium is not available: {str(exc).splitlines()[0]}")
+        browser = launch_chromium(pw, sync_api)
         yield browser
         browser.close()
 
@@ -74,3 +98,24 @@ def _restore_recursion_limit():
     sys.setrecursionlimit(DEFAULT_RECURSION_LIMIT)
     yield
     sys.setrecursionlimit(DEFAULT_RECURSION_LIMIT)
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _untracked_files() -> set[str]:
+    try:
+        out = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"],
+                             cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return set()                    # an sdist or a checkout without git has nothing to guard
+    return set(out.splitlines())
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_stray_files_in_the_repository():
+    """A test that writes to a relative path pollutes the checkout (and once got committed)."""
+    before = _untracked_files()
+    yield
+    stray = sorted(_untracked_files() - before)
+    assert not stray, f"the test run left untracked files in the repository: {stray}"

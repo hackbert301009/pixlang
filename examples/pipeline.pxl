@@ -2,7 +2,7 @@
 # PixLang Example Pipeline
 # File: examples/pipeline.pxl
 #
-# This pipeline demonstrates the full built-in command set:
+# A basic pipeline from load to save:
 #   1. Load an image
 #   2. Resize and pre-process
 #   3. Detect edges / threshold

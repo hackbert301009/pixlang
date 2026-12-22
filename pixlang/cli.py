@@ -23,6 +23,9 @@ Exit codes of run and batch: 0 every check passed (PASS), 1 the inspection
 rejected the part (FAIL), 2 the pipeline could not run (ERROR). A batch exits
 with the worst result of its files.
 
+A pipeline file that does not exist is exit 2 in every command; lint, validate
+and link use 1 for what they found wrong in a file that does.
+
 Exit codes of test: 0 every image got its expected verdict, 1 a mismatch (a
 false accept, false reject, deviating measurement or golden image), 2 an error
 or an unusable dataset.
@@ -34,6 +37,8 @@ for interactive top-level help and `run`.
 from __future__ import annotations
 
 import argparse
+import io
+import os
 import shutil
 import sys
 import traceback
@@ -42,9 +47,24 @@ from pathlib import Path
 from pixlang._style import Style, is_tty
 from pixlang.display import escape_controls
 
-# Lint findings that make a run pointless; the rest stay advisory.
-PREFLIGHT_CODES = ("PX011", "PARSE")
+# Lint errors that make a run pointless (a call that cannot bind fails at run time anyway); the rest stay advisory.
+PREFLIGHT_CODES = ("PX011", "PX017", "PARSE")
 PROGRESS_MODES = ("auto", "always", "never")
+BROKEN_PIPE_EXIT = 141          # 128 + SIGPIPE, what a shell reports for a writer a closed pipe killed
+
+
+MAX_PORT = 65535
+
+
+def _port(text: str) -> int:
+    """argparse type for a TCP port; the server would silently wrap a larger number."""
+    try:
+        port = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"port must be a number, got {text!r}") from None
+    if not 1 <= port <= MAX_PORT:
+        raise argparse.ArgumentTypeError(f"port must be between 1 and {MAX_PORT}, got {port}")
+    return port
 
 
 def _version() -> str:
@@ -52,13 +72,17 @@ def _version() -> str:
     return __version__
 
 
-def _add_run_options(p: argparse.ArgumentParser) -> None:
-    p.add_argument("file")
-    p.add_argument("--verbose", "-v", action="store_true")
+def _add_plugin_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-plugins", action="store_true", help="Do not load any plugins")
     p.add_argument("--trust-plugins", action="store_true",
                    help="Allow local <stem>.plugins.py and ~/.pixlang/plugins/*.py "
                         "(arbitrary Python code)")
+
+
+def _add_run_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("file")
+    p.add_argument("--verbose", "-v", action="store_true")
+    _add_plugin_options(p)
     _add_var_option(p)
     p.add_argument("--no-preflight", action="store_true",
                    help="Skip the unknown-command and link check that runs before execution")
@@ -67,14 +91,15 @@ def _add_run_options(p: argparse.ArgumentParser) -> None:
 def _add_report_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--report", action="append", default=[], metavar="FILE",
                    help="Write the results to FILE; format by extension (.json, .csv, "
-                        ".txt). Repeatable. In a batch, {stem}, {name} and {index} in the "
-                        "path write one file per input")
+                        ".txt). Repeatable. In a batch, fields such as {stem}, {name}, {parent}, "
+                        "{hash} and {index} in the path write one file per input")
 
 
 def _add_input_var_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--input-var", default="input", metavar="NAME",
                    help="Variable that holds the image path: `pixlang test` sets it for each "
-                        "image, `run` records its value as the report's input (default: input)")
+                        "image, `run` records its value as the report's input, `lint` treats "
+                        "it as defined (default: input)")
 
 
 def _add_require_checks_option(p: argparse.ArgumentParser) -> None:
@@ -117,7 +142,15 @@ def _add_test_options(p: argparse.ArgumentParser) -> None:
                    help="No progress; the report lists only images that did not match")
 
 
+def _tolerate_unencodable_output() -> None:
+    """Print '?' for a character the console encoding lacks, instead of crashing on the ✓ marks."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
 def main(argv=None):
+    _tolerate_unencodable_output()
     ap = argparse.ArgumentParser(
         prog="pixlang", description="PixLang — Computer Vision Pipeline DSL",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -146,6 +179,8 @@ def main(argv=None):
     lp = sub.add_parser("lint",     help="Lint a pipeline without running it")
     lp.add_argument("file")
     _add_var_option(lp)
+    _add_plugin_options(lp)
+    _add_input_var_option(lp)
 
     wp = sub.add_parser("watch",    help="Re-run pipeline on file changes")
     _add_run_options(wp)
@@ -165,14 +200,18 @@ def main(argv=None):
     cp.add_argument("--category", metavar="CAT")
 
     pp = sub.add_parser("plugins", help="Show discovered plugins")
+    pp.add_argument("file", nargs="?",
+                    help="Pipeline whose <stem>.plugins.py to show (default: the *.plugins.py "
+                         "files in the current directory)")
     pp.add_argument("--trust-plugins", action="store_true",
                     help="Also load ~/.pixlang/plugins/*.py")
 
     np_ = sub.add_parser("new",     help="Scaffold a new pipeline project")
-    np_.add_argument("name", help="Project / pipeline name")
+    np_.add_argument("name", help="Project / pipeline name; the folder is the lower-cased name with "
+                                  "spaces turned into _ (a / makes a subfolder)")
 
     ep = sub.add_parser("editor",  help="Launch the visual editor in a browser")
-    ep.add_argument("--port", type=int, default=7478, metavar="PORT",
+    ep.add_argument("--port", type=_port, default=7478, metavar="PORT",
                     help="Port to listen on (default: 7478)")
     ep.add_argument("--no-browser", action="store_true",
                     help="Do not open browser automatically")
@@ -196,12 +235,12 @@ def main(argv=None):
         "run":      lambda: _cmd_run(args, force_batch=False),
         "batch":    lambda: _cmd_run(args, force_batch=True),
         "test":     lambda: _cmd_test(args),
-        "lint":     lambda: _cmd_lint(args.file, args.var),
+        "lint":     lambda: _cmd_lint(args),
         "watch":    lambda: _cmd_watch(args),
         "validate": lambda: _cmd_validate(args.file, args.var),
         "link":     lambda: _cmd_link(args.file, args.map),
         "commands": lambda: _cmd_list_commands(args.source, args.category),
-        "plugins":  lambda: _cmd_plugins(args.trust_plugins),
+        "plugins":  lambda: _cmd_plugins(args.trust_plugins, args.file),
         "new":      lambda: _cmd_new(args.name),
         "editor":   lambda: _cmd_editor(args.port, args.no_browser, args.workspace,
                                        args.timeout, args.no_plugins),
@@ -212,6 +251,11 @@ def main(argv=None):
         sys.exit(2)
     try:
         handler()
+    except BrokenPipeError:
+        # `pixlang commands | head`: the reader left. Point stdout at devnull so the flush
+        # at interpreter exit does not fail again, and exit like a process killed by SIGPIPE.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(BROKEN_PIPE_EXIT)
     except Exception as exc:        # CLI boundary: a crash must not look like a FAIL verdict (exit 1)
         from pixlang.executor.results import EXIT_ERROR
         if getattr(args, "verbose", False):
@@ -404,7 +448,20 @@ def _make_progress(args):
     live = sys.stderr.isatty()
     if not live and args.progress == "auto" and _dataset_size(args.dataset) <= PLAIN_EVERY:
         return None
-    return Progress(sys.stderr, live=live, columns=shutil.get_terminal_size().columns)
+    return Progress(sys.stderr, live=live, columns=_stderr_columns())
+
+
+def _stderr_columns() -> int:
+    """Width of the terminal the progress line is drawn on, which is stderr's, not stdout's.
+
+    With stdout redirected, ``shutil.get_terminal_size()`` finds no terminal and
+    assumes 80 columns, and a line that long wraps on a narrower stderr.
+    """
+    try:
+        columns = os.get_terminal_size(sys.stderr.fileno()).columns
+    except (OSError, ValueError):       # stderr is not a terminal, or has no file descriptor
+        columns = 0
+    return columns or shutil.get_terminal_size().columns
 
 
 def _dataset_size(dataset: str) -> int:
@@ -453,16 +510,27 @@ def _preflight(pipeline, path: Path, loader) -> None:
            f"(skip this check with --no-preflight).", EXIT_ERROR)
 
 
-def _cmd_lint(filepath, var_specs=()):
+def _cmd_lint(args):
     from pixlang import registry
     from pixlang.config import load_config
     from pixlang.linter import Linter
 
     S = Style()
-    path     = _require_file(filepath)
+    path     = _require_file(args.file)
     pipeline = _parse_or_die(path)
-    variables = _variables(load_config(path.resolve()), var_specs)
-    linter   = Linter(registry, config_vars=variables)
+    cfg      = load_config(path.resolve())
+    variables = _variables(cfg, args.var)
+    # `pixlang test` sets this variable for every image, and the pipelines it
+    # checks read it; a lint that flagged it would fail on every such file
+    variables.setdefault(args.input_var, "")
+    # plugins add commands, so they load before the names are checked
+    loader = _make_loader(args, path.resolve(), cfg)
+    if loader is not None:
+        loader.load_entrypoints()
+        loader.load_local(path)
+        loader.load_directory()
+    linter   = Linter(registry, config_vars=variables,
+                      untrusted_plugins=loader.skipped if loader is not None else ())
     diags    = linter.lint(pipeline, path=path)
 
     if not diags:
@@ -600,13 +668,21 @@ def _cmd_list_commands(source_filter, category_filter=None):
         print()
 
 
-def _cmd_plugins(trust: bool = False):
+def _cmd_plugins(trust: bool = False, file=None):
     from pixlang import registry
     from pixlang.plugins import PluginLoader, trust_from_config
     from pixlang.plugins.loader import ENTRY_POINT_GROUP, _resolve_plugin_dir
     S = Style()
-    loader = PluginLoader(registry, trust_local=trust or trust_from_config(Path.cwd()))
+    if file:
+        pipelines = [_require_file(file)]
+    else:   # no pipeline named: every local plugin file of this folder
+        pipelines = [p.with_name(p.name[:-len(".plugins.py")] + ".pxl")
+                     for p in sorted(Path.cwd().glob("*.plugins.py"))]
+    start = pipelines[0].resolve().parent if pipelines else Path.cwd()
+    loader = PluginLoader(registry, trust_local=trust or trust_from_config(start))
     loader.load_entrypoints()
+    for pipeline in pipelines:
+        loader.load_local(pipeline)
     loader.load_directory()
     if not loader.manifests and not loader.skipped:
         print(f"  {S.dim}No plugins discovered.{S.reset}\n")
@@ -747,6 +823,16 @@ Edit `pipeline.plugins.py`. It is loaded because `pixlang.toml` sets
     print("  3. Replace images/input.png with your own image")
 
 
+def _broad_workspace_warning(ws: Path):
+    """The editor reads, writes and runs anything under its workspace; a folder this wide is rarely meant."""
+    if ws == ws.parent:
+        return "the workspace is the filesystem root, so the editor can read and write any file. Use --workspace DIR."
+    if ws == Path.home().resolve():
+        return ("the workspace is your home directory, so the editor can read and write everything in it. "
+                "Use --workspace DIR for a project folder.")
+    return None
+
+
 def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
                 timeout: float = 30.0, no_plugins: bool = False):
     try:
@@ -754,15 +840,21 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
     except ImportError:
         _error(
             "Flask is required for the editor.\n"
-            "  Install with:  pip install pixlang[editor]\n"
-            "  Or directly:   pip install flask>=3.0"
+            "  From a source checkout:  pip install -e \".[editor]\"\n"
+            "  Or directly:             pip install \"flask>=3.0\""
         )
 
     from pixlang.editor.server import EXAMPLES_DIR, STATIC_DIR, create_app
 
+    if not (STATIC_DIR / "index.html").is_file():
+        _error(f"The editor's files are missing ({STATIC_DIR / 'index.html'} not found).\n"
+               "  The installation is incomplete; reinstall pixlang.")
     ws = Path(workspace).resolve() if workspace else Path.cwd()
     if not ws.is_dir():
         _error(f"Workspace is not a directory: {ws}")
+    warning = _broad_workspace_warning(ws)
+    if warning:
+        print(f"  Warning: {warning}", file=sys.stderr)
     app = create_app(workspace=ws, run_timeout=timeout, plugins=not no_plugins)
 
     S = Style()
@@ -803,7 +895,7 @@ def _print_banner():
     print(f"{S.dim}  Computer Vision Pipeline DSL  v{_version()}{S.reset}\n")
 
 
-def _require_file(filepath, code: int = 1):
+def _require_file(filepath, code: int = 2):
     p = Path(filepath)
     if not p.exists():
         _error(f"File not found: {filepath}", code)

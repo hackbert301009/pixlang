@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import functools
 import math
-from pathlib import Path
 from typing import Any, Optional, Tuple
 
 import cv2
@@ -46,12 +45,13 @@ from .image import (
     split_alpha,
     to_float01,
     to_u8,
+    unreadable_reason,
     unwrap,
     value_max,
     wrap,
     write_image,
 )
-from .limits import check_array, check_image_file, check_iterations, check_kernel
+from .limits import check_array, check_image_file, check_iterations, check_kernel, check_live
 from .registry import CHANGES_GEOMETRY, PRESERVES_GEOMETRY, CommandRegistry, _carry_meta
 
 # Plugins in the wild do ``from pixlang.commands.builtin import _unwrap, _wrap``
@@ -86,6 +86,9 @@ GEOMETRY_CHANGING = {
 }
 
 
+MAX_TEXT_POSITION = 2 ** 31 - 1      # OpenCV takes the text origin as a C int
+
+
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
              paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = (),
              points: Optional[tuple] = None, choices: Optional[dict] = None,
@@ -113,12 +116,19 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
 def _register_io(r: CommandRegistry):
     @_command(r, "LOAD", fresh=True, paths={"path": "read"})
     def cmd_load(image, path: str):
-        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
+        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha).
+
+        The EXIF orientation tag is ignored: a photo stored sideways is loaded
+        sideways. Use ROTATE or FLIP to turn it.
+
+        Args:
+            path: image file to read (any depth, alpha is kept).
+        """
         check_image_file("LOAD", str(path))
         img = read_image(path)
         if img is None:
-            hint = "" if Path(path).exists() else " (file does not exist)"
-            raise FileNotFoundError(f"[LOAD] Could not read image: {path!r}{hint}")
+            raise FileNotFoundError(
+                f"[LOAD] Could not read image: {path!r} ({unreadable_reason(path)})")
         check_array("LOAD", *img.shape[:2], _channels(img), img.itemsize)
         return img
 
@@ -129,6 +139,9 @@ def _register_io(r: CommandRegistry):
         Depth is adapted to the format: float images are written as float
         only to .tif/.tiff/.exr/.hdr/.pfm, otherwise scaled to 8-bit;
         16-bit is kept for PNG/TIFF/PNM/JP2 and reduced to 8-bit for JPEG etc.
+
+        Args:
+            path: output file; the extension picks the format, missing folders are created.
         """
         require_image("SAVE", image)
         img, _ = unwrap(image)
@@ -155,16 +168,19 @@ def _register_geometry(r: CommandRegistry):
 
     @_command(r, "CROP", points=(("x", "y"),))
     def cmd_crop(image, x: int, y: int, w: int, h: int):
-        """CROP x y width height  — crops a rectangular region (clamped to the image).
+        """CROP x y width height  — crops the part of a rectangle that lies inside the image.
 
-        Negative x/y start outside the image and are clamped to 0 (the region
-        shrinks accordingly). width/height must be > 0. An empty region raises.
+        The result is the overlap of the rectangle with the image, so it is
+        smaller than width x height when the rectangle starts left of or above
+        the image (negative x/y) or runs past its right or bottom edge: CROP -5
+        -5 20 20 on a 60x60 image gives 15x15. width/height must be > 0. A
+        rectangle that does not overlap the image raises.
 
         Args:
-            x (px): left edge of the region; negative values are clamped to 0.
-            y (px): top edge of the region; negative values are clamped to 0.
-            w (px): width of the region; must be above 0.
-            h (px): height of the region; must be above 0.
+            x (px): left edge of the rectangle; the part left of the image is cut off.
+            y (px): top edge of the rectangle; the part above the image is cut off.
+            w (px): width of the rectangle; must be above 0, the part right of the image is cut off.
+            h (px): height of the rectangle; must be above 0, the part below the image is cut off.
         """
         require_image("CROP", image)
         img, _ = unwrap(image)
@@ -185,9 +201,9 @@ def _register_geometry(r: CommandRegistry):
         """ROTATE angle [expand]  — rotate counter-clockwise by angle degrees.
 
         Multiples of 90° use a lossless transpose (width/height swap for
-        90/270). Other angles rotate about the exact image centre; by default
-        the canvas size is kept (corners are cut off), with ``expand`` the
-        canvas grows to fit the whole rotated image.
+        90/270, also in the default mode). Other angles rotate about the exact
+        image centre; by default the canvas size is kept (corners are cut
+        off), with ``expand`` the canvas grows to fit the whole rotated image.
 
         Args:
             angle (deg): counter-clockwise rotation about the image centre.
@@ -224,7 +240,7 @@ def _register_geometry(r: CommandRegistry):
 
     @_command(r, "FLIP")
     def cmd_flip(image, axis: int):
-        """FLIP 0=vertical  1=horizontal  -1=both
+        """FLIP axis  — mirror the image: 0 top to bottom, 1 left to right, -1 both.
 
         Args:
             axis: 0 flips top to bottom, 1 left to right, -1 both.
@@ -339,9 +355,16 @@ def _register_threshold(r: CommandRegistry):
 
     @_command(r, "THRESHOLD_OTSU")
     def cmd_threshold_otsu(image):
-        """THRESHOLD_OTSU  — automatic Otsu binarisation (output uint8)."""
+        """THRESHOLD_OTSU  — automatic Otsu binarisation (output uint8).
+
+        An image with a single value has no level to split at; the mask is all 0
+        (no pixel is above the level), so an empty scene does not read as one part.
+        """
         require_image("THRESHOLD_OTSU", image)
         gray = to_u8(_ensure_gray(image))
+        if gray.min() == gray.max():
+            # OpenCV picks level 0 here, which turns every non-zero pixel on.
+            return np.zeros_like(gray)
         _, result = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         return result
 
@@ -351,7 +374,7 @@ def _register_threshold(r: CommandRegistry):
 
         Args:
             block_size (px): side of the neighbourhood the local level is taken from; odd, 3 or more (even values round up).
-            C: constant subtracted from the local weighted mean; a larger C turns fewer pixels on.
+            C: constant subtracted from the local weighted mean before comparing; a pixel is on when it is brighter than mean - C, so a larger C turns more pixels on.
         """
         require_image("ADAPTIVE_THRESHOLD", image)
         k = _odd_kernel("ADAPTIVE_THRESHOLD", block_size, minimum=3)
@@ -415,10 +438,13 @@ def _register_filters(r: CommandRegistry):
         """CANNY 50 150  — Canny edge detector (thresholds in 8-bit units, output uint8).
 
         Args:
-            low: lower hysteresis threshold, in 8-bit units; weaker edges are kept only when they touch a strong one.
+            low: lower hysteresis threshold, in 8-bit units, not above high; weaker edges are kept only when they touch a strong one.
             high: upper hysteresis threshold, in 8-bit units; edges stronger than this always count.
         """
         require_image("CANNY", image)
+        if low > high:
+            raise CommandError("CANNY", f"low ({low}) must not be above high ({high}); "
+                                        "OpenCV would swap them silently")
         gray = to_u8(_ensure_gray(image))
         return cv2.Canny(gray, low, high)
 
@@ -521,6 +547,9 @@ def _register_drawing(r: CommandRegistry):
         Supported colormaps: jet, inferno (default), plasma, hot, cool,
                              rainbow, viridis, bone
 
+        Args:
+            colormap: colour map: jet, inferno, plasma, hot, cool, rainbow, viridis or bone.
+
         Examples:
             HEATMAP
             HEATMAP jet
@@ -563,20 +592,22 @@ def _register_drawing(r: CommandRegistry):
         thickness:  int   = 2,
         font:       str   = "simplex",
     ):
-        """DRAW_TEXT "label" x y [scale] [R G B] [thickness] [font]
+        """DRAW_TEXT "label" x y [scale] [R G B] [thickness] [font]  — draw a text string on the image.
 
-        Annotate the current image with a text string at pixel position (x, y).
-        All parameters after the text are optional and positional.
+        The text starts at pixel column x with its baseline on row y. All
+        parameters after the text are optional and positional.
         Colours are given in 8-bit units and scaled for 16-bit/float images.
 
-        Parameters:
-            text       — quoted string to render
-            x, y       — top-left anchor in pixels  (default: 10 30)
-            scale      — font scale factor           (default: 1.0)
-            R G B      — colour components 0-255     (default: 255 255 255 = white)
-            thickness  — stroke width in pixels      (default: 2)
-            font       — one of: simplex (default), plain, duplex, complex,
-                         triplex, small, script
+        Args:
+            text: the string to draw.
+            x (px): left edge of the text.
+            y (px): baseline of the text: the letters are drawn above this row, descenders below it.
+            scale: font size factor; 1 gives capital letters about 21 px tall in the default font.
+            r_col: red part of the colour, 0 to 255 (scaled for 16-bit and float images).
+            g_col: green part of the colour, 0 to 255.
+            b_col: blue part of the colour, 0 to 255.
+            thickness (px): stroke width; 1 or more.
+            font: font face: simplex, plain, duplex, complex, triplex, small or script.
 
         Examples:
             DRAW_TEXT "Pass" 20 40
@@ -590,6 +621,10 @@ def _register_drawing(r: CommandRegistry):
         if font_key not in _FONT_MAP:
             valid = ", ".join(sorted(_FONT_MAP))
             raise CommandError("DRAW_TEXT", f"Unknown font '{font}'. Valid: {valid}")
+        for axis, position in (("x", x), ("y", y)):
+            if not -MAX_TEXT_POSITION <= position <= MAX_TEXT_POSITION:
+                raise CommandError("DRAW_TEXT", f"{axis} must be a whole number of pixels within "
+                                                f"+-{MAX_TEXT_POSITION}, got {position}")
         canvas = _color_canvas(img)
         colour = _color(canvas, b_col, g_col, r_col)
         canvas = _put_text(canvas, str(text), (int(x), int(y)), _FONT_MAP[font_key],
@@ -606,6 +641,9 @@ def _register_composition(r: CommandRegistry):
         Use OVERLAY / BLEND / COMPARE (or any command taking a buffer name)
         to use it later.
 
+        Args:
+            name: name the snapshot is stored under; saving again under the same name replaces it.
+
         Examples:
             CHECKPOINT
             CHECKPOINT original
@@ -615,6 +653,7 @@ def _register_composition(r: CommandRegistry):
         if _ctx is None:
             raise RuntimeError("[CHECKPOINT] No executor context available.")
         img, meta = unwrap(image)
+        check_live("CHECKPOINT", img.nbytes, (img,))
         _ctx.setdefault("checkpoints", {})[name] = (img.copy(), dict(meta))
         return image   # pass through unchanged
 
@@ -627,9 +666,9 @@ def _register_composition(r: CommandRegistry):
             result = alpha * checkpoint + (1 - alpha) * current
         The current image's depth and alpha channel are preserved.
 
-        Parameters:
-            name   — checkpoint name to blend (default: "default")
-            alpha  — weight of the checkpoint layer, 0.0–1.0 (default: 0.5)
+        Args:
+            name: name of the checkpoint blended onto the current image.
+            alpha: weight of the checkpoint layer, 0 to 1; 0.5 mixes both equally.
 
         Examples:
             OVERLAY
@@ -832,6 +871,9 @@ def _register_resize_percent(r: CommandRegistry):
         Unlike RESIZE which requires absolute pixel dimensions, RESIZE_PERCENT
         scales proportionally. Useful inside REPEAT loops.
 
+        Args:
+            pct (%): new size as a percentage of the current size; above 0, 50 halves and 200 doubles it.
+
         Examples:
             RESIZE_PERCENT 50       # half size
             RESIZE_PERCENT 200      # double size
@@ -861,6 +903,9 @@ def _register_reports(r: CommandRegistry):
         the image depth (0-255, 0-65535, or 0-1/0-255 for floats) and saves it
         as a PNG. Grayscale → single curve, BGR(A) → B/G/R curves (alpha is
         ignored). Passes the image through unchanged; parent dirs are created.
+
+        Args:
+            path: PNG file to write; missing folders are created.
 
         Examples:
             HISTOGRAM_SAVE
@@ -951,6 +996,9 @@ def _register_reports(r: CommandRegistry):
           - MAD  (mean absolute difference)
           - Pixel-level difference image is stored as checkpoint "diff"
 
+        Args:
+            checkpoint_name: name of the checkpoint the current image is compared with.
+
         Examples:
             CHECKPOINT "reference"
             <processing...>
@@ -976,13 +1024,22 @@ def _register_reports(r: CommandRegistry):
         diff_gray = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
         _ctx["checkpoints"]["diff"] = (diff_gray, {})
 
-        print(f"\n  ┌─ COMPARE vs '{checkpoint_name}' ──────────────────────┐")
-        print(f"  │  PSNR : {psnr:7.2f} dB   (∞ = identical)            │")
-        print(f"  │  MAD  : {mad:7.2f}      (0 = identical)              │")
-        print("  │  diff checkpoint saved as 'diff'                     │")
-        print("  └──────────────────────────────────────────────────────┘\n")
+        print(_boxed(f"COMPARE vs '{checkpoint_name}'", [
+            f"PSNR : {psnr:7.2f} dB   (∞ = identical)",
+            f"MAD  : {mad:7.2f}      (0 = identical)",
+            "diff checkpoint saved as 'diff'",
+        ]))
 
         return image  # passthrough
+
+
+def _boxed(title: str, lines: list) -> str:
+    """Lines in a box whose right border follows the longest line (or the title), by len()."""
+    width = max(max(len(line) for line in lines), len(title) + 1)
+    top = f"┌─ {title} " + "─" * (width - len(title) - 1) + "┐"
+    rows = [f"│ {line.ljust(width)} │" for line in lines]
+    bottom = "└" + "─" * (width + 2) + "┘"
+    return "\n" + "\n".join("  " + row for row in [top, *rows, bottom]) + "\n"
 
 
 def _register_auto_crop(r: CommandRegistry):
@@ -993,6 +1050,9 @@ def _register_auto_crop(r: CommandRegistry):
         Finds the tight bounding box around all non-zero (colour) pixels and
         crops to it, with optional padding in pixels (≥ 0). An all-black
         image is passed through unchanged.
+
+        Args:
+            padding (px): margin kept around the bounding box of the non-zero content, limited by the image edges; 0 or more.
 
         Examples:
             AUTO_CROP
@@ -1037,6 +1097,11 @@ def _register_blend(r: CommandRegistry):
             add        — additive blend (clamps at full scale)
             lighten    — max per-pixel value
             darken     — min per-pixel value
+
+        Args:
+            checkpoint_name: name of the checkpoint blended onto the current image.
+            alpha: weight of the checkpoint layer, 0 to 1; difference ignores it.
+            mode: compositing mode: normal, difference, multiply, screen, add, lighten or darken.
 
         Examples:
             BLEND "original" 0.5

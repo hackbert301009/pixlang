@@ -77,3 +77,17 @@ def test_user_funcs_and_variables_are_not_flagged(workdir, capsys):
         'LOAD "in.png"\nFUNC SHRINK\n  RESIZE 4 4\nENDFUNC\nSHRINK\nSAVE "out.png"\n')
     cli.main(["run", "p.pxl"])
     assert cv2.imread(str(workdir / "out.png")).shape[:2] == (4, 4)
+
+
+def test_wrong_argument_count_is_reported_before_the_first_command_runs(workdir, capsys):
+    (workdir / "p.pxl").write_text('LOAD "missing.png"\nBLUR 3 5\n')
+    assert fails("run", "p.pxl") == 2
+    err = capsys.readouterr().err
+    assert "p.pxl:2:1" in err and "BLUR expects" in err
+    assert "missing.png" not in err
+
+
+def test_unknown_named_argument_is_reported_before_execution(workdir, capsys):
+    (workdir / "p.pxl").write_text('LOAD "missing.png"\nBLUR ksiz=3\n')
+    assert fails("run", "p.pxl") == 2
+    assert "missing.png" not in capsys.readouterr().err

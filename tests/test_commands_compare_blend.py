@@ -104,6 +104,16 @@ class TestCompare:
         out_img, _ = unwrap(result)
         assert out_img.shape == img.shape
 
+    @pytest.mark.parametrize("name", ["ref", "a_much_longer_checkpoint_name_than_the_box_was_sized_for"])
+    def test_compare_box_has_one_width_on_every_line(self, reg, capsys, name):
+        img = bgr(40, 40)
+        ctx = self._make_ctx(img.copy())
+        ctx["checkpoints"][name] = (img.copy(), {})
+        reg.get("COMPARE")(img, name, _ctx=ctx)
+        box = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+        assert len(box) == 5
+        assert len({len(line) for line in box}) == 1, box
+
     def test_compare_missing_checkpoint_raises(self, reg):
         ctx = {"checkpoints": {}, "vars": {}}
         fn  = reg.get("COMPARE")

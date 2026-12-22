@@ -145,8 +145,8 @@ typo of a variable.
 
 Outside `ASSERT` a bare `contour_count` or `width` is just the string
 `"contour_count"`, so `SET n contour_count` stores text. Read image
-properties with `_.width`, `_.height`, `_.channels`, `_.depth`, `_.ndim`,
-`_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
+properties with `_.width`, `_.height`, `_.channels` (samples per pixel),
+`_.depth` (bits per sample: 8, 16, 32 or 64), `_.ndim`, `_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
 warns (PX013) when a `SET` value is a bare property or command name.
 
 **Fixed-choice parameters.** A parameter that accepts a closed set of words
@@ -373,7 +373,10 @@ END
   region, so it cannot run inside the rotated FRAME of line 12 (angle 30). Level
   the picture with ROTATE first, or put the command outside the FRAME. Commands
   that follow it: ...`) and the linter reports it before the run (PX021) when
-  the angles are constants. Nothing is silently approximated: there is no
+  the angles are constants, also in a `FUNC` of the same file that is called from
+  the frame. An angle that is a variable (`angle=$a`) or a `FUNC` imported from
+  another file is not followed by the linter, which cannot know the value; the
+  run refuses the command. Nothing is silently approximated: there is no
   bounding box and no rounding of the rectangle to the pixel grid. Positions
   of whole-pixel parameters (`DRAW_TEXT x y`) take the turned position rounded
   to the nearest pixel, halves up. A command with positions that has no
@@ -385,6 +388,10 @@ END
   `$cal_y1`, `$cal_x2` and `$cal_y2` are the image positions of the two edges, in
   the middle of the region, so they can be drawn or used as the origin of the
   next block. `$cal_dist` is the distance along the scan axis whatever the angle.
+  Inside a rotated frame `$cal_pos1` and `$cal_pos2` are projections on that
+  scan axis, which may run against the image axis: for `angle=180` a bar at
+  y 180 to 220 gives `cal_pos` -220 and -180. Use `$cal_x1`, `$cal_y1`,
+  `$cal_x2`, `$cal_y2` for positions and `$cal_dist` or `$cal_dist_mm` for sizes.
 * **The region must stay inside the image**: a turned `CALIPER` region with a
   corner outside is an error that names the frame and its angle.
 * **Angles that cancel** (`angle=30` inside `angle=-30`) are no rotation, and
@@ -438,6 +445,34 @@ The editor draws a `FRAME` as a block like `ROI`, and its debugger lists the
 active origins under Variables, "Coordinate frame". A complete example that
 finds a mark in four pictures and measures a bar with one caliper is
 `examples/v05/fixture.pxl`.
+
+### Where relative paths point
+
+`pixlang run` and `pixlang batch` use two bases, so run a pipeline from the
+folder its paths are written for:
+
+| Path | Relative to |
+|---|---|
+| `LOAD`, `SAVE`, `SAVE_EACH`, `HISTOGRAM_SAVE`, `FIND_TEMPLATE`, `INFER` and the other file arguments of commands | the current working directory |
+| `LOAD_GLOB` | the folder of the pipeline file given on the command line |
+| `INCLUDE`, `IMPORT`, `FROM` | the folder of the file that contains the statement (`IMPORT` also searches `[link] search_paths`) |
+
+So `pixlang run sub/p.pxl` with `LOAD "img/a.jpg"` reads `./img/a.jpg`, while
+`LOAD_GLOB "img/*.jpg"` in the same file reads `sub/img/`.
+
+The editor resolves every one of them against the folder of the opened file
+instead. A read that finds nothing there is tried again in the workspace
+folder. The bundled examples read from the folder that holds `examples/`, and
+their output goes into the workspace.
+
+### Image geometry notes
+
+* `ROTATE 90` and `ROTATE 270` swap width and height in the default `crop`
+  mode too (a 400x300 image becomes 300x400): they are a lossless transpose,
+  and only other angles keep the canvas size.
+* `LOAD` ignores the EXIF orientation tag. A photo saved sideways with the
+  tag "rotate 90" arrives as stored, so a viewer or `cv2.imread` may show it
+  turned differently; fix it with `ROTATE` or `FLIP` where the camera is known.
 
 ## 5. Control flow
 
@@ -506,8 +541,13 @@ GRID 2 rows=6
 * A default is a **constant expression**: literals and arithmetic of
   literals (`rows=4`, `scale=2 * 0.5`, `mode="fast"`). It cannot read a
   variable, a buffer or another function, so it means the same in every call
-  and scope; the parser rejects anything else. It is evaluated at each call that
-  leaves the parameter out.
+  and scope; the parser rejects anything else, `&` and `*` (the address and
+  dereference operators, so `2**3` is not a power) included. It is evaluated
+  at each call that leaves the parameter out, and once when the program
+  starts, so a default that cannot be computed (`b=1/0`) fails at its `FUNC`
+  line (`default for parameter b of f: division by zero`) whether or not it
+  is called. A trailing comma in the parameter list (`FUNC f(a,)`) is a syntax
+  error.
 * Parameters with defaults come last: a parameter without one after a
   parameter with one is a syntax error.
 * Calling with too few arguments names the missing parameter
@@ -590,6 +630,7 @@ including file, as before.
 | LNK016 | error    | more than 200 `IMPORT` / `FROM` statements in one file |
 | LNK017 | error    | more than 2000 files linked in one program |
 | LNK018 | error    | import or INCLUDE chain nested more than 100 files deep |
+| LNK019 | error    | a linked file (`IMPORT`, `INCLUDE`, the entry file) larger than 2 MiB |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
@@ -654,11 +695,11 @@ live view. Stores convert with a C-style cast: **integer stores wrap around**
 
 ### Attributes
 
-`width height channels dtype nbytes stride itemsize size ndim shape addr`.
+`width height channels depth dtype nbytes stride itemsize size ndim shape addr`.
 `stride` is bytes per row (of the parent for views), `itemsize` bytes per
 element, `size` the element count, `addr` the address of the first byte
 (stable while the buffer lives, for display). Pointers also have `offset`
-(bytes from the start of the base buffer).
+(bytes from the start of the base buffer). `channels` is the samples per pixel and `depth` the bits per sample (`itemsize * 8`).
 
 ### Pointers
 
@@ -764,10 +805,12 @@ error that names the limit:
 | Limit | Value | Applies to |
 |---|---|---|
 | Image size | 64 Mpx / 512 MiB (lower in the editor) | `LOAD`, `RESIZE`, `PAD`, `ALLOC`, ... |
+| Buffer size | the same limits, applied to what `CAST`, `copy`, arithmetic on buffers and the other buffer functions make | expressions (`CAST(big, f64)`, `a * b`) |
+| Live buffers | 2048 MiB per run (512 MiB in the editor): every buffer, array variable, the current image and the temporaries of the expression being evaluated, together | `ALLOC`, `BUF`, `CHECKPOINT`, `SET x CAST(...)`, expressions; the error says the live buffers would hold N MiB and to `FREE` what is no longer needed |
 | Kernel side | `min(255, 2*max(width, height)+1)` of the image | `BLUR`, `MEDIAN_BLUR`, `ADAPTIVE_THRESHOLD` (block size), `DILATE`, `ERODE`, `MORPH`, `FILTER2D` |
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
-| Linked files | 2000, and 200 imports per file | `IMPORT`, `FROM` (LNK016, LNK017) |
+| Linked files | 2000, 200 imports per file, 2 MiB per file | `IMPORT`, `FROM`, `INCLUDE` (LNK016, LNK017, LNK019) |
 
 A value above a limit is an error, never silently clamped.
 
@@ -776,7 +819,7 @@ A value above a limit is an error, never silently clamped.
 | Rule | Severity | Checks |
 |------|----------|--------|
 | PX000 | warning | a rule crashed (reported instead of hidden) |
-| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE` or `INCLUDE` |
+| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` or a call of a user `FUNC` |
 | PX002 | warning | no `SAVE` / `SAVE_EACH` |
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
 | PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
@@ -784,7 +827,7 @@ A value above a limit is an error, never silently clamped.
 | PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
-| PX009 | info | empty pipeline |
+| PX009 | info | empty pipeline (PX002 is reported for it as well) |
 | PX010 | info | `THRESHOLD` on an image that may still be colour (a `LOAD` cannot be known to be gray, so this is a hint; anything that makes the image gray ends it) |
 | PX011 | error | unknown command |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |
@@ -793,10 +836,10 @@ A value above a limit is an error, never silently clamped.
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
 | PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |
-| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments, also of a `FUNC` called inside an expression (`SET a area()`) and, when linting a file, of a `FUNC` imported from another file |
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
-| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0 (section 4) |
+| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0, also in a `FUNC` of the same file called from there; a variable angle and imported `FUNC`s are not checked (section 4) |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -832,12 +875,19 @@ found, so using `$det_best_x` and its siblings in arithmetic needs a read of
 `$det_count` (or of the prefix you gave it) after the call. A later call of the same command ends the
 range that is searched.
 
-`pixlang run` and `pixlang batch` apply the PX011 and linker error checks
-before executing (after loading plugins); `--no-preflight` skips them.
+`pixlang run` and `pixlang batch` apply the PX011, PX017 (argument count and
+names) and linker error checks before executing (after loading plugins); `--no-preflight` skips them.
 `pixlang lint` and `pixlang validate` accept `--var key=value` (repeatable, as
 for `run`); PX005 treats those variables and the `[variables]` of
-`pixlang.toml` as defined. `[lint] ignore = [...]` is honoured when a file path is known
+`pixlang.toml` as defined. `pixlang watch` lints with its `--var` variables too.
+`[lint] ignore = [...]` is honoured when a file path is known
 (`Linter.lint(pipeline, path=...)` / `lint_file`).
+`pixlang lint` and `pixlang watch` load plugins by the rules of `run`
+(entry-points always, local and directory plugins with `--trust-plugins` or
+`[plugins] trust_local = true`; `lint` also takes `--no-plugins`). While a
+plugin file exists but is not trusted, an unknown command is reported by PX011
+as a warning that names the file instead of an error, because the file may be
+the one that defines it.
 
 ## 12. Configuration (`pixlang.toml`)
 
@@ -847,7 +897,14 @@ for `run`); PX005 treats those variables and the `[variables]` of
 [lint]       ignore = ["PX006"]
 [link]       search_paths = ["lib"] # relative to the toml file
 [run]        max_loop_iterations = 1000000
+[defaults]   plugins = true         # false: load no plugins
+[plugins]    trust_local = false    # true: load <stem>.plugins.py and the plugin directory
 ```
+
+Keys that are not listed here are ignored. There is no `[defaults] lint` or
+`[batch] output_dir`: switch the lint of `watch` off with `--no-lint` and the
+check before `run` with `--no-preflight`; `SAVE_EACH` paths are relative to
+the current directory.
 
 Uses `tomllib` (3.11+), `tomli` when installed, else a built-in reader that
 handles tables, strings, numbers, booleans, arrays and trailing comments.
@@ -909,7 +966,7 @@ THRESHOLD_OTSU
 BLOBS 50                      # ignore anything under 50 px
 ASSERT blobs_n == 6 "expected six parts"
 SORT_BLOBS x                  # slot 0 is the leftmost blob
-SET first_width blobs[0, 3]
+SET first_width blobs[0, 2]
 DRAW_BLOBS
 ```
 
@@ -920,6 +977,8 @@ DRAW_BLOBS
   pixels foreground instead. A grayscale or colour image with several non-zero
   levels is rejected with a pointer to `THRESHOLD` / `THRESHOLD_OTSU`: an
   automatic Otsu level would silently change results with the lighting.
+  `THRESHOLD_OTSU` of an image with a single value (an empty scene) gives an
+  all-0 mask, so `blobs_n` is 0, not one blob the size of the frame.
   Colour and BGRA masks are reduced to gray first (alpha is ignored).
 * `min_area` and `max_area` are inclusive and in **pixels**; `max_area=0` means
   no upper limit. `connectivity` is 4 or 8 (diagonal pixels touch).
@@ -1066,8 +1125,9 @@ pixels: the image x for `direction=h`, the image y for `v`. `cal_x1`, `cal_y1`
 and `cal_x2`, `cal_y2` are the same two edges as image positions, taken in the
 middle of the region across the scan, and are NaN when the edge is missing. In a
 rotated `FRAME` (section 4) the region and its axes turn with the frame and
-`cal_pos` is the coordinate along the turned scan axis; the two points are what
-to draw or chain. On synthetic bars the width in a rotated frame is within 0.03
+`cal_pos` is the coordinate along the turned scan axis (negative for `angle=180`
+or 90, where the axis runs against the image's); the two points are what to
+draw or chain, and `cal_dist` what to check. On synthetic bars the width in a rotated frame is within 0.03
 px at random angles, 0.08 px worst case (45 degrees), also with noise of 2 and 5
 gray levels. On clean synthetic edges
 the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
@@ -1080,6 +1140,14 @@ non-zero level) is an error that points at `THRESHOLD` / `THRESHOLD_OTSU`
 `rect_angle` is the direction of the long side; for
 a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
 rotation that levels it. The circle radius is that of the pixel edge.
+
+`FIT_RECT` encloses the staircase of a tilted edge, so a tilted bar comes out
+wider than it is: a 200 x 40.25 px bar (drawn eight times larger and averaged
+down, threshold 127) measures `rect_h` 40.0 at 0 degrees, 41.5 at 5, 41.6 at
+15, 41.7 at 25 and 41.0 at 45 degrees, and `rect_w` up to 1.4 px too long. Use
+`FIT_RECT` for position and angle, and measure sizes with `CALIPER` in a
+`FRAME` turned by `rect_angle` (section 4): on the same bars it reads 40.32 to
+40.38 px.
 
 **FIND_TEMPLATE** (`min_score` must be between -1 and 1) matches translation only, on gray, with normalised
 cross-correlation (brightness and contrast changes do not matter).
@@ -1103,8 +1171,8 @@ A complete example is `examples/v05/measure_width.pxl`.
 ## 17. ML inference
 
 Commands in the `ML` category run an ONNX model on the current image and work
-with what it found. They need the optional dependency (`pip install
-"pixlang[ml]"`, which installs onnxruntime); without it `INFER` stops with
+with what it found. They need the optional dependency (the `ml` extra, `pip install -e ".[ml]"`
+in a checkout, or `pip install onnxruntime`); without it `INFER` stops with
 `onnxruntime is not installed` and the other commands still work on detections
 that are already there.
 
@@ -1135,11 +1203,13 @@ in its message) and the label is `""`; the linter (PX016) wants you to rule
 this out with `$det_count` before using the box in arithmetic.
 
 `CLASSIFY_TO_VARS` is the same for a classifier model, whose output is a score
-vector: `INFER model conf iou labels` reads it as `classification` (softmax
-applied unless the scores already sum to 1; the class names come from the
-labels file, else `class_<id>`), and the command turns the best three into
+vector: `INFER model conf iou labels` reads it as `classification` (scores
+inside 0..1 are kept as they are, so sigmoid and quantised probabilities stay
+what the model said; any score outside 0..1 makes the vector logits and
+applies a softmax; the class names come from the labels file, else
+`class_<id>`), and the command turns the best three into
 variables. `{prefix}_label` is the name of the best class, `{prefix}_conf` its
-probability and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
+confidence (a probability for softmax output) and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
 and `{prefix}_3_*` are the best, second and third (rank 1 repeats the best).
 A rank the model cannot fill (a two-class model has no third) and scores that are
 not numbers give an empty label and NaN for `conf` and `index`, never `-1`, so
@@ -1174,7 +1244,7 @@ limit.
 | `[1, 4+N, M]` or `[1, M, 4+N]` | YOLOv8 / v11: centre x, y, width, height, then one score per class |
 | `[1, M, 5+N]` | YOLOv5: confidence is objectness times class score |
 | `[1, M, 6]`, `[M, 6]` | already suppressed: x1, y1, x2, y2, score, class |
-| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`, softmax applied unless the scores already sum to 1 |
+| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`; scores inside 0..1 are kept, any score outside it gets a softmax; a model with one class is a classifier too |
 
 Boxes given as 0..1 fractions are scaled to the model input. Candidates under
 `conf` are dropped, the best 3000 go to class-wise non-maximum suppression at
@@ -1190,8 +1260,11 @@ found. An output that is not recognised yields no detections and a `note` in
 `inference` instead of an error. Exported detectors that rescale boxes to the
 original image themselves are not supported.
 
-Class names come from the labels file (one per line), else the COCO names for
-an 80-class model, else `class_<id>`.
+Class names come from the labels file (one per line, UTF-8 with or without a
+byte order mark), else the COCO names for an 80-class model, else `class_<id>`.
+Blank lines at the end are ignored; a blank line in the middle is an error that
+names the line, because it would take a class number and show up as an empty
+label.
 
 ### Metadata
 
@@ -1230,7 +1303,7 @@ finds none. That makes tiling easy: run the model on each region and
 The model and labels paths are file paths; the editor only reads them from its
 workspace. A model is loaded once per run and reused by `REPEAT`, `FOR` and
 every image of a batch; it is loaded again when the file changes. No model is
-shipped with PixLang. `python scripts/make_demo_onnx.py models/demo.onnx`
+shipped with PixLang. `python scripts/make_demo_onnx.py models/demo_detector.onnx`
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
 

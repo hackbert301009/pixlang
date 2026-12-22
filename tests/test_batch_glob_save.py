@@ -147,3 +147,11 @@ class TestBatch:
         results  = runner.run()
         assert results["total"] == 1
         assert results["ok"]    == 1
+
+
+def test_save_each_without_a_batch_file_is_an_error(tmp_path, reg, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    ctx = {"vars": {}, "verbose": False}
+    with pytest.raises(RuntimeError, match=r"SAVE_EACH.*LOAD_GLOB.*SAVE"):
+        reg.get("SAVE_EACH")(bgr(10, 10), "out/{stem}.png", _ctx=ctx)
+    assert not (tmp_path / "out").exists()

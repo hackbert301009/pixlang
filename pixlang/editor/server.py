@@ -98,11 +98,14 @@ log = logging.getLogger(__name__)
 _default_app: Flask | None = None
 
 STATIC_DIR     = Path(__file__).parent / "static"
-EXAMPLES_DIR   = Path(__file__).parent.parent.parent / "examples"
+# One file for every workspace and every editor instance: the last save wins. The bundled page
+# does not call /api/workspace/*; they exist for embedders that want a place to keep UI state.
 WORKSPACE_FILE = Path.home() / ".pixlang_editor_workspace.json"
 
-if not EXAMPLES_DIR.exists():
-    EXAMPLES_DIR = Path.cwd() / "examples"
+PACKAGED_EXAMPLES = Path(__file__).parent.parent / "examples"      # copied in by setup.py
+CHECKOUT_EXAMPLES = Path(__file__).parent.parent.parent / "examples"
+# An editable install has no packaged copy; the checkout's examples/ is the source of truth.
+EXAMPLES_DIR = PACKAGED_EXAMPLES if PACKAGED_EXAMPLES.is_dir() else CHECKOUT_EXAMPLES
 
 SAMPLE_IMAGE = EXAMPLES_DIR / "sample.jpg"
 

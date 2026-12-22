@@ -1,7 +1,7 @@
-# PixLang v0.4 — Reusable Sub-Pipeline
+# Include fragment, used by include_demo.pxl: reusable detection pre-processing
 # File: examples/preprocess.pxl
 #
-# This pipeline is designed to be INCLUDEd from other pipelines.
+# Not a pipeline of its own: it has no LOAD, so it only runs INCLUDEd from another one.
 # It receives whatever image is currently loaded and applies
 # standard preprocessing for object detection.
 #

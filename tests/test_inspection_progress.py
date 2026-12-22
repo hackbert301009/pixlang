@@ -161,3 +161,36 @@ def test_quiet_lists_only_the_images_that_did_not_match(tmp_path, bars, capsys):
     out = capsys.readouterr().out
     assert "pass/bar_00_w59.png" not in out
     assert "fail/bar_00_w48.png" in out and "9 images: 5 as expected" in out
+
+
+def test_live_line_fits_the_terminal_that_shows_it_not_the_redirected_stdout(tmp_path):
+    import fcntl
+    import struct
+    import termios
+    columns = 40
+    data = make_bars(tmp_path / "d")
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
+    env = {k: v for k, v in os.environ.items() if k != "COLUMNS"}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "pixlang.cli", "test", str(BAR_PIPELINE), "--dataset", str(data)],
+        stdout=subprocess.PIPE, stderr=slave, cwd=ROOT, env=env)
+    os.close(slave)
+    chunks = []
+    while True:
+        ready, _, _ = select.select([master], [], [], 30)
+        if not ready:
+            break
+        try:
+            data_read = os.read(master, 4096)
+        except OSError:
+            break
+        if not data_read:
+            break
+        chunks.append(data_read)
+    os.close(master)
+    proc.communicate(timeout=30)
+    assert proc.returncode == 0
+    drawn = [part.replace("\x1b[K", "") for part in b"".join(chunks).decode().split("\r") if "[" in part]
+    progress_lines = [part for part in drawn if part.startswith("[")]
+    assert progress_lines and max(len(part) for part in progress_lines) < columns

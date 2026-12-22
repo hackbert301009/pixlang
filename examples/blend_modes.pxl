@@ -1,6 +1,6 @@
-# PixLang v0.4 — BLEND Modes Showcase
+# BLEND modes: difference, screen and multiply
 #
-# Demonstrates all 7 BLEND compositing modes.
+# Shows three of the BLEND modes (normal, add, lighten and darken also exist).
 # Each mode is applied and saved as a separate file for comparison.
 #
 # Run: pixlang run examples/blend_modes.pxl --verbose

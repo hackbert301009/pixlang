@@ -3,8 +3,21 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
+  # Pull requests cover every other branch; "push on every branch" ran each PR commit twice.
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # A browser costs a download and a few minutes, so only the job below that installs one requires it.
+  PIXLANG_REQUIRE_BROWSER: "0"
+  NO_COLOR: "1"
 
 jobs:
   test:
@@ -15,6 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        include:
+          # One version runs the editor tests in Chromium; the page does not depend on the Python version.
+          - python-version: "3.12"
+            browser: true
 
     steps:
       - uses: actions/checkout@v4
@@ -23,16 +40,34 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev,editor]"
 
+      - name: Cache Chromium
+        if: matrix.browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
+
+      - name: Install Chromium
+        if: matrix.browser
+        run: python -m playwright install --with-deps chromium
+
       - name: Run tests
         env:
-          NO_COLOR: "1"
+          PIXLANG_REQUIRE_BROWSER: ${{ matrix.browser && '1' || '0' }}
         run: pytest --cov=pixlang --cov-report=xml
+
+      - name: Fail if the tests left files behind
+        run: |
+          status="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$status" ]; then echo "$status"; exit 1; fi
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
@@ -40,13 +75,56 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
+  lowest-versions:
+    name: Test oldest supported dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the lowest version each requirement allows
+        run: |
+          python -m pip install --upgrade pip uv
+          uv venv .venv-lowest
+          uv pip install --python .venv-lowest/bin/python --resolution lowest-direct -e ".[dev,editor]"
+          .venv-lowest/bin/python -c "import cv2, numpy; print('OpenCV', cv2.__version__, 'NumPy', numpy.__version__)"
+      - name: Run tests
+        run: .venv-lowest/bin/python -m pytest
+
+  package:
+    name: Build and install the package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build --outdir dist
+          twine check --strict dist/*
+      # Installs the wheel into clean environments: without extras (clear messages for what is
+      # missing), then with [editor] (starts the editor and requests its page, scripts and examples).
+      - name: Check contents and install
+        run: python scripts/check_package.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install "ruff==0.16.8"
-      - run: ruff check pixlang tests
+      - run: ruff check pixlang tests scripts

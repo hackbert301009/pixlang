@@ -91,3 +91,19 @@ def test_a_complete_run_says_so_in_json(bars, tmp_path, capsys):
 def test_cli_rejects_a_limit_below_one(bars, capsys):
     assert invoke(BAR_PIPELINE, "--dataset", bars, "--max-failures", "0") == 2
     assert "--max-failures" in capsys.readouterr().err
+
+
+def test_the_csv_report_marks_every_row_of_a_cut_short_run(tmp_path, bars, lenient):
+    import csv
+    report = tmp_path / "r.csv"
+    assert invoke(lenient, "--dataset", bars, "--max-failures", 2, "--report", report) == 1
+    rows = list(csv.DictReader(report.read_text().splitlines()))
+    assert len(rows) == 7 and {row["complete"] for row in rows} == {"false"}
+
+
+def test_the_csv_report_of_a_full_run_says_complete(tmp_path, bars):
+    import csv
+    report = tmp_path / "r.csv"
+    assert invoke(BAR_PIPELINE, "--dataset", bars, "--report", report) == 0
+    rows = list(csv.DictReader(report.read_text().splitlines()))
+    assert {row["complete"] for row in rows} == {"true"}

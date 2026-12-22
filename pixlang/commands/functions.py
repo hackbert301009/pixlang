@@ -19,7 +19,7 @@ import numpy as np
 from pixlang.display import short_repr
 from pixlang.memory import dtype_of, to_python
 
-from .limits import check_array
+from .limits import check_array, check_result
 
 
 def _num(v: Any, fn: str) -> Any:
@@ -28,7 +28,28 @@ def _num(v: Any, fn: str) -> Any:
     return v
 
 
+def _guard(fn: str, arrays, itemsize: int = 0, wider: bool = False) -> None:
+    """Check the buffer an element-wise function is about to make before it is made.
+
+    The result has the broadcast shape of *arrays* and their widest item, or
+    *itemsize* when the function says so; ``wider`` is for functions that turn
+    integers into float64 (sqrt, floor, ...).
+    """
+    buffers = [a for a in arrays if isinstance(a, np.ndarray)]
+    if not buffers:
+        return
+    try:
+        count = math.prod(np.broadcast_shapes(*[a.shape for a in buffers]))
+    except ValueError:
+        return          # the function itself reports the shape mismatch
+    widest = itemsize or max(a.itemsize for a in buffers)
+    if wider and any(a.dtype.kind in "biu" for a in buffers):
+        widest = max(widest, np.dtype(np.float64).itemsize)
+    check_result(fn, count, widest, buffers)
+
+
 def _min(*args):
+    _guard("min", args)
     if len(args) == 1:
         a = args[0]
         if isinstance(a, np.ndarray):
@@ -43,6 +64,7 @@ def _min(*args):
 
 
 def _max(*args):
+    _guard("max", args)
     if len(args) == 1:
         a = args[0]
         if isinstance(a, np.ndarray):
@@ -58,6 +80,7 @@ def _max(*args):
 
 def _clamp(v, lo, hi):
     if isinstance(v, np.ndarray):
+        _guard("clamp", (v, lo, hi))
         return np.clip(v, lo, hi).astype(v.dtype)
     return max(lo, min(v, hi))
 
@@ -92,6 +115,7 @@ ROUND_MAX_DIGITS = 400
 
 
 def _round(v, ndigits=0):
+    _guard("round", (v,), wider=True)
     n = int(ndigits)
     if abs(n) > ROUND_MAX_DIGITS:
         raise ValueError(f"round(): ndigits must be between -{ROUND_MAX_DIGITS} and "
@@ -102,15 +126,18 @@ def _round(v, ndigits=0):
 
 
 def _floor(v):
+    _guard("floor", (v,), wider=True)
     return np.floor(v) if isinstance(v, np.ndarray) else math.floor(_num(v, "floor"))
 
 
 def _ceil(v):
+    _guard("ceil", (v,), wider=True)
     return np.ceil(v) if isinstance(v, np.ndarray) else math.ceil(_num(v, "ceil"))
 
 
 def _sqrt(v):
     if isinstance(v, np.ndarray):
+        _guard("sqrt", (v,), wider=True)
         return np.sqrt(v)
     v = _num(v, "sqrt")
     if v < 0:
@@ -119,6 +146,7 @@ def _sqrt(v):
 
 
 def _abs(v):
+    _guard("abs", (v,))
     return np.abs(v) if isinstance(v, np.ndarray) else abs(_num(v, "abs"))
 
 
@@ -148,7 +176,10 @@ def _all(v):
 
 
 def _copy(v):
-    return v.copy() if isinstance(v, np.ndarray) else v
+    if not isinstance(v, np.ndarray):
+        return v
+    check_result("copy", v.size, v.itemsize, (v,))
+    return v.copy()
 
 
 def _cast(v, dt):
@@ -156,6 +187,7 @@ def _cast(v, dt):
     # unlike commands.image.cast which rounds and saturates pixel values.
     target = dtype_of(dt)
     if isinstance(v, np.ndarray):
+        check_result("CAST", v.size, target.itemsize, (v,))
         with np.errstate(all="ignore"):
             return v.astype(target, casting="unsafe")
     with np.errstate(all="ignore"):

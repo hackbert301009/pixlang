@@ -29,7 +29,8 @@ FULL_MAX_SIDE      = 4096                   # /api/result full-size cap
 THUMB_MAX_SIDE     = 160
 RESULT_CACHE_RUNS  = 3
 RESULT_CACHE_BYTES = 192 * 1024 * 1024
-EDITOR_LIMITS      = ArrayLimits(max_pixels=32_000_000, max_bytes=256 * 1024 * 1024)
+EDITOR_LIMITS      = ArrayLimits(max_pixels=32_000_000, max_bytes=256 * 1024 * 1024,
+                                 max_total_bytes=512 * 1024 * 1024)
 DEFAULT_TIMEOUT_S  = 30.0
 
 

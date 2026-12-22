@@ -402,6 +402,12 @@ class TestStepping:
         assert [f["name"] for f in snap["stack"]] == ["area(w=5, h=6)", "main"]
         assert names(snap["variables"]["frames"][0])["h"]["value"] == "6"
 
+    def test_string_defaults_are_quoted_in_the_stack_like_in_the_variables_view(self, client):
+        code = 'FUNC tag(w, label="x y")\n    SET r $w\n    RETURN $r\nENDFUNC\nSET a tag(5)\n'
+        snap = start(client, code, breakpoints=[2])
+        assert [f["name"] for f in snap["stack"]] == ['tag(w=5, label="x y")', "main"]
+        assert names(snap["variables"]["frames"][0])["label"]["value"] == '"x y"'
+
     def test_step_out_returns_to_caller(self, client):
         snap = start(client, FUNC_CODE, breakpoints=[2])
         assert [f["name"] for f in snap["stack"]] == ["add_two(n=1)", "main"]
@@ -892,6 +898,36 @@ class TestDebugExecutor:
         with pytest.raises(PixRuntimeError):
             ex.evaluate(dbgmod.parse_safe_expression("$nope + 1"))
         assert ex.error_frames is None                 # probing must not look like a crash
+
+    @pytest.mark.parametrize("expr, expected", [
+        ("sum(CAST(big, f64))", 112.0), ("SIZEOF(u8)", 1), ("SIZEOF(F32)", 4),
+        ("sum(CAST(big, u16) * 300)", 33600),
+    ])
+    def test_watch_expressions_take_bare_dtype_words_like_the_pipeline(self, expr, expected):
+        from pixlang.commands import registry
+        from pixlang.parser import parse
+        ex = dbgmod.DebugExecutor(registry, session=_Recorder())
+        ex.run(parse("ALLOC big 4 4 1 u8 7\n"))
+        assert ex.evaluate(dbgmod.parse_safe_expression(expr)) == expected
+
+    def test_a_bare_word_that_is_no_dtype_is_still_undefined(self):
+        from pixlang.commands import registry
+        from pixlang.parser import parse
+        ex = dbgmod.DebugExecutor(registry, session=_Recorder())
+        ex.run(parse("SET a 1\n"))
+        with pytest.raises(dbgmod.WatchError, match="'f65' is not defined here"):
+            ex.evaluate(dbgmod.parse_safe_expression("SIZEOF(f65)"))
+
+    def test_a_watch_cannot_build_arrays_past_the_run_budget(self):
+        from pixlang.commands import registry
+        from pixlang.commands.limits import ArrayLimits
+        from pixlang.parser import parse
+        limits = ArrayLimits(max_pixels=10_000, max_bytes=20_000, max_total_bytes=24_000)
+        ex = dbgmod.DebugExecutor(registry, session=_Recorder(), array_limits=limits)
+        ex.run(parse("ALLOC big 40 40 1 u8 1\n"))
+        assert ex.evaluate(dbgmod.parse_safe_expression("sum(CAST(big, f32))")) == 1600
+        with pytest.raises(Exception, match="per run"):
+            ex.evaluate(dbgmod.parse_safe_expression("sum(CAST(big, f64) * CAST(big, f64))"))
 
     def test_capturing_executor_unchanged(self):
         from pixlang.commands import registry

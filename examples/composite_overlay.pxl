@@ -1,4 +1,4 @@
-# PixLang v0.2 — Composite Overlay Pipeline
+# Composite overlay: boxes blended with the colour original; STAMP_VERSION is a local plugin (needs --trust-plugins)
 #
 # Demonstrates CHECKPOINT + OVERLAY:
 #   1. Save the original colour image as a checkpoint
@@ -27,7 +27,7 @@ DILATE 3 2
 FIND_CONTOURS
 DRAW_BOUNDING_BOXES
 
-# ── Blend: 30% annotation layer + 70% original colour ──
+# ── Blend: OVERLAY weights the checkpoint, so 30% original colour + 70% annotation layer ──
 OVERLAY "original_color" 0.3
 
 # ── Annotate the final composite ──

@@ -22,7 +22,7 @@ from pixlang.commands.templates import (
     refuse_collisions,
     render_template,
 )
-from pixlang.display import escape_controls
+from pixlang.display import escape_controls, escape_name
 from pixlang.executor.reports import format_operands, report_for
 from pixlang.executor.results import RunReport, Verdict, enforce_required_checks, exit_code
 
@@ -243,7 +243,7 @@ class BatchRunner:
 
     @staticmethod
     def _file_line(report: RunReport, label: str, st) -> str:
-        label = escape_controls(label)
+        label = escape_name(label)
         if report.verdict is Verdict.PASS:
             note = "" if report.checks_evaluated else f"  {st.yellow}(no check evaluated){st.reset}"
             return f"  {st.green}✓{st.reset}  PASS   {label}{note}"

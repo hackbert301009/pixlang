@@ -13,7 +13,6 @@ image; results go to variables (``ctx["vars"]``) and typed buffers
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Any, Iterable, Optional
 
 import cv2
@@ -26,7 +25,7 @@ from .builtin import CATEGORIES, _command, _ensure_gray_raw
 from .cancel import check_cancel
 from .errors import CommandError
 from .frames import FRAME_KEY, Frame
-from .image import read_image, require_image, unwrap, value_max
+from .image import read_image, require_image, unreadable_reason, unwrap, value_max
 from .limits import check_array, check_image_file
 
 CATEGORIES.update({
@@ -413,6 +412,11 @@ def register(r):
         x axis towards the y axis (clockwise on screen). `ROTATE $rect_angle
         expand` therefore levels the part. For a square (sides within
         0.5 px) the angle is folded into (-45, 45].
+
+        The rectangle encloses the staircase of a tilted edge, so a tilted bar
+        reads wider and longer than it is (about 1.5 px for a 40 px bar at 25
+        degrees). Use it for position and angle; for sizes put CALIPER in a
+        FRAME turned by $rect_angle.
         """
         v = _vars("FIT_RECT", _ctx)
         contour = _largest_blob("FIT_RECT", image)
@@ -495,8 +499,8 @@ def register(r):
         check_image_file("FIND_TEMPLATE", str(path))
         tpl_img = read_image(path)
         if tpl_img is None:
-            hint = "" if Path(path).exists() else " (file does not exist)"
-            raise FileNotFoundError(f"[FIND_TEMPLATE] Could not read template image: {path!r}{hint}")
+            raise FileNotFoundError(f"[FIND_TEMPLATE] Could not read template image: "
+                                    f"{path!r} ({unreadable_reason(path)})")
         template = _gray255(tpl_img).astype(np.float32)
         if template.std() == 0:
             raise CommandError("FIND_TEMPLATE", f"template {path!r} is flat; correlation needs contrast")

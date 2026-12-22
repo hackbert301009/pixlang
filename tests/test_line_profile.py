@@ -57,7 +57,8 @@ def test_diagonal_line_over_a_diagonal_gradient():
     img = (xx + yy).astype(np.uint8)
     buf, v, _ = profile_of(img, 0, 0, 20, 20)
     expected = 2 * np.linspace(0, 20, buf.shape[1])
-    assert buf[0] == pytest.approx(expected, abs=1e-3)
+    # OpenCV 4.x interpolates in 1/32 pixel steps (up to 2/32 here, the gradient being 2 per pixel); 5.x is exact
+    assert buf[0] == pytest.approx(expected, abs=2 / 32)
     assert v["profile_len"] == math.ceil(20 * math.sqrt(2)) + 1
 
 

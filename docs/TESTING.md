@@ -6,9 +6,11 @@ the way you run unit tests: a change to a threshold, a PixLang upgrade or a new
 OpenCV build that flips a verdict fails the build instead of reaching the line.
 
 ```
-pixlang test PIPELINE --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
-                      [--follow-symlinks] [--max-failures N] [--progress {auto,always,never}] [--quiet]
-                      [--var k=v] [--report FILE] [--trust-plugins] [--input-var NAME]
+pixlang test PIPELINE --dataset DIR [--allow-no-checks] [--expect FILE] [--repeat N] [--follow-symlinks]
+                      [--golden DIR] [--update-golden] [--max-diff N] [--max-changed-pct P] [--artifacts DIR]
+                      [--max-failures N] [--progress {auto,always,never}] [--quiet]
+                      [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
+                      [--report FILE] [--input-var NAME]
 ```
 
 ## Dataset
@@ -33,6 +35,10 @@ ASSERT $blobs_n == 1 "expected one part, found $blobs_n"
 MEASURE width_px (blobs[0, 2]) px
 CHECK 58 <= $width_px <= 62 "width $width_px px is out of tolerance"
 ```
+
+`pixlang lint` counts the same variable (`input`, or the `--input-var` name) as
+defined, so `pixlang lint check_bar.pxl` does not report PX005 for `$input`.
+`pixlang run` does not set it: give the image with `--var input=bar.png`.
 
 A symbolic link inside `pass/` or `fail/` is listed, labelled and matched by
 `--expect` and `--golden` under its own name, not its target's. A link whose
@@ -69,7 +75,7 @@ $ pixlang test examples/v05/dataset/check_bar.pxl --dataset parts
 The counts per folder are part of the report. The timing (the five slowest
 images and the total time) goes to stderr after the run, because it differs on
 every run and would make reports and logs of identical runs differ; it is not
-in `--report` files either. `--quiet` leaves it out.
+in `--report` files either. `--quiet` leaves it out (there is no `-q`).
 
 A **false accept** (a bad part that passed) is the dangerous outcome: such
 images are listed first, in red on a terminal, and the table names them. A
@@ -196,8 +202,11 @@ varied.
 `.json`, `.csv` or `.txt` by extension; repeatable. Parent directories are
 created and the file is written atomically (as in [RESULTS.md](RESULTS.md)).
 The text report is the console output without colour; the CSV has one row per
-image (`input,expected,verdict,outcome,matched,<measures...>,mismatches`,
-a measure named like a fixed column becomes `measure_<name>`).
+image (`input,expected,verdict,outcome,matched,complete,<measures...>,mismatches`,
+a measure named like a fixed column becomes `measure_<name>`). `complete` is
+`false` on every row when `--max-failures` stopped the run before all images
+ran (as `summary.complete` in the JSON and the `INCOMPLETE` line of the text
+report), `true` otherwise; a stopped run with no image run has no rows to carry it.
 
 ```json
 {

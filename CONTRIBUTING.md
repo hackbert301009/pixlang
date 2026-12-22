@@ -4,7 +4,7 @@
 
 ```bash
 git clone https://github.com/hackbert301009/pixlang && cd pixlang
-pip install -e ".[dev,editor]"      # dev: pytest, pytest-cov, ruff; editor: flask
+pip install -e ".[dev,editor]"      # dev: pytest, pytest-cov, ruff, playwright; editor: flask
 ```
 
 Python 3.9 to 3.13 are supported and CI runs all of them, so no syntax newer than 3.9.
@@ -14,10 +14,17 @@ Python 3.9 to 3.13 are supported and CI runs all of them, so no syntax newer tha
 ```bash
 pytest                              # whole suite; must stay green
 pytest tests/test_chained_comparison.py -k middle   # one file / one test
-ruff check pixlang tests            # must report nothing
+ruff check pixlang tests scripts    # must report nothing
 ```
 
-CI runs `pytest --cov=pixlang` on every push, on Python 3.9 to 3.13. Run both commands before you push,
+CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests; a newer push cancels the older run) has these jobs:
+
+- `test`: `pytest --cov=pixlang` on Python 3.9 to 3.13, then a check that the run left no untracked files in the checkout.
+- `lowest-versions`: the suite on Python 3.9 with the oldest version every dependency allows.
+- `package`: builds the sdist and wheel, runs `twine check --strict`, and installs the wheel into clean environments (`scripts/check_package.py`): without extras, to see the messages for a missing flask or onnxruntime, then with `[editor]`, to start the editor and request its page, a script and the examples. Run it locally with `python -m build --outdir dist && python scripts/check_package.py dist`.
+- `lint`: `ruff check pixlang tests scripts`.
+
+Actions are pinned by tag. Pinning them to commit SHAs is a follow-up. Run the commands above before you push,
 and run the suite once on the oldest supported Python, because some standard-library calls only exist in
 newer versions (`Path.read_text(newline=)` is 3.13+, which CI caught after local runs on 3.13 passed):
 
@@ -25,6 +32,36 @@ newer versions (`Path.read_text(newline=)` is 3.13+, which CI caught after local
 uv venv --python 3.9 .venv39 && uv pip install --python .venv39/bin/python -e ".[dev,editor]"
 .venv39/bin/python -m pytest
 ```
+
+## Browser tests
+
+The editor's front end is tested in a real Chromium through Playwright (`tests/test_editor_*_ui.py`,
+`test_editor_accessibility.py`, `test_editor_phone_layout.py`, ...). Playwright comes with the `dev` extra;
+the browser does not. Either let Playwright download one, or point at one you already have:
+
+```bash
+python -m playwright install --with-deps chromium       # downloads into Playwright's cache
+export PIXLANG_TEST_CHROMIUM=/path/to/chrome            # optional: use this executable instead
+pytest -k "editor and not api"                          # or the whole suite
+```
+
+Without Playwright or a Chromium these tests skip, so a run on a laptop stays green. When `CI` or
+`PIXLANG_REQUIRE_BROWSER=1` is set, a missing browser fails the run instead; CI sets the first, so the
+browser tests cannot silently stop running. `PIXLANG_REQUIRE_BROWSER=0` turns that off again, which the
+matrix jobs without a browser use. Tests that touch the browser take the `chromium` fixture (or
+`playwright_api()` and `launch_chromium()` from `tests/conftest.py`) and never launch it themselves.
+
+CI runs the whole suite with a browser on Python 3.12 and the rest of the matrix without, to keep the
+five jobs short (a browser adds a download and a few minutes). Python version does not change what
+the browser sees.
+
+## Dependency floors
+
+`pyproject.toml` names the oldest versions PixLang supports, and CI installs exactly those on Python 3.9
+(`uv pip install --resolution lowest-direct -e ".[dev,editor]"`) next to the newest ones. Raise a floor only
+with evidence: the first version that passes the whole suite. OpenCV 4.10.0.84 is the floor because earlier
+wheels cannot be imported next to NumPy 2. OpenCV 4.x and 5.x differ in text metrics, rasteriser strokes and
+fixed-point interpolation, so tests that read pixels must not assume one release's exact values.
 
 ## Code style
 

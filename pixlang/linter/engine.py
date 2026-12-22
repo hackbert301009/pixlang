@@ -18,7 +18,8 @@ Built-in rules:
          WARNING — REPEAT 0 (body never runs)
   PX009  INFO    — pipeline has no commands
   PX010  INFO    — THRESHOLD on an image that may still be colour
-  PX011  ERROR   — command name is not a FUNC and not in the registry
+  PX011  ERROR   — command name is not a FUNC and not in the registry (WARNING while an
+                   untrusted plugin file exists that could provide it)
   PX012  WARNING — bare word silently becomes a string but looks like a
                    typo of a defined variable
   PX013  WARNING — SET value is a bare image property (width, contour_count,
@@ -140,6 +141,7 @@ class _Ctx:
         self.path = path
         self.config_vars: Set[str] = set(config_vars)
         self.unresolved_include = False
+        self.untrusted_plugins: List[Path] = []
         self._effects: Dict[str, tuple] = {}
         self.main = self._expand(pipeline.commands, path, [])
         self.funcs = {s.name: s for s in self.main if isinstance(s, FuncDef)}
@@ -263,8 +265,11 @@ class Linter:
     """
 
     def __init__(self, registry=None, ignore: Optional[Iterable[str]] = None,
-                 config_vars: Optional[Iterable[str]] = None):
+                 config_vars: Optional[Iterable[str]] = None,
+                 untrusted_plugins: Iterable[Path] = ()):
         self.registry = registry  # optional, used to validate command names
+        # plugin files that exist but were not loaded: the commands they would add are unknowable
+        self.untrusted_plugins = [Path(p) for p in untrusted_plugins]
         self.ignore = set(ignore) if ignore is not None else None
         self.config_vars = set(config_vars) if config_vars is not None else None
 
@@ -282,6 +287,7 @@ class Linter:
         ignore = ignore or set()
 
         ctx = _Ctx(pipeline, self.registry, config_vars or (), path)
+        ctx.untrusted_plugins = self.untrusted_plugins
         flat = _flatten(ctx.main_body)
         diags: List[Diagnostic] = []
 
@@ -326,7 +332,7 @@ class Linter:
                 continue
             sev = Severity.ERROR if d.severity == "error" else Severity.WARNING
             out.append(Diagnostic(d.code, sev, d.message, d.line, d.col, d.file))
-        return out
+        return out + _imported_call_diagnostics(program)
 
     @property
     def rule_count(self) -> int:
@@ -874,6 +880,14 @@ def rule_px011_unknown_commands(ctx, flat, registry):
         cmds.extend(_flatten(fn.body))
     for cmd in cmds:
         if cmd.name not in registry and not ctx.is_user_command(cmd.name):
+            if ctx.untrusted_plugins:
+                files = ", ".join(p.name for p in ctx.untrusted_plugins)
+                diags.append(_diag(
+                    "PX011", Severity.WARNING,
+                    f"Unknown command '{cmd.name}'; it may come from {files}, which is not "
+                    f"trusted and was not loaded. Run with --trust-plugins or set "
+                    f"`[plugins] trust_local = true` in pixlang.toml to check it.", cmd))
+                continue
             pool = list(registry.list_commands()) + list(ctx.funcs)
             close = difflib.get_close_matches(cmd.name, pool, n=3, cutoff=0.6)
             hint = f" Did you mean: {', '.join(close)}?" if close else ""
@@ -1236,36 +1250,61 @@ def rule_px020_endless_while(ctx, flat, registry):
 
 @_rule
 def rule_px021_axis_aligned_in_rotated_frame(ctx, flat, registry):
-    """PX021 — a command that takes an axis-aligned region inside a FRAME rotated by a constant angle."""
+    """PX021 — a command that takes an axis-aligned region inside a FRAME rotated by a constant angle.
+
+    A FUNC of this file runs in the frame it is called from, so its body is searched with the
+    caller's angle (a FRAME inside the FUNC adds to it). An angle that is not a constant (``angle=$a``) is not known here and
+    the run refuses the command instead.
+    """
     if registry is None:
         return []
     diags: List[Diagnostic] = []
+    reported: Set[int] = set()
+    searched: Set[tuple] = set()
 
-    def refuse(stmt: Any, what: str, name: str, angle: float) -> None:
+    def refuse(stmt: Any, what: str, name: str, angle: float, via: Optional[tuple]) -> None:
+        if id(stmt) in reported:
+            return
+        reported.add(id(stmt))
+        where = f" (it runs there through {via[0]}, called at line {via[1]})" if via else ""
         diags.append(_diag(
             "PX021", Severity.ERROR,
-            f"{name} {what}, so it cannot run inside a FRAME rotated by {angle:g} degrees. "
+            f"{name} {what}, so it cannot run inside a FRAME rotated by {angle:g} degrees{where}. "
             "Level the picture with ROTATE first, or put it outside the FRAME.", stmt))
 
-    def scan(stmts: List[Any], angle: Optional[float]) -> None:
+    def follow(fn: FuncDef, call: Any, angle: float, via: Optional[tuple], active: tuple) -> None:
+        if fn.name in active or (fn.name, angle) in searched:
+            return
+        searched.add((fn.name, angle))
+        scan(fn.body, angle, via or (fn.name, call.line), active + (fn.name,))
+
+    def scan(stmts: List[Any], angle: Optional[float], via: Optional[tuple] = None,
+             active: tuple = ()) -> None:
         """*angle*: the rotation the enclosing frames add up to, ``None`` when an angle is not a constant."""
         turned = angle is not None and Frame(angle=angle).rotated
         for stmt in stmts:
+            if angle is not None and not isinstance(stmt, FuncDef):
+                for value in statement_exprs(stmt):
+                    for node in walk_expr(value):
+                        if isinstance(node, Call) and node.func in ctx.funcs:
+                            follow(ctx.funcs[node.func], node, angle, via, active)
             if isinstance(stmt, FrameBlock):
                 inner = _constant_number(stmt.angle)
-                scan(stmt.body, None if angle is None or inner is None else angle + inner)
+                scan(stmt.body, None if angle is None or inner is None else angle + inner, via, active)
             elif isinstance(stmt, (RoiBlock, WithBlock)):
                 if turned and isinstance(stmt, RoiBlock):
-                    refuse(stmt, "cuts an axis-aligned region", "ROI", angle)
-                scan(stmt.body, 0.0)         # a crop has coordinates of its own
+                    refuse(stmt, "cuts an axis-aligned region", "ROI", angle, via)
+                scan(stmt.body, 0.0, via, active)         # a crop has coordinates of its own
             elif isinstance(stmt, Command):
-                if turned and not ctx.is_user_command(stmt.name) and stmt.name in registry:
+                if angle is not None and stmt.name in ctx.funcs:
+                    follow(ctx.funcs[stmt.name], stmt, angle, via, active)
+                elif turned and not ctx.is_user_command(stmt.name) and stmt.name in registry:
                     info = registry.get_info(stmt.name)
                     if info.rotation is None and info.points and _has_position(info, stmt):
-                        refuse(stmt, "takes an axis-aligned region", info.name, angle)
+                        refuse(stmt, "takes an axis-aligned region", info.name, angle, via)
             elif not isinstance(stmt, FuncDef):
                 for body in iter_child_bodies(stmt):
-                    scan(body, angle)
+                    scan(body, angle, via, active)
 
     scan(ctx.main_body, 0.0)
     return diags
@@ -1279,26 +1318,73 @@ def _has_position(info, cmd: Command) -> bool:
     return info.has_position(bound)
 
 
-def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:
-    """A call with the wrong number of positional arguments, which would fail at run time."""
-    if cmd.name in ctx.funcs:
-        fn = ctx.funcs[cmd.name]
-        low, high = len(fn.required), len(fn.params)
-        usage = fn.usage
-    elif cmd.name in registry:
-        info = registry.get_info(cmd.name)
-        (low, high), usage = info.arity, info.usage
-    else:
-        return None
-    given = len(cmd.args)
+def _arity_message(name: str, low: int, high: Optional[int], usage: str, given: int,
+                   missing: Optional[str] = None) -> Optional[str]:
     if given >= low and (high is None or given <= high):
         return None
     want = f"{low}" if low == high else (f"at least {low}" if high is None else f"{low}-{high}")
-    missing = ""
-    if cmd.name in ctx.funcs and given < low:
-        missing = f" (missing '{ctx.funcs[cmd.name].required[given]}')"
-    return _diag("PX017", Severity.ERROR,
-                 f"{cmd.name} expects {want} argument(s), got {given}{missing}. Usage: {usage}", cmd)
+    hint = f" (missing '{missing}')" if missing and given < low else ""
+    return f"{name} expects {want} argument(s), got {given}{hint}. Usage: {usage}"
+
+
+def _func_arity(fn: FuncDef, node: Any, given: int) -> Optional[Diagnostic]:
+    """A call of a FUNC, as a statement or inside an expression, with too few or too many positional arguments."""
+    missing = fn.required[given] if given < len(fn.required) else None
+    message = _arity_message(fn.name, len(fn.required), len(fn.params), fn.usage, given, missing)
+    return _diag("PX017", Severity.ERROR, message, node) if message else None
+
+
+def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:
+    """A call with the wrong number of positional arguments, which would fail at run time."""
+    if cmd.name in ctx.funcs:
+        return _func_arity(ctx.funcs[cmd.name], cmd, len(cmd.args))
+    if cmd.name in registry:
+        info = registry.get_info(cmd.name)
+        low, high = info.arity
+        message = _arity_message(cmd.name, low, high, info.usage, len(cmd.args))
+        return _diag("PX017", Severity.ERROR, message, cmd) if message else None
+    return None
+
+
+def _call_diagnostics(ctx) -> List[Diagnostic]:
+    """Arity of the calls of this file's own FUNCs inside expressions (``SET a area()``)."""
+    out: List[Diagnostic] = []
+    bodies = [ctx.main_body] + [fn.body for fn in ctx.funcs.values()]
+    for stmt in (s for body in bodies for s in walk_statements(body)):
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if isinstance(node, Call) and node.func in ctx.funcs:
+                    diag = _func_arity(ctx.funcs[node.func], node, len(node.args))
+                    if diag is not None:
+                        out.append(diag)
+    return out
+
+
+def _imported_call_diagnostics(program) -> List[Diagnostic]:
+    """Arity and names of calls to FUNCs the linker took from other files (``L.GRID``, ``GRID``, ``L.area(1)``)."""
+    entry = program.units.get(program.entry)
+    out: List[Diagnostic] = []
+    for ref in entry.refs if entry is not None else ():
+        qual = ref.node.func_ref
+        if qual is None or program.func_units.get(qual) == program.entry:
+            continue                                  # a FUNC of this file: the rules above did it
+        fn = program.functions[qual]
+        node = ref.node
+        if ref.kind == "call" and fn.is_command:
+            continue                                  # LNK009 says it cannot be called in an expression
+        if isinstance(node, Command) and node.named:
+            slots = [ParamSlot(name, name not in fn.defaults) for name in fn.params]
+            try:
+                bind_arguments(fn.name, slots, node.args, node.named, fn.usage)
+            except ArgumentError as exc:
+                line, col = node.name_locs.get(exc.argument, (node.line, node.col))
+                out.append(Diagnostic("PX017", Severity.ERROR, " ".join(str(exc).split()),
+                                      line=line, col=col, file=node.file))
+            continue
+        diag = _func_arity(fn, node, len(node.args))
+        if diag is not None:
+            out.append(diag)
+    return out
 
 
 @_rule
@@ -1310,6 +1396,7 @@ def rule_px017_named_arguments(ctx, flat, registry):
     cmds = list(flat)
     for fn in ctx.funcs.values():
         cmds.extend(_flatten(fn.body))
+    diags.extend(_call_diagnostics(ctx))
     for cmd in cmds:
         if not cmd.named:
             diag = _arity_diagnostic(ctx, registry, cmd)
