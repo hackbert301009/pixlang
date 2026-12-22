@@ -1,0 +1,1 @@
+include examples/*.pxl examples/*.toml examples/*.jpg examples/*.py

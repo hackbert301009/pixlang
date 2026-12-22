@@ -53,3 +53,6 @@ plugins_example/*.egg-info/
 
 # Wheels downloaded into the checkout were once committed by accident
 *.whl
+
+# Copied from examples/ by setup.py when building a wheel
+/pixlang/examples/

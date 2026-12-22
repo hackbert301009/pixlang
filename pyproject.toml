@@ -64,6 +64,10 @@ Issues = "https://github.com/hackbert301009/pixlang/issues"
 where = ["."]
 include = ["pixlang*"]
 
+[tool.setuptools.package-data]
+# The editor's page, scripts, styles and fonts are plain files, not Python modules.
+pixlang = ["editor/static/**/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v --tb=short"
