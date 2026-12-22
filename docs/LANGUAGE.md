@@ -801,7 +801,7 @@ A value above a limit is an error, never silently clamped.
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
 | PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |
-| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments, also of a `FUNC` called inside an expression (`SET a area()`) and, when linting a file, of a `FUNC` imported from another file |
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
 | PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0 (section 4) |

@@ -326,7 +326,7 @@ class Linter:
                 continue
             sev = Severity.ERROR if d.severity == "error" else Severity.WARNING
             out.append(Diagnostic(d.code, sev, d.message, d.line, d.col, d.file))
-        return out
+        return out + _imported_call_diagnostics(program)
 
     @property
     def rule_count(self) -> int:
@@ -1279,26 +1279,73 @@ def _has_position(info, cmd: Command) -> bool:
     return info.has_position(bound)
 
 
-def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:
-    """A call with the wrong number of positional arguments, which would fail at run time."""
-    if cmd.name in ctx.funcs:
-        fn = ctx.funcs[cmd.name]
-        low, high = len(fn.required), len(fn.params)
-        usage = fn.usage
-    elif cmd.name in registry:
-        info = registry.get_info(cmd.name)
-        (low, high), usage = info.arity, info.usage
-    else:
-        return None
-    given = len(cmd.args)
+def _arity_message(name: str, low: int, high: Optional[int], usage: str, given: int,
+                   missing: Optional[str] = None) -> Optional[str]:
     if given >= low and (high is None or given <= high):
         return None
     want = f"{low}" if low == high else (f"at least {low}" if high is None else f"{low}-{high}")
-    missing = ""
-    if cmd.name in ctx.funcs and given < low:
-        missing = f" (missing '{ctx.funcs[cmd.name].required[given]}')"
-    return _diag("PX017", Severity.ERROR,
-                 f"{cmd.name} expects {want} argument(s), got {given}{missing}. Usage: {usage}", cmd)
+    hint = f" (missing '{missing}')" if missing and given < low else ""
+    return f"{name} expects {want} argument(s), got {given}{hint}. Usage: {usage}"
+
+
+def _func_arity(fn: FuncDef, node: Any, given: int) -> Optional[Diagnostic]:
+    """A call of a FUNC, as a statement or inside an expression, with too few or too many positional arguments."""
+    missing = fn.required[given] if given < len(fn.required) else None
+    message = _arity_message(fn.name, len(fn.required), len(fn.params), fn.usage, given, missing)
+    return _diag("PX017", Severity.ERROR, message, node) if message else None
+
+
+def _arity_diagnostic(ctx, registry, cmd: Command) -> Optional[Diagnostic]:
+    """A call with the wrong number of positional arguments, which would fail at run time."""
+    if cmd.name in ctx.funcs:
+        return _func_arity(ctx.funcs[cmd.name], cmd, len(cmd.args))
+    if cmd.name in registry:
+        info = registry.get_info(cmd.name)
+        low, high = info.arity
+        message = _arity_message(cmd.name, low, high, info.usage, len(cmd.args))
+        return _diag("PX017", Severity.ERROR, message, cmd) if message else None
+    return None
+
+
+def _call_diagnostics(ctx) -> List[Diagnostic]:
+    """Arity of the calls of this file's own FUNCs inside expressions (``SET a area()``)."""
+    out: List[Diagnostic] = []
+    bodies = [ctx.main_body] + [fn.body for fn in ctx.funcs.values()]
+    for stmt in (s for body in bodies for s in walk_statements(body)):
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if isinstance(node, Call) and node.func in ctx.funcs:
+                    diag = _func_arity(ctx.funcs[node.func], node, len(node.args))
+                    if diag is not None:
+                        out.append(diag)
+    return out
+
+
+def _imported_call_diagnostics(program) -> List[Diagnostic]:
+    """Arity and names of calls to FUNCs the linker took from other files (``L.GRID``, ``GRID``, ``L.area(1)``)."""
+    entry = program.units.get(program.entry)
+    out: List[Diagnostic] = []
+    for ref in entry.refs if entry is not None else ():
+        qual = ref.node.func_ref
+        if qual is None or program.func_units.get(qual) == program.entry:
+            continue                                  # a FUNC of this file: the rules above did it
+        fn = program.functions[qual]
+        node = ref.node
+        if ref.kind == "call" and fn.is_command:
+            continue                                  # LNK009 says it cannot be called in an expression
+        if isinstance(node, Command) and node.named:
+            slots = [ParamSlot(name, name not in fn.defaults) for name in fn.params]
+            try:
+                bind_arguments(fn.name, slots, node.args, node.named, fn.usage)
+            except ArgumentError as exc:
+                line, col = node.name_locs.get(exc.argument, (node.line, node.col))
+                out.append(Diagnostic("PX017", Severity.ERROR, " ".join(str(exc).split()),
+                                      line=line, col=col, file=node.file))
+            continue
+        diag = _func_arity(fn, node, len(node.args))
+        if diag is not None:
+            out.append(diag)
+    return out
 
 
 @_rule
@@ -1310,6 +1357,7 @@ def rule_px017_named_arguments(ctx, flat, registry):
     cmds = list(flat)
     for fn in ctx.funcs.values():
         cmds.extend(_flatten(fn.body))
+    diags.extend(_call_diagnostics(ctx))
     for cmd in cmds:
         if not cmd.named:
             diag = _arity_diagnostic(ctx, registry, cmd)
