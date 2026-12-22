@@ -1,5 +1,6 @@
 """CLASSIFY_TO_VARS turns the classification INFER attaches into variables."""
 import math
+import warnings
 
 import cv2
 import numpy as np
@@ -153,3 +154,66 @@ def test_the_linter_knows_the_variables_it_writes():
 def test_the_image_passes_through_unchanged(tmp_path, classifier):
     out = registry.invoke("INFER", colour(220, 40, 30), [str(classifier)], {})
     assert registry.invoke("CLASSIFY_TO_VARS", out, [], {"vars": {}}) is out
+
+
+def scores_of(tmp_path, values):
+    model = models.constant(tmp_path / "scores.onnx", np.array([values], np.float32))
+    return classify(tmp_path, model, colour(1, 2, 3), labels=False)
+
+
+@pytest.mark.parametrize("values, best", [
+    ([0.9, 0.8, 0.1], 0.9),                 # sigmoid outputs of a multi-label model
+    ([0.5, 0.25, 0.242], 0.5),              # probabilities that lost 0.008 to quantisation
+    ([0.0, 0.0, 0.0], 0.0),
+    ([1.0, 0.0, 0.0], 1.0),
+])
+def test_scores_inside_zero_and_one_are_confidences_as_they_are(tmp_path, values, best):
+    assert scores_of(tmp_path, values)["cls_conf"] == pytest.approx(best, abs=1e-4)
+
+
+def test_a_wide_quantised_vector_keeps_its_confidence(tmp_path):
+    values = [0.0] * 1000
+    values[7] = 0.97
+    v = scores_of(tmp_path, values)
+    assert v["cls_index"] == 7 and v["cls_conf"] == pytest.approx(0.97, abs=1e-4)
+
+
+@pytest.mark.parametrize("values", [[2.0, 1.0, 0.1], [3.0, -1.0, 0.5], [-2.0, -3.0, -1.0]])
+def test_scores_outside_zero_and_one_are_logits_and_get_a_softmax(tmp_path, values):
+    v = scores_of(tmp_path, values)
+    exp = np.exp(np.array(values) - max(values))
+    assert v["cls_conf"] == pytest.approx(float((exp / exp.sum()).max()), abs=1e-4)
+    assert v["cls_index"] == int(np.argmax(values))
+
+
+def test_a_model_with_one_class_is_a_classifier(tmp_path):
+    v = scores_of(tmp_path, [1.0])
+    assert v["cls_label"] == "class_0" and v["cls_conf"] == 1.0
+    assert math.isnan(v["cls_2_conf"])
+
+
+def test_infinite_scores_are_not_numbers_and_stay_quiet(tmp_path):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        v = scores_of(tmp_path, [np.inf, 1.0, -np.inf])
+    assert v["cls_label"] == "" and math.isnan(v["cls_conf"])
+
+
+@pytest.mark.parametrize("command", ["CLASSIFY_TO_VARS", "DETECTIONS_TO_VARS"])
+def test_a_bare_true_as_prefix_is_the_word_the_user_wrote(classifier, command):
+    out = registry.invoke("INFER", colour(1, 2, 3), [str(classifier)], {})
+    ctx = {"vars": {}}
+    if command == "CLASSIFY_TO_VARS":
+        registry.invoke(command, out, [True], ctx)
+    else:
+        registry.invoke(command, {**out, "detections": []}, [True], ctx)
+    assert any(name.startswith("true_") for name in ctx["vars"])
+    assert not any(name.startswith("True_") for name in ctx["vars"])
+
+
+@pytest.mark.parametrize("command", ["CLASSIFY_TO_VARS", "DETECTIONS_TO_VARS"])
+@pytest.mark.parametrize("prefix", [5, 1.5])
+def test_a_numeric_prefix_is_refused(classifier, command, prefix):
+    out = registry.invoke("INFER", colour(1, 2, 3), [str(classifier)], {})
+    with pytest.raises(ValueError, match=rf"\[{command}\] invalid variable prefix"):
+        registry.invoke(command, out, [prefix], {"vars": {}})

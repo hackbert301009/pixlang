@@ -30,6 +30,7 @@ Results
 from __future__ import annotations
 
 import math
+import re
 import sys
 import time
 from contextlib import contextmanager
@@ -45,7 +46,15 @@ from pixlang.commands.errors import CommandError
 from pixlang.commands.frames import FOLLOWS_AS_FRAME, FOLLOWS_AS_POINTS, FRAME_KEY, whole_pixels
 from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.commands.image import unwrap, wrap
-from pixlang.commands.limits import DEFAULT_LIMITS, ArrayLimits, check_array, enforce
+from pixlang.commands.limits import (
+    DEFAULT_LIMITS,
+    ArrayLimits,
+    check_array,
+    check_live,
+    check_result,
+    enforce,
+    owner_of,
+)
 from pixlang.commands.registry import (
     GEOMETRIC_META_KEYS,
     CommandRegistry,
@@ -217,6 +226,7 @@ class Executor:
         self.program: Optional[LinkedProgram] = None
         self._linker = None
         self._frames: List[_Frame] = []
+        self._pending: List[np.ndarray] = []     # operands of an expression that is still being evaluated
         self.origins = OriginStack()
         self._include_stack: List[str] = []
         self._current: Any = None          # statement being executed
@@ -244,7 +254,7 @@ class Executor:
 
         self.error = None
         try:
-            with self._deep_recursion(), enforce(self.array_limits):
+            with self._deep_recursion(), enforce(self.array_limits, self.live_buffers):
                 self._prepare(pipeline)
                 self.image = None
                 self._run_program()
@@ -312,8 +322,21 @@ class Executor:
             self._linker = Linker(self.registry, paths, guard=self.path_guard)
         return self._linker
 
+    def _check_defaults(self) -> None:
+        """Evaluate every FUNC default once, so a bad one fails at its FUNC line, call or no call."""
+        for fn in self.program.functions.values():
+            for name, default in fn.defaults.items():
+                try:
+                    self._eval(default)
+                except PixRuntimeError as exc:
+                    # the evaluator adds "(in '<expression>')", which the FUNC line already shows
+                    reason = re.sub(r" \(in '.*'\)$", "", exc.msg)
+                    raise self._error(f"default for parameter {name} of {fn.name}: {reason}",
+                                      default) from None
+
     def _run_program(self) -> None:
         prog = self.program
+        self._check_defaults()
         for unit, stmts in prog.init:
             if unit == prog.entry or not stmts:
                 continue
@@ -898,6 +921,10 @@ class Executor:
             root = [str(self.pipeline_path.resolve())] if self.pipeline_path else []
             chain = " → ".join(Path(p).name for p in root + self._include_stack + [key])
             raise self._error(f"[INCLUDE] cycle detected: {chain}", stmt)
+        from pixlang.linker import oversize_message
+        problem = oversize_message(inc_path)
+        if problem:
+            raise self._error(f"[INCLUDE] {problem}", stmt)
         if self.verbose:
             print(f"  ⤵  INCLUDE {stmt.path}")
 
@@ -1165,6 +1192,28 @@ class Executor:
     def _slots(self) -> Dict[str, Any]:
         return self.context["checkpoints"]
 
+    def live_buffers(self) -> Dict[int, int]:
+        """Bytes of every array the run holds (buffers, variables, the image, expression temporaries), by owner."""
+        held: Dict[int, int] = {}
+
+        def add(value: Any) -> None:
+            if isinstance(value, np.ndarray):
+                owner = owner_of(value)
+                held[id(owner)] = owner.nbytes
+
+        for entry in self._slots().values():
+            add(memory.slot_array(entry))
+        for value in self.context["vars"].values():
+            add(value)
+        for frame in self._frames:
+            for scope in (frame.locals, *frame.scopes):
+                for value in scope.values():
+                    add(value)
+        add(unwrap(self.image)[0] if self.image is not None else None)
+        for value in self._pending:
+            add(value)
+        return held
+
     def _slot_array(self, name: str) -> Optional[np.ndarray]:
         entry = self._slots().get(name)
         return memory.slot_array(entry) if entry is not None else None
@@ -1201,6 +1250,7 @@ class Executor:
         if not isinstance(arr, np.ndarray):
             raise self._error(f"[BUF] value must be a buffer/image, got "
                               f"{memory.type_name(arr)}", stmt)
+        check_live("BUF", arr.nbytes, (arr,))
         self._put_slot(stmt.name, arr.copy())
         if self.verbose:
             print(f"  ▣  BUF {stmt.name} {arr.shape} {memory.dtype_name(arr.dtype)}")
@@ -1425,6 +1475,8 @@ class Executor:
             view = self._deref(ref, node)
             return memory.to_python(view) if view.ndim == 0 else view
         value = self._plain(self._eval(node.operand))
+        if isinstance(value, np.ndarray) and node.op != "not":
+            check_result("expression", value.size, value.itemsize, (value,))
         if node.op == "not":
             return not self._truth(value, node) if not isinstance(value, np.ndarray) \
                 else np.logical_not(value)
@@ -1444,8 +1496,15 @@ class Executor:
                 return left
             return self._eval(node.right)
         left = self._plain(self._eval(node.left), allow_ref=op in ("==", "!="))
-        right = self._plain(self._eval(node.right), allow_ref=op in ("==", "!="))
+        self._pending.append(left)       # still alive while the right side is evaluated
         try:
+            right = self._plain(self._eval(node.right), allow_ref=op in ("==", "!="))
+        finally:
+            self._pending.pop()
+        try:
+            if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
+                count, itemsize = memory.binop_size(op, left, right)
+                check_result("expression", count, itemsize, (left, right))
             return memory.binop(op, left, right)
         except (TypeError, ValueError, ZeroDivisionError, OverflowError) as exc:
             raise self._error(f"{exc} (in '{expr_source(node)}')", node)

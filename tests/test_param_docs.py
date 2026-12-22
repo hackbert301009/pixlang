@@ -66,20 +66,17 @@ def test_language_listing_carries_description_unit_and_choices(client):
     assert "binary" in mode["choices"]
 
 
-DOCUMENTED = (
-    "CALIBRATE CALIBRATE_FROM CALIPER LINE_PROFILE FIND_TEMPLATE BLOBS SORT_BLOBS "
-    "RESIZE CROP ROTATE FLIP PAD WARP_PERSPECTIVE "
-    "THRESHOLD ADAPTIVE_THRESHOLD IN_RANGE "
-    "BLUR MEDIAN_BLUR CANNY SOBEL LAPLACIAN FILTER2D DILATE ERODE MORPH"
-).split()
-
-
 def declared(info):
     return [p.name for p in info.arguments]
 
 
-@pytest.mark.parametrize("name", DOCUMENTED)
-def test_every_parameter_of_a_documented_command_has_a_description(name):
+def all_commands():
+    from pixlang.commands import registry
+    return sorted(registry.list_commands())
+
+
+@pytest.mark.parametrize("name", all_commands())
+def test_every_parameter_of_every_command_has_a_description(name):
     from pixlang.commands import registry
     info = registry.get_info(name)
     missing = [p for p in declared(info) if not (info.param_docs.get(p) and info.param_docs[p].text)]
@@ -99,3 +96,12 @@ def test_descriptions_are_short_enough_for_a_tooltip():
         for pname, doc in info.param_docs.items():
             assert doc.text and doc.text == doc.text.strip(), f"{info.name}.{pname}"
             assert len(doc.text) <= 160, f"{info.name}.{pname} is too long for a tooltip"
+
+
+@pytest.mark.parametrize("name", all_commands())
+def test_help_has_a_summary_line_and_no_free_form_parameter_section(name):
+    from pixlang.commands import registry
+    doc = registry.get(name).__doc__ or ""
+    first = doc.strip().splitlines()[0]
+    assert first.startswith(name) and " — " in first, f"{name}: the first line is not 'NAME args — description'"
+    assert "Parameters:" not in doc, f"{name}: describe parameters in an Args: section"

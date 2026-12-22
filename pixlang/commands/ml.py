@@ -48,7 +48,6 @@ TOP_CLASSES = 5
 CLASS_RANKS = 3                  # ranked classes CLASSIFY_TO_VARS writes, best first
 CONFIDENCE_DIGITS = 4
 NORMALISED_TOLERANCE = 1e-3
-PROBABILITY_TOLERANCE = 1e-3
 IMAGE_CHANNELS = (1, 3)
 NMS_COLUMNS = 6                  # x1 y1 x2 y2 score class
 COCO_CLASS_COUNT = 80
@@ -285,7 +284,7 @@ def read_labels(path: str) -> List[str]:
     try:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_LABEL_BYTES + 1)
-        text = raw.decode("utf-8")
+        text = raw.decode("utf-8-sig")
     except (OSError, UnicodeDecodeError):
         raise CommandError("INFER", f"cannot read the labels file {path!r} as UTF-8 text") from None
     if len(raw) > MAX_LABEL_BYTES:
@@ -297,6 +296,11 @@ def read_labels(path: str) -> List[str]:
     names = [line.strip() for line in lines]
     while names and not names[-1]:
         names.pop()
+    # A blank name would read as "no class" while still taking a class number.
+    for number, name in enumerate(names, 1):
+        if not name:
+            raise CommandError("INFER", f"line {number} is blank in the labels file {path!r}; "
+                                        "every class needs a name, one per line")
     return names
 
 
@@ -394,15 +398,22 @@ def _detections(found: Candidates, picked: np.ndarray, placement: Letterbox,
     return out
 
 
-def _is_probabilities(scores: np.ndarray) -> bool:
-    return bool(scores.min() >= 0 and scores.max() <= 1
-                and abs(scores.sum() - 1.0) <= PROBABILITY_TOLERANCE)
+def _confidences(scores: np.ndarray) -> np.ndarray:
+    """Scores inside 0..1 are kept as they are, anything else is a logit vector and gets a softmax.
+
+    The sum is not a usable test: multi-label (sigmoid) outputs do not sum to 1, and
+    quantised or fp16 probabilities drift from it. Non-finite scores stay NaN.
+    """
+    if not np.all(np.isfinite(scores)):
+        return np.full(scores.shape, math.nan)
+    if scores.min() >= 0 and scores.max() <= 1:
+        return scores
+    exp = np.exp(scores - scores.max())
+    return exp / exp.sum()
 
 
 def _classification(scores: np.ndarray, names: Sequence[str]) -> List[dict]:
-    if not _is_probabilities(scores):
-        exp = np.exp(scores - scores.max())
-        scores = exp / exp.sum()
+    scores = _confidences(scores)
     best = np.argsort(-scores, kind="stable")[:TOP_CLASSES]
     return [{"class_id": int(i), "label": _label(int(i), names),
              "confidence": round(float(scores[i]), CONFIDENCE_DIGITS)} for i in best]
@@ -414,8 +425,8 @@ def _read_output(output: np.ndarray, conf: float, iou: float, input_size: Tuple[
     """``(detections, classification, note)`` for the model's first output."""
     values = np.asarray(output, dtype=np.float32)
     flat = values.squeeze()
-    if values.ndim in (1, 2, 4) and flat.ndim == 1 and flat.size > 1:
-        return [], _classification(flat.astype(np.float64), label_names), ""
+    if values.ndim in (1, 2, 4) and flat.ndim <= 1 and flat.size >= 1:
+        return [], _classification(np.atleast_1d(flat).astype(np.float64), label_names), ""
     table = values[0] if values.ndim == 3 else values
     layout = _layout(table.shape, len(label_names)) if table.ndim == 2 else None
     if layout is None:
@@ -479,6 +490,12 @@ def register(r: CommandRegistry) -> None:
 
         The image is not changed. Metadata: detections (class_id, label,
         confidence, bbox [x, y, w, h] in image pixels), inference, outputs.
+
+        Args:
+            model: path of the .onnx model.
+            conf: smallest confidence of a detection that is kept, 0 to 1.
+            iou: boxes of one class that overlap a better one by more than this fraction (0 to 1) are dropped.
+            labels: text file with one class name per line, in class order; without it an 80-class model uses the COCO names, else class_<id>.
         """
         require_image("INFER", image)
         _check_probability("INFER", "conf", conf)
@@ -519,7 +536,12 @@ def register(r: CommandRegistry) -> None:
 
     @_command(r, "DRAW_DETECTIONS")
     def cmd_draw_detections(image, thickness: int = 2, min_conf: float = 0.0):
-        """DRAW_DETECTIONS [thickness] [min_conf]  — draw every detection's box and a "label 0.87" chip, one colour per class."""
+        """DRAW_DETECTIONS [thickness] [min_conf]  — draw every detection's box and a "label 0.87" chip, one colour per class.
+
+        Args:
+            thickness (px): line width of the boxes; 1 or more.
+            min_conf: detections below this confidence (0 to 1) are not drawn.
+        """
         require_image("DRAW_DETECTIONS", image)
         if thickness < 1:
             raise CommandError("DRAW_DETECTIONS", f"thickness must be >= 1, got {thickness}")
@@ -549,7 +571,12 @@ def register(r: CommandRegistry) -> None:
 
     @_command(r, "FILTER_DETECTIONS")
     def cmd_filter_detections(image, label: str, min_conf: float = 0.0):
-        """FILTER_DETECTIONS label [min_conf]  — keep detections of one label or class id ("*" for any) above min_conf."""
+        """FILTER_DETECTIONS label [min_conf]  — keep detections of one label or class id ("*" for any) above min_conf.
+
+        Args:
+            label: label text or class number to keep; * keeps every class.
+            min_conf: detections below this confidence (0 to 1) are dropped.
+        """
         require_image("FILTER_DETECTIONS", image)
         img, meta = unwrap(image)
         detections = _detections_of("FILTER_DETECTIONS", meta)
@@ -561,7 +588,12 @@ def register(r: CommandRegistry) -> None:
 
     @_command(r, "CROP_DETECTION")
     def cmd_crop_detection(image, index: int = 0, padding: int = 0):
-        """CROP_DETECTION [index] [padding]  — crop to the index-th most confident detection (0 is the best), grown by padding pixels."""
+        """CROP_DETECTION [index] [padding]  — crop to the index-th most confident detection (0 is the best), grown by padding pixels.
+
+        Args:
+            index: which detection to crop to, most confident first: 0 is the best.
+            padding (px): margin added around the box, limited by the image edges; 0 or more.
+        """
         require_image("CROP_DETECTION", image)
         if index < 0 or padding < 0:
             raise CommandError("CROP_DETECTION", f"index and padding must be >= 0, "
@@ -594,6 +626,9 @@ def register(r: CommandRegistry) -> None:
         $<prefix>_best_y, $<prefix>_best_w and $<prefix>_best_h. With nothing
         detected the numbers are NaN, so a CHECK on them fails, and the label
         is empty; test $<prefix>_count before using them in arithmetic.
+
+        Args:
+            prefix: start of every variable name written: det gives det_count, det_best_conf, det_best_label and det_best_x/y/w/h.
         """
         require_image("DETECTIONS_TO_VARS", image)
         if not VARIABLE_NAME.fullmatch(str(prefix)):
@@ -621,8 +656,10 @@ def register(r: CommandRegistry) -> None:
         """CLASSIFY_TO_VARS [prefix]  — store the best classes of a classifier model in variables.
 
         Works on the score vector INFER read (the labels come from INFER's labels
-        file, else class_<id>). Sets $<prefix>_label, $<prefix>_conf (a
-        probability) and $<prefix>_index (the class number) for the best class,
+        file, else class_<id>). Scores inside 0..1 are used as they are
+        (probabilities, sigmoid outputs, quantised values); a vector with any
+        score outside 0..1 is taken as logits and gets a softmax. Sets
+        $<prefix>_label, $<prefix>_conf (the confidence) and $<prefix>_index (the class number) for the best class,
         and, for the three best classes, $<prefix>_1_label, $<prefix>_1_conf,
         $<prefix>_1_index, $<prefix>_2_label, $<prefix>_2_conf, $<prefix>_2_index,
         $<prefix>_3_label, $<prefix>_3_conf and $<prefix>_3_index (rank 1 is the
@@ -630,6 +667,9 @@ def register(r: CommandRegistry) -> None:
         A rank the model cannot fill (it has fewer classes) or scores that are
         not numbers leave the label empty and conf and index NaN, so a CHECK on
         them fails.
+
+        Args:
+            prefix: start of every variable name written: cls gives cls_label, cls_conf, cls_index and cls_1_label ... cls_3_index.
         """
         require_image("CLASSIFY_TO_VARS", image)
         if not VARIABLE_NAME.fullmatch(str(prefix)):

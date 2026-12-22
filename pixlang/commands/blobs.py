@@ -237,7 +237,9 @@ def register_blobs(r: CommandRegistry) -> None:
         The index is the row of the "blobs" table, so it matches
         blobs[i, ...] after BLOBS or SORT_BLOBS. numbers=0 draws outlines only.
 
-        The parameter is not called labels: the editor sandbox treats that name as a file path.
+        Args:
+            thickness (px): line width of the outlines; 1 or more.
+            numbers: true writes each blob's index next to its outline, false draws outlines only.
         """
         require_image("DRAW_BLOBS", image)
         if thickness < 1:

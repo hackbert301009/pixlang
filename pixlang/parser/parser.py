@@ -692,7 +692,9 @@ class _Parser:
                         f"parameter {p.value!r} needs a default because "
                         f"{next(iter(defaults))!r} has one; parameters with defaults come last", p)
                 if self._is_op(","):
-                    self._advance()
+                    comma = self._advance()
+                    if self._is_op(")"):
+                        raise self._error(f"trailing comma in the parameter list of {name.value}", comma)
                 elif not self._is_op(")"):
                     raise self._error(f"expected ',' or ')', got {self._describe(self._peek())}")
             self._advance()
@@ -717,7 +719,9 @@ class _Parser:
         """
         value = self._expr()
         for node in walk_expr(value):
-            if not isinstance(node, (Literal, Unary, Binary, Chain)):
+            # & and * read memory, so they are not constants even when their operand is one
+            pointer_op = isinstance(node, Unary) and node.op in ("&", "*")
+            if pointer_op or not isinstance(node, (Literal, Unary, Binary, Chain)):
                 raise self._error(
                     f"default of {param.value!r} must be a constant: literals and "
                     f"arithmetic only, not {node.to_source()!r}", param)

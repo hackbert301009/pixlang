@@ -52,6 +52,7 @@ import numpy as np
 from pixlang import memory
 from pixlang.commands.confine import PathGuard, is_within
 from pixlang.commands.image import to_display
+from pixlang.commands.limits import enforce
 from pixlang.display import clip, int_text, short_repr
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.executor.frames import FRAME_KIND, Origin
@@ -392,6 +393,8 @@ class DebugExecutor(CapturingExecutor):
                     continue
                 if self._slot_array(name) is not None:
                     continue
+                if name.lower() in memory.DTYPES:      # CAST(buf, f64): the pipeline takes the bare word too
+                    continue
                 raise WatchError(f"'{name}' is not defined here")
 
     def evaluate(self, node: Any) -> Any:
@@ -401,7 +404,10 @@ class DebugExecutor(CapturingExecutor):
         saved = self._current
         self._evaluating += 1
         try:
-            return self._eval(node)
+            # a watch runs on its own thread, where the run's limits are not set; watches
+            # are re-evaluated at every pause, so a wide CAST would be repeated each time
+            with enforce(self.array_limits, self.live_buffers):
+                return self._eval(node)
         finally:
             self._evaluating -= 1
             self._current = saved
@@ -846,7 +852,7 @@ class DebugSession:
                 line, col, key = 0, 0, None
             file = self._file_id(key)
             if fr.func is not None:
-                args = ", ".join(f"{p}={clip(short_repr(fr.locals.get(p)), 24)}"
+                args = ", ".join(f"{p}={clip(describe_value(p, fr.locals.get(p))['value'], 24)}"
                                  for p in fr.func.params)
                 label = f"{fr.name}({args})"
                 kind = "func"

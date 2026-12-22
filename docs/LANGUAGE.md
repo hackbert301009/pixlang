@@ -373,7 +373,10 @@ END
   region, so it cannot run inside the rotated FRAME of line 12 (angle 30). Level
   the picture with ROTATE first, or put the command outside the FRAME. Commands
   that follow it: ...`) and the linter reports it before the run (PX021) when
-  the angles are constants. Nothing is silently approximated: there is no
+  the angles are constants, also in a `FUNC` of the same file that is called from
+  the frame. An angle that is a variable (`angle=$a`) or a `FUNC` imported from
+  another file is not followed by the linter, which cannot know the value; the
+  run refuses the command. Nothing is silently approximated: there is no
   bounding box and no rounding of the rectangle to the pixel grid. Positions
   of whole-pixel parameters (`DRAW_TEXT x y`) take the turned position rounded
   to the nearest pixel, halves up. A command with positions that has no
@@ -538,8 +541,13 @@ GRID 2 rows=6
 * A default is a **constant expression**: literals and arithmetic of
   literals (`rows=4`, `scale=2 * 0.5`, `mode="fast"`). It cannot read a
   variable, a buffer or another function, so it means the same in every call
-  and scope; the parser rejects anything else. It is evaluated at each call that
-  leaves the parameter out.
+  and scope; the parser rejects anything else, `&` and `*` (the address and
+  dereference operators, so `2**3` is not a power) included. It is evaluated
+  at each call that leaves the parameter out, and once when the program
+  starts, so a default that cannot be computed (`b=1/0`) fails at its `FUNC`
+  line (`default for parameter b of f: division by zero`) whether or not it
+  is called. A trailing comma in the parameter list (`FUNC f(a,)`) is a syntax
+  error.
 * Parameters with defaults come last: a parameter without one after a
   parameter with one is a syntax error.
 * Calling with too few arguments names the missing parameter
@@ -622,6 +630,7 @@ including file, as before.
 | LNK016 | error    | more than 200 `IMPORT` / `FROM` statements in one file |
 | LNK017 | error    | more than 2000 files linked in one program |
 | LNK018 | error    | import or INCLUDE chain nested more than 100 files deep |
+| LNK019 | error    | a linked file (`IMPORT`, `INCLUDE`, the entry file) larger than 2 MiB |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
@@ -796,10 +805,12 @@ error that names the limit:
 | Limit | Value | Applies to |
 |---|---|---|
 | Image size | 64 Mpx / 512 MiB (lower in the editor) | `LOAD`, `RESIZE`, `PAD`, `ALLOC`, ... |
+| Buffer size | the same limits, applied to what `CAST`, `copy`, arithmetic on buffers and the other buffer functions make | expressions (`CAST(big, f64)`, `a * b`) |
+| Live buffers | 2048 MiB per run (512 MiB in the editor): every buffer, array variable, the current image and the temporaries of the expression being evaluated, together | `ALLOC`, `BUF`, `CHECKPOINT`, `SET x CAST(...)`, expressions; the error says the live buffers would hold N MiB and to `FREE` what is no longer needed |
 | Kernel side | `min(255, 2*max(width, height)+1)` of the image | `BLUR`, `MEDIAN_BLUR`, `ADAPTIVE_THRESHOLD` (block size), `DILATE`, `ERODE`, `MORPH`, `FILTER2D` |
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
-| Linked files | 2000, and 200 imports per file | `IMPORT`, `FROM` (LNK016, LNK017) |
+| Linked files | 2000, 200 imports per file, 2 MiB per file | `IMPORT`, `FROM`, `INCLUDE` (LNK016, LNK017, LNK019) |
 
 A value above a limit is an error, never silently clamped.
 
@@ -825,10 +836,10 @@ A value above a limit is an error, never silently clamped.
 | PX015 | warning | a `CHECK` that cannot depend on the part |
 | PX016 | warning | a "nothing found" result (`NaN`) is used without the test that says whether it is real |
 | PX018 | warning | a bare word in a text parameter is also a variable name (write `$name` or `"name"`) |
-| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments |
+| PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments, also of a `FUNC` called inside an expression (`SET a area()`) and, when linting a file, of a `FUNC` imported from another file |
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
-| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0 (section 4) |
+| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0, also in a `FUNC` of the same file called from there; a variable angle and imported `FUNC`s are not checked (section 4) |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
@@ -1192,11 +1203,13 @@ in its message) and the label is `""`; the linter (PX016) wants you to rule
 this out with `$det_count` before using the box in arithmetic.
 
 `CLASSIFY_TO_VARS` is the same for a classifier model, whose output is a score
-vector: `INFER model conf iou labels` reads it as `classification` (softmax
-applied unless the scores already sum to 1; the class names come from the
-labels file, else `class_<id>`), and the command turns the best three into
+vector: `INFER model conf iou labels` reads it as `classification` (scores
+inside 0..1 are kept as they are, so sigmoid and quantised probabilities stay
+what the model said; any score outside 0..1 makes the vector logits and
+applies a softmax; the class names come from the labels file, else
+`class_<id>`), and the command turns the best three into
 variables. `{prefix}_label` is the name of the best class, `{prefix}_conf` its
-probability and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
+confidence (a probability for softmax output) and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
 and `{prefix}_3_*` are the best, second and third (rank 1 repeats the best).
 A rank the model cannot fill (a two-class model has no third) and scores that are
 not numbers give an empty label and NaN for `conf` and `index`, never `-1`, so
@@ -1231,7 +1244,7 @@ limit.
 | `[1, 4+N, M]` or `[1, M, 4+N]` | YOLOv8 / v11: centre x, y, width, height, then one score per class |
 | `[1, M, 5+N]` | YOLOv5: confidence is objectness times class score |
 | `[1, M, 6]`, `[M, 6]` | already suppressed: x1, y1, x2, y2, score, class |
-| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`, softmax applied unless the scores already sum to 1 |
+| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`; scores inside 0..1 are kept, any score outside it gets a softmax; a model with one class is a classifier too |
 
 Boxes given as 0..1 fractions are scaled to the model input. Candidates under
 `conf` are dropped, the best 3000 go to class-wise non-maximum suppression at
@@ -1247,8 +1260,11 @@ found. An output that is not recognised yields no detections and a `note` in
 `inference` instead of an error. Exported detectors that rescale boxes to the
 original image themselves are not supported.
 
-Class names come from the labels file (one per line), else the COCO names for
-an 80-class model, else `class_<id>`.
+Class names come from the labels file (one per line, UTF-8 with or without a
+byte order mark), else the COCO names for an 80-class model, else `class_<id>`.
+Blank lines at the end are ignored; a blank line in the middle is an error that
+names the line, because it would take a class number and show up as an empty
+label.
 
 ### Metadata
 

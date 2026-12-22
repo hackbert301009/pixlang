@@ -189,3 +189,34 @@ def test_coercion_through_invoke():
     assert arr(run_command("BLUR", bgr(40, 50), "5")).shape == (40, 50, 3)
     with pytest.raises(TypeError, match="ksize"):
         run_command("BLUR", bgr(40, 50), 2.5)
+
+
+def test_a_larger_adaptive_threshold_constant_turns_more_pixels_on():
+    noise = np.random.default_rng(0).integers(0, 256, (60, 60), dtype=np.uint8)
+    on = {c: int(np.count_nonzero(arr(run_command("ADAPTIVE_THRESHOLD", noise, 11, c)))) for c in (-10, 2, 20)}
+    assert on[-10] < on[2] < on[20]
+    assert "turns more pixels on" in registry.get_info("ADAPTIVE_THRESHOLD").param_docs["C"].text
+
+
+@pytest.mark.parametrize("args, shape", [
+    ((-5, -5, 20, 20), (15, 15)),         # the part left of and above the image is cut off
+    ((50, 50, 20, 20), (10, 10)),         # so is the part right of and below it
+    ((-5, 55, 20, 20), (5, 15)),
+    ((10, 10, 20, 20), (20, 20)),
+])
+def test_crop_returns_the_overlap_of_the_region_with_the_image(args, shape):
+    res = run_command("CROP", bgr(60, 60), *args)
+    assert arr(res).shape[:2] == shape
+
+
+def test_crop_help_describes_the_shrinking_region():
+    doc = registry.get("CROP").__doc__
+    assert "smaller than width x height" in doc and "does not overlap" in doc
+    for name in ("x", "y", "w", "h"):
+        assert "clamped" not in registry.get_info("CROP").param_docs[name].text
+
+
+def test_canny_with_the_low_threshold_above_the_high_one_is_refused():
+    with pytest.raises(ValueError, match=r"\[CANNY\] low \(150\) must not be above high \(50\)"):
+        run_command("CANNY", bgr(40, 40), 150, 50)
+    assert arr(run_command("CANNY", bgr(40, 40), 50, 50)).shape == (40, 40)

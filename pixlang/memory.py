@@ -25,6 +25,7 @@ Arithmetic
 """
 from __future__ import annotations
 
+import math
 import operator
 import re
 from dataclasses import dataclass, field
@@ -319,6 +320,27 @@ def binop(op: str, a: Any, b: Any) -> Any:
             return _ARITH[op](a, b)
         except ValueError as exc:
             raise ValueError(f"buffer shapes do not match for '{op}': {exc}") from None
+
+
+def binop_size(op: str, a: Any, b: Any) -> Tuple[int, int]:
+    """``(values, bytes per value)`` of ``binop(op, a, b)`` for a buffer operand, without computing it.
+
+    A shape mismatch gives ``(0, 1)``; ``binop`` reports that error itself.
+    """
+    try:
+        count = math.prod(np.broadcast_shapes(np.shape(a), np.shape(b)))
+    except ValueError:
+        return 0, 1
+    if op in _COMPARE:
+        return count, 1
+    dtypes = [v.dtype for v in (a, b) if isinstance(v, (np.ndarray, np.generic))]
+    result = np.result_type(*dtypes)
+    wide_float = np.dtype(np.float64)
+    # a Python float or a true division turns an integer buffer into float64
+    floaty = op == "/" or any(isinstance(v, float) for v in (a, b))
+    integral = result.kind in "biu"
+    itemsize = wide_float.itemsize if floaty and integral else result.itemsize
+    return count, itemsize
 
 
 def unary(op: str, v: Any) -> Any:
