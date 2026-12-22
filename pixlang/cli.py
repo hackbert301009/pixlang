@@ -67,8 +67,8 @@ def _add_run_options(p: argparse.ArgumentParser) -> None:
 def _add_report_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--report", action="append", default=[], metavar="FILE",
                    help="Write the results to FILE; format by extension (.json, .csv, "
-                        ".txt). Repeatable. In a batch, {stem}, {name} and {index} in the "
-                        "path write one file per input")
+                        ".txt). Repeatable. In a batch, fields such as {stem}, {name}, {parent}, "
+                        "{hash} and {index} in the path write one file per input")
 
 
 def _add_input_var_option(p: argparse.ArgumentParser) -> None:
@@ -169,7 +169,8 @@ def main(argv=None):
                     help="Also load ~/.pixlang/plugins/*.py")
 
     np_ = sub.add_parser("new",     help="Scaffold a new pipeline project")
-    np_.add_argument("name", help="Project / pipeline name")
+    np_.add_argument("name", help="Project / pipeline name; the folder is the lower-cased name with "
+                                  "spaces turned into _ (a / makes a subfolder)")
 
     ep = sub.add_parser("editor",  help="Launch the visual editor in a browser")
     ep.add_argument("--port", type=int, default=7478, metavar="PORT",
