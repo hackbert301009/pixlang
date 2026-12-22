@@ -80,19 +80,30 @@ pixlang run examples/pipeline.pxl --verbose
 ## CLI Reference
 
 ```bash
-pixlang run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v] [--no-preflight]
-pixlang batch    pipeline.pxl [--var k=v]
-pixlang test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--report FILE]
+pixlang run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
+                              [--report FILE] [--input-var NAME] [--require-checks N]
+pixlang batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
+                              [--report FILE] [--input-var NAME] [--require-checks N]
+pixlang test     pipeline.pxl --dataset DIR [--allow-no-checks] [--expect FILE] [--repeat N] [--follow-symlinks]
+                              [--golden DIR] [--update-golden] [--max-diff N] [--max-changed-pct P] [--artifacts DIR]
+                              [--max-failures N] [--progress {auto,always,never}] [--quiet]
+                              [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
+                              [--report FILE] [--input-var NAME]
 pixlang link     pipeline.pxl [--map]
-pixlang lint     pipeline.pxl [--var k=v]
-pixlang watch    pipeline.pxl [--verbose] [--interval 0.5]
-pixlang validate pipeline.pxl [--var k=v]
-pixlang commands [--source builtin] [--category Bitwise]
-pixlang plugins
+pixlang lint     pipeline.pxl [--var KEY=VALUE]
+pixlang watch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
+                              [--interval SEC] [--no-lint]
+pixlang validate pipeline.pxl [--var KEY=VALUE]
+pixlang commands [--source SRC] [--category CAT]
+pixlang plugins  [--trust-plugins]
 pixlang new      <project-name>
-pixlang editor   [--port 7478] [--workspace DIR] [--timeout 30] [--no-plugins]
+pixlang editor   [--port 7478] [--no-browser] [--workspace DIR] [--timeout SECONDS] [--no-plugins]
 pixlang --version
 ```
+
+`-v` is the short form of `--verbose`; no other option has a short form (`pixlang test -q` is an error, write
+`--quiet`). `pixlang <command> --help` lists every option with its default. `pixlang new` turns the name into a
+lower-case folder with spaces as `_`, and a `/` in the name makes a subfolder (`bad name/x` creates `bad_name/x/`).
 
 ---
 

@@ -6,9 +6,11 @@ the way you run unit tests: a change to a threshold, a PixLang upgrade or a new
 OpenCV build that flips a verdict fails the build instead of reaching the line.
 
 ```
-pixlang test PIPELINE --dataset DIR [--golden DIR] [--expect FILE] [--repeat N]
-                      [--follow-symlinks] [--max-failures N] [--progress {auto,always,never}] [--quiet]
-                      [--var k=v] [--report FILE] [--trust-plugins] [--input-var NAME]
+pixlang test PIPELINE --dataset DIR [--allow-no-checks] [--expect FILE] [--repeat N] [--follow-symlinks]
+                      [--golden DIR] [--update-golden] [--max-diff N] [--max-changed-pct P] [--artifacts DIR]
+                      [--max-failures N] [--progress {auto,always,never}] [--quiet]
+                      [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
+                      [--report FILE] [--input-var NAME]
 ```
 
 ## Dataset
@@ -69,7 +71,7 @@ $ pixlang test examples/v05/dataset/check_bar.pxl --dataset parts
 The counts per folder are part of the report. The timing (the five slowest
 images and the total time) goes to stderr after the run, because it differs on
 every run and would make reports and logs of identical runs differ; it is not
-in `--report` files either. `--quiet` leaves it out.
+in `--report` files either. `--quiet` leaves it out (there is no `-q`).
 
 A **false accept** (a bad part that passed) is the dangerous outcome: such
 images are listed first, in red on a terminal, and the table names them. A
