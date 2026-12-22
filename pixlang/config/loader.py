@@ -14,7 +14,6 @@ version = "0.4"
 [defaults]
 verbose  = false
 plugins  = true
-lint     = true
 
 [variables]
 # Pre-set variables injected before the pipeline runs
@@ -26,9 +25,6 @@ mode     = "production"
 [lint]
 # Rules to silence (by code)
 ignore   = ["PX006", "PX009"]
-
-[batch]
-output_dir = "output"
 
 [link]
 # Extra directories searched for IMPORT / FROM ... IMPORT modules
@@ -59,10 +55,8 @@ class PixLangConfig:
     version:     str            = "0.4"
     verbose:     bool           = False
     plugins:     bool           = True
-    lint:        bool           = True
     variables:   Dict[str, Any] = field(default_factory=dict)
     lint_ignore: List[str]      = field(default_factory=list)
-    output_dir:  str            = "output"
     source_path: Optional[Path] = None    # where the config was found
     link_search_paths:   List[Path] = field(default_factory=list)
     max_loop_iterations: int        = 1_000_000
@@ -126,7 +120,6 @@ def _parse_toml(path: Path) -> PixLangConfig:
     defaults  = data.get("defaults", {})
     cfg.verbose = bool(defaults.get("verbose",  cfg.verbose))
     cfg.plugins = bool(defaults.get("plugins",  cfg.plugins))
-    cfg.lint    = bool(defaults.get("lint",     cfg.lint))
 
     cfg.variables   = {str(k): v for k, v in data.get("variables", {}).items()}
     ignore = data.get("lint", {}).get("ignore", [])
@@ -144,7 +137,6 @@ def _parse_toml(path: Path) -> PixLangConfig:
             data.get("run", {}).get("max_loop_iterations", cfg.max_loop_iterations))
     except (TypeError, ValueError):
         pass
-    cfg.output_dir  = str(data.get("batch", {}).get("output_dir", cfg.output_dir))
 
     return cfg
 

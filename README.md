@@ -344,7 +344,6 @@ Drop it in `~/.pixlang/plugins/` and run with `--trust-plugins`.
 [defaults]
 verbose = false
 plugins = true
-lint    = true
 
 [variables]
 width  = 640
@@ -354,8 +353,8 @@ mode   = "production"
 [lint]
 ignore = ["PX006"]
 
-[batch]
-output_dir = "output"
+[link]
+search_paths = ["lib"]
 ```
 
 PixLang searches for `pixlang.toml` in the pipeline directory and parent directories.

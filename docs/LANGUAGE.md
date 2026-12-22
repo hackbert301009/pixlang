@@ -854,7 +854,14 @@ the one that defines it.
 [lint]       ignore = ["PX006"]
 [link]       search_paths = ["lib"] # relative to the toml file
 [run]        max_loop_iterations = 1000000
+[defaults]   plugins = true         # false: load no plugins
+[plugins]    trust_local = false    # true: load <stem>.plugins.py and the plugin directory
 ```
+
+Keys that are not listed here are ignored. There is no `[defaults] lint` or
+`[batch] output_dir`: switch the lint of `watch` off with `--no-lint` and the
+check before `run` with `--no-preflight`; `SAVE_EACH` paths are relative to
+the current directory.
 
 Uses `tomllib` (3.11+), `tomli` when installed, else a built-in reader that
 handles tables, strings, numbers, booleans, arrays and trailing comments.
