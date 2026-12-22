@@ -200,8 +200,11 @@ varied.
 `.json`, `.csv` or `.txt` by extension; repeatable. Parent directories are
 created and the file is written atomically (as in [RESULTS.md](RESULTS.md)).
 The text report is the console output without colour; the CSV has one row per
-image (`input,expected,verdict,outcome,matched,<measures...>,mismatches`,
-a measure named like a fixed column becomes `measure_<name>`).
+image (`input,expected,verdict,outcome,matched,complete,<measures...>,mismatches`,
+a measure named like a fixed column becomes `measure_<name>`). `complete` is
+`false` on every row when `--max-failures` stopped the run before all images
+ran (as `summary.complete` in the JSON and the `INCOMPLETE` line of the text
+report), `true` otherwise; a stopped run with no image run has no rows to carry it.
 
 ```json
 {

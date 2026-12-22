@@ -47,7 +47,7 @@ def test_csv_has_one_row_per_image_with_measure_columns(lenient, tmp_path):
     (path,) = write_dataset_reports([str(tmp_path / "r.csv")], lenient)
     rows = list(csv.reader(path.read_text().splitlines()))
     assert rows[0] == ["input", "expected", "verdict", "outcome", "matched",
-                       "width_px", "mismatches"]
+                       "complete", "width_px", "mismatches"]
     assert rows[1][:5] == ["pass/bar_00_w60.png", "PASS", "PASS", "true_accept", "true"]
     assert rows[2][:5] == ["fail/bar_00_w52.png", "FAIL", "PASS", "false_accept", "false"]
     assert "too lenient" in rows[2][-1]

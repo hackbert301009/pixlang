@@ -23,7 +23,7 @@ from pixlang.executor.reports import (
 from pixlang.executor.results import Verdict
 from pixlang.testing.results import DatasetResult, ImageResult, Instability, Outcome
 
-CSV_FIXED_COLUMNS = ("input", "expected", "verdict", "outcome", "matched", "mismatches")
+CSV_FIXED_COLUMNS = ("input", "expected", "verdict", "outcome", "matched", "complete", "mismatches")
 PERCENT = 100
 RATE_DIGITS = 1
 SLOWEST_SHOWN = 5
@@ -202,6 +202,8 @@ def _render_csv(result: DatasetResult) -> str:
         writer.writerow([
             csv_text(image.sample.label), image.sample.expected.value, image.verdict.value,
             image.outcome.value, "true" if image.matched else "false",
+            # a column, not a footer row: DictReader and spreadsheets keep the marker with the data
+            "true" if result.complete else "false",
             *(csv_cell(measures[n]) if n in measures else "" for n in names),
             csv_text(FAILED_CHECK_SEPARATOR.join(m.message for m in image.mismatches)),
         ])
