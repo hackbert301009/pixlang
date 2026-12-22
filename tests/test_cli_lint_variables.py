@@ -61,3 +61,20 @@ def test_validate_accepts_var_and_rejects_bad_spec(pipeline, capsys):
     with pytest.raises(SystemExit):
         cli.main(["validate", str(pipeline), "--var", "nokey"])
     assert "KEY=VALUE" in capsys.readouterr().err
+
+
+def test_input_variable_of_pixlang_test_is_defined_for_lint(tmp_path, capsys):
+    path = tmp_path / "check.pxl"
+    path.write_text('LOAD $input\nSAVE "out.png"\n')
+    cli.main(["lint", str(path)])
+    assert "PX005" not in capsys.readouterr().out
+
+
+def test_input_var_renames_the_defined_input_variable(tmp_path, capsys):
+    path = tmp_path / "check.pxl"
+    path.write_text('LOAD $image\nSAVE "out.png"\n')
+    with pytest.raises(SystemExit):
+        cli.main(["lint", str(path)])
+    assert "PX005" in capsys.readouterr().out
+    cli.main(["lint", str(path), "--input-var", "image"])
+    assert "PX005" not in capsys.readouterr().out

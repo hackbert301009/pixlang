@@ -1,0 +1,62 @@
+"""A path error names the file that was tried, in absolute form."""
+import numpy as np
+import pytest
+
+from pixlang.commands import registry
+from pixlang.commands.errors import CommandError
+from pixlang.commands.image import write_image
+
+
+def test_load_names_the_absolute_path_and_the_current_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError) as info:
+        registry.invoke("LOAD", None, ["x.png"], {})
+    message = str(info.value)
+    assert str(tmp_path / "x.png") in message
+    assert "current directory" in message and str(tmp_path) in message
+
+
+def test_load_of_an_absolute_path_does_not_repeat_the_directory(tmp_path):
+    with pytest.raises(FileNotFoundError) as info:
+        registry.invoke("LOAD", None, [str(tmp_path / "gone.png")], {})
+    assert "current directory" not in str(info.value)
+    assert "does not exist" in str(info.value)
+
+
+def test_load_of_a_file_that_is_not_an_image_says_so(tmp_path):
+    (tmp_path / "t.png").write_text("not an image")
+    with pytest.raises(FileNotFoundError, match="exists but is not an image"):
+        registry.invoke("LOAD", None, [str(tmp_path / "t.png")], {})
+
+
+def test_find_template_names_the_absolute_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    image = np.zeros((20, 20), np.uint8)
+    with pytest.raises(FileNotFoundError) as info:
+        registry.invoke("FIND_TEMPLATE", image, ["tpl.png"], {"vars": {}})
+    assert str(tmp_path / "tpl.png") in str(info.value)
+
+
+def test_infer_names_the_absolute_model_path(tmp_path, monkeypatch):
+    pytest.importorskip("onnxruntime")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(CommandError) as info:
+        registry.invoke("INFER", np.zeros((8, 8, 3), np.uint8), ["m.onnx"], {"vars": {}})
+    assert str(tmp_path / "m.onnx") in str(info.value)
+
+
+def test_save_failure_names_the_absolute_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "taken.png").mkdir()
+    with pytest.raises(OSError) as info:
+        write_image("SAVE", "taken.png", np.zeros((4, 4), np.uint8))
+    assert str(tmp_path / "taken.png") in str(info.value)
+
+
+def test_save_with_an_unknown_extension_lists_the_supported_ones(tmp_path):
+    with pytest.raises(CommandError) as info:
+        write_image("SAVE", str(tmp_path / "x.bmpp"), np.zeros((4, 4), np.uint8))
+    message = str(info.value)
+    assert "'.bmpp'" in message and ".png" in message and ".jpg" in message
+    assert "OpenCV(" not in message
+    assert not (tmp_path / "x.bmpp").exists()

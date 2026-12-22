@@ -145,8 +145,8 @@ typo of a variable.
 
 Outside `ASSERT` a bare `contour_count` or `width` is just the string
 `"contour_count"`, so `SET n contour_count` stores text. Read image
-properties with `_.width`, `_.height`, `_.channels`, `_.depth`, `_.ndim`,
-`_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
+properties with `_.width`, `_.height`, `_.channels` (samples per pixel),
+`_.depth` (bits per sample: 8, 16, 32 or 64), `_.ndim`, `_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
 warns (PX013) when a `SET` value is a bare property or command name.
 
 **Fixed-choice parameters.** A parameter that accepts a closed set of words
@@ -686,11 +686,11 @@ live view. Stores convert with a C-style cast: **integer stores wrap around**
 
 ### Attributes
 
-`width height channels dtype nbytes stride itemsize size ndim shape addr`.
+`width height channels depth dtype nbytes stride itemsize size ndim shape addr`.
 `stride` is bytes per row (of the parent for views), `itemsize` bytes per
 element, `size` the element count, `addr` the address of the first byte
 (stable while the buffer lives, for display). Pointers also have `offset`
-(bytes from the start of the base buffer).
+(bytes from the start of the base buffer). `channels` is the samples per pixel and `depth` the bits per sample (`itemsize * 8`).
 
 ### Pointers
 
@@ -864,12 +864,19 @@ found, so using `$det_best_x` and its siblings in arithmetic needs a read of
 `$det_count` (or of the prefix you gave it) after the call. A later call of the same command ends the
 range that is searched.
 
-`pixlang run` and `pixlang batch` apply the PX011 and linker error checks
-before executing (after loading plugins); `--no-preflight` skips them.
+`pixlang run` and `pixlang batch` apply the PX011, PX017 (argument count and
+names) and linker error checks before executing (after loading plugins); `--no-preflight` skips them.
 `pixlang lint` and `pixlang validate` accept `--var key=value` (repeatable, as
 for `run`); PX005 treats those variables and the `[variables]` of
-`pixlang.toml` as defined. `[lint] ignore = [...]` is honoured when a file path is known
+`pixlang.toml` as defined. `pixlang watch` lints with its `--var` variables too.
+`[lint] ignore = [...]` is honoured when a file path is known
 (`Linter.lint(pipeline, path=...)` / `lint_file`).
+`pixlang lint` and `pixlang watch` load plugins by the rules of `run`
+(entry-points always, local and directory plugins with `--trust-plugins` or
+`[plugins] trust_local = true`; `lint` also takes `--no-plugins`). While a
+plugin file exists but is not trusted, an unknown command is reported by PX011
+as a warning that names the file instead of an error, because the file may be
+the one that defines it.
 
 ## 12. Configuration (`pixlang.toml`)
 
@@ -879,7 +886,14 @@ for `run`); PX005 treats those variables and the `[variables]` of
 [lint]       ignore = ["PX006"]
 [link]       search_paths = ["lib"] # relative to the toml file
 [run]        max_loop_iterations = 1000000
+[defaults]   plugins = true         # false: load no plugins
+[plugins]    trust_local = false    # true: load <stem>.plugins.py and the plugin directory
 ```
+
+Keys that are not listed here are ignored. There is no `[defaults] lint` or
+`[batch] output_dir`: switch the lint of `watch` off with `--no-lint` and the
+check before `run` with `--no-preflight`; `SAVE_EACH` paths are relative to
+the current directory.
 
 Uses `tomllib` (3.11+), `tomli` when installed, else a built-in reader that
 handles tables, strings, numbers, booleans, arrays and trailing comments.
@@ -952,6 +966,8 @@ DRAW_BLOBS
   pixels foreground instead. A grayscale or colour image with several non-zero
   levels is rejected with a pointer to `THRESHOLD` / `THRESHOLD_OTSU`: an
   automatic Otsu level would silently change results with the lighting.
+  `THRESHOLD_OTSU` of an image with a single value (an empty scene) gives an
+  all-0 mask, so `blobs_n` is 0, not one blob the size of the frame.
   Colour and BGRA masks are reduced to gray first (alpha is ignored).
 * `min_area` and `max_area` are inclusive and in **pixels**; `max_area=0` means
   no upper limit. `connectivity` is 4 or 8 (diagonal pixels touch).

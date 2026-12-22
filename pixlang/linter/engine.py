@@ -18,7 +18,8 @@ Built-in rules:
          WARNING — REPEAT 0 (body never runs)
   PX009  INFO    — pipeline has no commands
   PX010  INFO    — THRESHOLD on an image that may still be colour
-  PX011  ERROR   — command name is not a FUNC and not in the registry
+  PX011  ERROR   — command name is not a FUNC and not in the registry (WARNING while an
+                   untrusted plugin file exists that could provide it)
   PX012  WARNING — bare word silently becomes a string but looks like a
                    typo of a defined variable
   PX013  WARNING — SET value is a bare image property (width, contour_count,
@@ -140,6 +141,7 @@ class _Ctx:
         self.path = path
         self.config_vars: Set[str] = set(config_vars)
         self.unresolved_include = False
+        self.untrusted_plugins: List[Path] = []
         self._effects: Dict[str, tuple] = {}
         self.main = self._expand(pipeline.commands, path, [])
         self.funcs = {s.name: s for s in self.main if isinstance(s, FuncDef)}
@@ -263,8 +265,11 @@ class Linter:
     """
 
     def __init__(self, registry=None, ignore: Optional[Iterable[str]] = None,
-                 config_vars: Optional[Iterable[str]] = None):
+                 config_vars: Optional[Iterable[str]] = None,
+                 untrusted_plugins: Iterable[Path] = ()):
         self.registry = registry  # optional, used to validate command names
+        # plugin files that exist but were not loaded: the commands they would add are unknowable
+        self.untrusted_plugins = [Path(p) for p in untrusted_plugins]
         self.ignore = set(ignore) if ignore is not None else None
         self.config_vars = set(config_vars) if config_vars is not None else None
 
@@ -282,6 +287,7 @@ class Linter:
         ignore = ignore or set()
 
         ctx = _Ctx(pipeline, self.registry, config_vars or (), path)
+        ctx.untrusted_plugins = self.untrusted_plugins
         flat = _flatten(ctx.main_body)
         diags: List[Diagnostic] = []
 
@@ -874,6 +880,14 @@ def rule_px011_unknown_commands(ctx, flat, registry):
         cmds.extend(_flatten(fn.body))
     for cmd in cmds:
         if cmd.name not in registry and not ctx.is_user_command(cmd.name):
+            if ctx.untrusted_plugins:
+                files = ", ".join(p.name for p in ctx.untrusted_plugins)
+                diags.append(_diag(
+                    "PX011", Severity.WARNING,
+                    f"Unknown command '{cmd.name}'; it may come from {files}, which is not "
+                    f"trusted and was not loaded. Run with --trust-plugins or set "
+                    f"`[plugins] trust_local = true` in pixlang.toml to check it.", cmd))
+                continue
             pool = list(registry.list_commands()) + list(ctx.funcs)
             close = difflib.get_close_matches(cmd.name, pool, n=3, cutoff=0.6)
             hint = f" Did you mean: {', '.join(close)}?" if close else ""

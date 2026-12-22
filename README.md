@@ -100,12 +100,12 @@ pixlang test     pipeline.pxl --dataset DIR [--allow-no-checks] [--expect FILE] 
                               [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
                               [--report FILE] [--input-var NAME]
 pixlang link     pipeline.pxl [--map]
-pixlang lint     pipeline.pxl [--var KEY=VALUE]
+pixlang lint     pipeline.pxl [--var KEY=VALUE] [--input-var NAME] [--no-plugins] [--trust-plugins]
 pixlang watch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
                               [--interval SEC] [--no-lint]
 pixlang validate pipeline.pxl [--var KEY=VALUE]
 pixlang commands [--source SRC] [--category CAT]
-pixlang plugins  [--trust-plugins]
+pixlang plugins  [pipeline.pxl] [--trust-plugins]
 pixlang new      <project-name>
 pixlang editor   [--port 7478] [--no-browser] [--workspace DIR] [--timeout SECONDS] [--no-plugins]
 pixlang --version
@@ -365,7 +365,6 @@ Drop it in `~/.pixlang/plugins/` and run with `--trust-plugins`.
 [defaults]
 verbose = false
 plugins = true
-lint    = true
 
 [variables]
 width  = 640
@@ -375,8 +374,8 @@ mode   = "production"
 [lint]
 ignore = ["PX006"]
 
-[batch]
-output_dir = "output"
+[link]
+search_paths = ["lib"]
 ```
 
 PixLang searches for `pixlang.toml` in the pipeline directory and parent directories.

@@ -97,3 +97,15 @@ def test_buffer_with_subject_name_is_not_flagged():
 def test_quoted_strings_and_attribute_access_are_not_flagged():
     source = 'LOAD "a.png"\nSET a "width"\nSET b _.width\nSET c $a\nSAVE "o.png"\n'
     assert not [d for d in lint(source) if d.code == "PX013"]
+
+
+def test_depth_is_the_bit_depth_not_the_channel_count(image_path):
+    vars_ = run_vars(f'LOAD "{image_path}"\nSET d _.depth\nSET c _.channels\n'
+                     f'CONVERT_DEPTH f32\nSET f _.depth\nSET c3 _.channels\n')
+    assert (vars_["d"], vars_["c"], vars_["f"], vars_["c3"]) == (8, 1, 32, 1)
+
+
+def test_assert_depth_checks_bits_per_sample(image_path):
+    run_vars(f'LOAD "{image_path}"\nASSERT depth == 8\nASSERT channels == 1\n')
+    with pytest.raises(PixAssertionError, match="depth == 16, but got 8"):
+        run_vars(f'LOAD "{image_path}"\nASSERT depth == 16\n')

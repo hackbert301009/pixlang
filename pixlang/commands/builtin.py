@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import functools
 import math
-from pathlib import Path
 from typing import Any, Optional, Tuple
 
 import cv2
@@ -46,6 +45,7 @@ from .image import (
     split_alpha,
     to_float01,
     to_u8,
+    unreadable_reason,
     unwrap,
     value_max,
     wrap,
@@ -121,8 +121,8 @@ def _register_io(r: CommandRegistry):
         check_image_file("LOAD", str(path))
         img = read_image(path)
         if img is None:
-            hint = "" if Path(path).exists() else " (file does not exist)"
-            raise FileNotFoundError(f"[LOAD] Could not read image: {path!r}{hint}")
+            raise FileNotFoundError(
+                f"[LOAD] Could not read image: {path!r} ({unreadable_reason(path)})")
         check_array("LOAD", *img.shape[:2], _channels(img), img.itemsize)
         return img
 
@@ -343,9 +343,16 @@ def _register_threshold(r: CommandRegistry):
 
     @_command(r, "THRESHOLD_OTSU")
     def cmd_threshold_otsu(image):
-        """THRESHOLD_OTSU  — automatic Otsu binarisation (output uint8)."""
+        """THRESHOLD_OTSU  — automatic Otsu binarisation (output uint8).
+
+        An image with a single value has no level to split at; the mask is all 0
+        (no pixel is above the level), so an empty scene does not read as one part.
+        """
         require_image("THRESHOLD_OTSU", image)
         gray = to_u8(_ensure_gray(image))
+        if gray.min() == gray.max():
+            # OpenCV picks level 0 here, which turns every non-zero pixel on.
+            return np.zeros_like(gray)
         _, result = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         return result
 

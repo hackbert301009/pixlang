@@ -14,6 +14,17 @@ DISPLAY_DIGITS = 6
 
 
 _CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_LINE_CONTROLS = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+# Characters that draw nothing or reorder text: a name can use them to look like another name
+# or to end a line (U+2028/2029). Soft hyphen, Arabic letter mark, zero-width and directional
+# marks, line and paragraph separators, bidi embeddings and overrides, word joiners, isolates,
+# and the byte order mark.
+_INVISIBLE = re.compile("[\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
+
+
+def _written_out(pattern: re.Pattern[str], text: str) -> str:
+    text = pattern.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
+    return _INVISIBLE.sub(lambda m: f"\\u{ord(m.group()):04x}", text)
 
 
 def escape_controls(text: str) -> str:
@@ -21,9 +32,19 @@ def escape_controls(text: str) -> str:
 
     Tab and newline stay. Everything else in the C0 and C1 ranges (ESC, BEL,
     carriage return, NUL, the one-byte CSI ...) becomes visible text instead
-    of being dropped.
+    of being dropped, and so do invisible and direction-changing characters
+    (``\\u202e``).
     """
-    return _CONTROLS.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
+    return _written_out(_CONTROLS, text)
+
+
+def escape_name(text: str) -> str:
+    """``escape_controls`` for a file name or label: a newline is written out too.
+
+    A name is printed inside one line of a report; a newline in it would start
+    a line the report did not write.
+    """
+    return _written_out(_LINE_CONTROLS, text)
 
 
 def short_repr(v: Any, escape: bool = True) -> str:

@@ -36,6 +36,10 @@ MEASURE width_px (blobs[0, 2]) px
 CHECK 58 <= $width_px <= 62 "width $width_px px is out of tolerance"
 ```
 
+`pixlang lint` counts the same variable (`input`, or the `--input-var` name) as
+defined, so `pixlang lint check_bar.pxl` does not report PX005 for `$input`.
+`pixlang run` does not set it: give the image with `--var input=bar.png`.
+
 A symbolic link inside `pass/` or `fail/` is listed, labelled and matched by
 `--expect` and `--golden` under its own name, not its target's. A link whose
 target lies outside the dataset folder is an error (exit 2) naming the file,
@@ -198,8 +202,11 @@ varied.
 `.json`, `.csv` or `.txt` by extension; repeatable. Parent directories are
 created and the file is written atomically (as in [RESULTS.md](RESULTS.md)).
 The text report is the console output without colour; the CSV has one row per
-image (`input,expected,verdict,outcome,matched,<measures...>,mismatches`,
-a measure named like a fixed column becomes `measure_<name>`).
+image (`input,expected,verdict,outcome,matched,complete,<measures...>,mismatches`,
+a measure named like a fixed column becomes `measure_<name>`). `complete` is
+`false` on every row when `--max-failures` stopped the run before all images
+ran (as `summary.complete` in the JSON and the `INCOMPLETE` line of the text
+report), `true` otherwise; a stopped run with no image run has no rows to carry it.
 
 ```json
 {

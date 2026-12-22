@@ -202,3 +202,12 @@ def test_an_oversized_golden_is_refused_from_its_header(bars, pipeline, tmp_path
     for update in (False, True):
         result = run_dataset(pipeline, bars, golden=golden, update_golden=update)
         assert any("exceeds the limit" in m for m in messages(result))
+
+
+def test_summary_line_counts_right_verdicts_with_a_missing_golden(bars, pipeline, tmp_path):
+    from pixlang._style import Style
+    from pixlang.testing import format_console
+    result = run_dataset(pipeline, bars, golden=tmp_path / "golden", allow_no_checks=True)
+    line = [ln for ln in format_console(result, Style(None)).splitlines() if " images: " in ln][0]
+    assert "0 as expected" in line
+    assert "2 right verdict but another mismatch" in line

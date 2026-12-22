@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pixlang._style import Style
-from pixlang.display import escape_controls
+from pixlang.display import escape_name
 from pixlang.executor.reports import (
     FAILED_CHECK_SEPARATOR,
     REPORT_SCHEMA,
@@ -23,7 +23,7 @@ from pixlang.executor.reports import (
 from pixlang.executor.results import Verdict
 from pixlang.testing.results import DatasetResult, ImageResult, Instability, Outcome
 
-CSV_FIXED_COLUMNS = ("input", "expected", "verdict", "outcome", "matched", "mismatches")
+CSV_FIXED_COLUMNS = ("input", "expected", "verdict", "outcome", "matched", "complete", "mismatches")
 PERCENT = 100
 RATE_DIGITS = 1
 SLOWEST_SHOWN = 5
@@ -52,7 +52,7 @@ def format_console(result: DatasetResult, style: Optional[Style] = None, *,
             continue
         lines.extend(_image_lines(image, style))
     for path in result.golden_written:
-        lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_controls(path)}")
+        lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_name(path)}")
     lines.append("")
     lines.extend(_confusion_table(result, style))
     lines.append("")
@@ -69,13 +69,13 @@ def _image_lines(image: ImageResult, style: Style) -> List[str]:
               "red" if image.outcome is Outcome.FALSE_ACCEPT else
               "yellow" if image.errored else "red")
     mark = style.paint("✓" if image.matched else "✗", colour)
-    head = (f"  {mark}  {image.verdict.value:<5}  {escape_controls(image.sample.label)}"
+    head = (f"  {mark}  {image.verdict.value:<5}  {escape_name(image.sample.label)}"
             f"  (expected {image.sample.expected.value})")
     if image.outcome is Outcome.FALSE_ACCEPT:
         head = style.paint(head + "  FALSE ACCEPT", "red", "bold")
     lines = [head]
     for mismatch in image.mismatches:
-        lines.append(f"        {escape_controls(mismatch.message)}")
+        lines.append(f"        {escape_name(mismatch.message)}")
     return lines
 
 
@@ -106,7 +106,7 @@ def _folder_lines(result: DatasetResult) -> List[str]:
     for folder in folders:
         images = [i for i in result.images if i.sample.folder == folder]
         matched = sum(i.matched for i in images)
-        line = f"  {folder}/  {len(images)} images, {matched} as expected"
+        line = f"  {escape_name(folder)}/  {len(images)} images, {matched} as expected"
         if matched < len(images):
             line += f", {len(images) - matched} mismatched"
         lines.append(line)
@@ -117,7 +117,7 @@ def format_timing(result: DatasetResult) -> str:
     """The slowest images and the total time; kept apart from the report because it differs on every run."""
     slowest = sorted(result.images, key=lambda i: -i.seconds)[:SLOWEST_SHOWN]
     lines = [f"  slowest {len(slowest)} images"]
-    lines.extend(f"    {i.seconds:.2f} s  {escape_controls(i.sample.label)}" for i in slowest)
+    lines.extend(f"    {i.seconds:.2f} s  {escape_name(i.sample.label)}" for i in slowest)
     lines.append(f"  total time {result.seconds:.2f} s")
     return "\n".join(lines) + "\n"
 
@@ -126,7 +126,11 @@ def _summary_line(result: DatasetResult, style: Style) -> str:
     s = result.summary
     rate = round(s["pass_rate"] * PERCENT, RATE_DIGITS)
     verdict = style.paint("OK", "green", "bold") if result.ok else style.paint("FAILED", "red", "bold")
-    return (f"  {s['images']} images: {s['passed']} as expected ({rate:g}%), "
+    # a right verdict with a golden or measurement mismatch is neither "as expected" nor a wrong verdict
+    right = sum(i.outcome in (Outcome.TRUE_ACCEPT, Outcome.TRUE_REJECT) and not i.matched
+                for i in result.images)
+    other = f"{right} right verdict but another mismatch, " if right else ""
+    return (f"  {s['images']} images: {s['passed']} as expected ({rate:g}%), {other}"
             f"{s['false_accepts']} false accept, {s['false_rejects']} false reject, "
             f"{s['errors']} error  —  {verdict}")
 
@@ -198,6 +202,8 @@ def _render_csv(result: DatasetResult) -> str:
         writer.writerow([
             csv_text(image.sample.label), image.sample.expected.value, image.verdict.value,
             image.outcome.value, "true" if image.matched else "false",
+            # a column, not a footer row: DictReader and spreadsheets keep the marker with the data
+            "true" if result.complete else "false",
             *(csv_cell(measures[n]) if n in measures else "" for n in names),
             csv_text(FAILED_CHECK_SEPARATOR.join(m.message for m in image.mismatches)),
         ])

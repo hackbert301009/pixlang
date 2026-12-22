@@ -24,7 +24,7 @@ import numpy as np
 from .builtin import CATEGORIES, _color, _color_canvas, _command, _match_channels, _put_text
 from .cancel import RunCancelled, cancel_event, check_cancel
 from .errors import CommandError
-from .image import require_image, to_u8, unwrap, wrap
+from .image import require_image, to_u8, unwrap, where, wrap
 from .limits import check_array, check_elements
 from .metrology import MISSING, _mark_missing
 from .registry import CommandRegistry
@@ -134,7 +134,7 @@ def _session(ctx: dict, model: str):
     ort, ort_errors = _import_onnxruntime()
     path = Path(model)
     if not path.is_file():
-        raise CommandError("INFER", f"model file not found: {model!r}")
+        raise CommandError("INFER", f"model file not found: {model!r} ({where(model)})")
     key = str(path.resolve())
     stamp = path.stat().st_mtime_ns
     cache = ctx.setdefault(SESSIONS_KEY, {})
