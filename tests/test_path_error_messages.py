@@ -51,3 +51,12 @@ def test_save_failure_names_the_absolute_path(tmp_path, monkeypatch):
     with pytest.raises(OSError) as info:
         write_image("SAVE", "taken.png", np.zeros((4, 4), np.uint8))
     assert str(tmp_path / "taken.png") in str(info.value)
+
+
+def test_save_with_an_unknown_extension_lists_the_supported_ones(tmp_path):
+    with pytest.raises(CommandError) as info:
+        write_image("SAVE", str(tmp_path / "x.bmpp"), np.zeros((4, 4), np.uint8))
+    message = str(info.value)
+    assert "'.bmpp'" in message and ".png" in message and ".jpg" in message
+    assert "OpenCV(" not in message
+    assert not (tmp_path / "x.bmpp").exists()

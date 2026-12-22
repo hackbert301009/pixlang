@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Changed
+- **`SAVE` with an unknown extension lists the formats it can write** (`SAVE "x.bmpp"` showed OpenCV's raw `could not find encoder` text).
 - **The check before `run` also covers argument errors.** `BLUR 3 5` (or `BLUR ksiz=3`) was reported only when its line was reached, after every slower `LOAD` before it; PX017 now blocks the run up front, like PX011. `--no-preflight` skips it.
 - **Undefined-variable messages say what defines the variable.** `$cal_dist_mm` and other `_mm` / `_mm2` results explain that `mm_per_px` is not set and suggest `CALIBRATE` or `SET mm_per_px`; `$input` points at `--var input=...` and `pixlang test`; `IF width > 100` suggests `_.width`.
 - **File errors name the path that was tried.** `LOAD`, `FIND_TEMPLATE`, `INFER` and a failed `SAVE` show the absolute path and, for a relative one, the current directory it was resolved against; `LOAD` tells a missing file from one that exists but is not an image. The helpers are `pixlang.commands.image.where` and `unreadable_reason`.
