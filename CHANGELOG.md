@@ -48,6 +48,8 @@ Format: [Semantic Versioning](https://semver.org)
 - `ASSERT` messages can interpolate variables: `ASSERT $m > $min "slot $i empty (mean $m:.2f)"` (`$name`, `${name}`, `$name:.2f`, `$$`).
 
 ### Fixed
+- `COMPARE` draws its result box with a right border that lines up, whatever the checkpoint name.
+- Documentation: the README no longer says the editor resolves paths "like `pixlang run`" (the language reference has a section on where relative paths point); the CLI reference and the `pixlang test` usage list every option and a test keeps them in step with the parser; stale statements about the linter, the roadmap and the demo model file are corrected; `FIT_RECT` on a tilted bar, `cal_pos` in a rotated `FRAME`, `ROTATE 90`, `LOAD` and EXIF orientation and the blob example's width column are documented; the example pipelines' comments are accurate and the `composite_overlay` plugin runs again with `--trust-plugins`.
 - The editor's Timing tab no longer files the commands of an imported `FUNC` under the same line numbers of the edited file.
 
 ### Security
