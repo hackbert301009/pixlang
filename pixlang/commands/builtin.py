@@ -980,13 +980,22 @@ def _register_reports(r: CommandRegistry):
         diff_gray = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
         _ctx["checkpoints"]["diff"] = (diff_gray, {})
 
-        print(f"\n  ┌─ COMPARE vs '{checkpoint_name}' ──────────────────────┐")
-        print(f"  │  PSNR : {psnr:7.2f} dB   (∞ = identical)            │")
-        print(f"  │  MAD  : {mad:7.2f}      (0 = identical)              │")
-        print("  │  diff checkpoint saved as 'diff'                     │")
-        print("  └──────────────────────────────────────────────────────┘\n")
+        print(_boxed(f"COMPARE vs '{checkpoint_name}'", [
+            f"PSNR : {psnr:7.2f} dB   (∞ = identical)",
+            f"MAD  : {mad:7.2f}      (0 = identical)",
+            "diff checkpoint saved as 'diff'",
+        ]))
 
         return image  # passthrough
+
+
+def _boxed(title: str, lines: list) -> str:
+    """Lines in a box whose right border follows the longest line (or the title), by len()."""
+    width = max(max(len(line) for line in lines), len(title) + 1)
+    top = f"┌─ {title} " + "─" * (width - len(title) - 1) + "┐"
+    rows = [f"│ {line.ljust(width)} │" for line in lines]
+    bottom = "└" + "─" * (width + 2) + "┘"
+    return "\n" + "\n".join("  " + row for row in [top, *rows, bottom]) + "\n"
 
 
 def _register_auto_crop(r: CommandRegistry):
