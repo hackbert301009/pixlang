@@ -764,6 +764,8 @@ error that names the limit:
 | Limit | Value | Applies to |
 |---|---|---|
 | Image size | 64 Mpx / 512 MiB (lower in the editor) | `LOAD`, `RESIZE`, `PAD`, `ALLOC`, ... |
+| Buffer size | the same limits, applied to what `CAST`, `copy`, arithmetic on buffers and the other buffer functions make | expressions (`CAST(big, f64)`, `a * b`) |
+| Live buffers | 2048 MiB per run (512 MiB in the editor): every buffer, array variable, the current image and the temporaries of the expression being evaluated, together | `ALLOC`, `BUF`, `CHECKPOINT`, `SET x CAST(...)`, expressions; the error says the live buffers would hold N MiB and to `FREE` what is no longer needed |
 | Kernel side | `min(255, 2*max(width, height)+1)` of the image | `BLUR`, `MEDIAN_BLUR`, `ADAPTIVE_THRESHOLD` (block size), `DILATE`, `ERODE`, `MORPH`, `FILTER2D` |
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |

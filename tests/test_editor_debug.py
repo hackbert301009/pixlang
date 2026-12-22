@@ -912,6 +912,17 @@ class TestDebugExecutor:
         with pytest.raises(dbgmod.WatchError, match="'f65' is not defined here"):
             ex.evaluate(dbgmod.parse_safe_expression("SIZEOF(f65)"))
 
+    def test_a_watch_cannot_build_arrays_past_the_run_budget(self):
+        from pixlang.commands import registry
+        from pixlang.commands.limits import ArrayLimits
+        from pixlang.parser import parse
+        limits = ArrayLimits(max_pixels=10_000, max_bytes=20_000, max_total_bytes=24_000)
+        ex = dbgmod.DebugExecutor(registry, session=_Recorder(), array_limits=limits)
+        ex.run(parse("ALLOC big 40 40 1 u8 1\n"))
+        assert ex.evaluate(dbgmod.parse_safe_expression("sum(CAST(big, f32))")) == 1600
+        with pytest.raises(Exception, match="per run"):
+            ex.evaluate(dbgmod.parse_safe_expression("sum(CAST(big, f64) * CAST(big, f64))"))
+
     def test_capturing_executor_unchanged(self):
         from pixlang.commands import registry
         from pixlang.executor.capture import CapturingExecutor

@@ -1,8 +1,9 @@
-"""Upper bound on the size of any one image or buffer a run may create.
+"""Upper bound on the size of any one image or buffer a run may create, and on all live buffers together.
 
-The limit is carried in a context variable that ``Executor.run`` sets, so
-commands that allocate (RESIZE, PAD, ALLOC, ...) can check it without the
-executor passing it through every signature.
+The limits are carried in a context variable that ``Executor.run`` sets, so
+commands that allocate (RESIZE, PAD, ALLOC, ...) can check them without the
+executor passing them through every signature. The executor also says which
+buffers are alive, so a new array is checked against what the run already holds.
 """
 from __future__ import annotations
 
@@ -10,7 +11,9 @@ import contextlib
 import struct
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Iterator, Optional, Tuple
+from typing import Callable, Dict, Iterable, Iterator, Optional, Tuple
+
+import numpy as np
 
 from .errors import CommandError
 
@@ -26,11 +29,16 @@ MAX_BLOBS = 10_000      # the per-blob Python loop costs ~10 us each and builds 
 class ArrayLimits:
     max_pixels: int = 64_000_000
     max_bytes: int = 512 * MIB
+    max_total_bytes: int = 2048 * MIB      # every live buffer and temporary of the run together
 
 
 DEFAULT_LIMITS = ArrayLimits()
 
 _current: ContextVar[ArrayLimits] = ContextVar("pixlang_array_limits", default=DEFAULT_LIMITS)
+
+# The executor's view of what the run holds: id of the owning array -> its bytes.
+LiveBuffers = Callable[[], Dict[int, int]]
+_live: ContextVar[Optional[LiveBuffers]] = ContextVar("pixlang_live_buffers", default=None)
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _JPEG_NO_SIZE_MARKERS = {0xC4, 0xC8, 0xCC}          # DHT, JPG, DAC share the SOF range
@@ -38,12 +46,51 @@ _JPEG_HEADER_SCAN_BYTES = 64 * 1024
 
 
 @contextlib.contextmanager
-def enforce(limits: ArrayLimits) -> Iterator[None]:
+def enforce(limits: ArrayLimits, live: Optional[LiveBuffers] = None) -> Iterator[None]:
     token = _current.set(limits)
+    live_token = _live.set(live)
     try:
         yield
     finally:
+        _live.reset(live_token)
         _current.reset(token)
+
+
+def _size_text(nbytes: int) -> str:
+    return f"{nbytes / MIB:,.0f} MiB" if nbytes >= MIB else f"{nbytes / 1024:,.0f} KiB"
+
+
+def owner_of(array: np.ndarray) -> np.ndarray:
+    """The array that owns the memory *array* is a view of."""
+    while isinstance(array.base, np.ndarray):
+        array = array.base
+    return array
+
+
+def check_live(cmd: str, nbytes: int, operands: Iterable[object] = ()) -> None:
+    """Raise when *nbytes* more, next to the live buffers and *operands*, pass the run's total.
+
+    ``operands`` are arrays an operation reads while it makes its result; the
+    ones the run does not already hold (temporaries) still take memory.
+    """
+    limits = _current.get()
+    live = _live.get()
+    held = dict(live()) if live is not None else {}
+    for operand in operands:
+        if isinstance(operand, np.ndarray):
+            owner = owner_of(operand)
+            held.setdefault(id(owner), owner.nbytes)
+    total = sum(held.values()) + int(nbytes)
+    if total > limits.max_total_bytes:
+        raise CommandError(
+            cmd, f"the live buffers would hold {_size_text(total)}, more than the limit of "
+                 f"{_size_text(limits.max_total_bytes)} per run; FREE buffers you no longer need")
+
+
+def check_result(cmd: str, count: int, itemsize: int, operands: Iterable[object] = ()) -> None:
+    """Check an array of *count* values made from *operands* against both the per-array and the run limits."""
+    check_elements(cmd, "the result", count, itemsize)
+    check_live(cmd, int(count) * int(itemsize), operands)
 
 
 def check_array(cmd: str, height: int, width: int, channels: int = 1, itemsize: int = 1) -> None:
@@ -56,6 +103,7 @@ def check_array(cmd: str, height: int, width: int, channels: int = 1, itemsize: 
             cmd, f"a {int(width)}x{int(height)} image ({pixels / 1e6:.1f} Mpx, "
                  f"{nbytes / MIB:.0f} MiB) exceeds the limit of {limits.max_pixels / 1e6:g} Mpx / "
                  f"{limits.max_bytes // MIB} MiB per image")
+    check_live(cmd, nbytes)
 
 
 def kernel_limit(image) -> int:

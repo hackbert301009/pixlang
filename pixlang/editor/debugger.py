@@ -52,6 +52,7 @@ import numpy as np
 from pixlang import memory
 from pixlang.commands.confine import PathGuard, is_within
 from pixlang.commands.image import to_display
+from pixlang.commands.limits import enforce
 from pixlang.display import clip, int_text, short_repr
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.executor.frames import FRAME_KIND, Origin
@@ -403,7 +404,10 @@ class DebugExecutor(CapturingExecutor):
         saved = self._current
         self._evaluating += 1
         try:
-            return self._eval(node)
+            # a watch runs on its own thread, where the run's limits are not set; watches
+            # are re-evaluated at every pause, so a wide CAST would be repeated each time
+            with enforce(self.array_limits, self.live_buffers):
+                return self._eval(node)
         finally:
             self._evaluating -= 1
             self._current = saved

@@ -51,7 +51,7 @@ from .image import (
     wrap,
     write_image,
 )
-from .limits import check_array, check_image_file, check_iterations, check_kernel
+from .limits import check_array, check_image_file, check_iterations, check_kernel, check_live
 from .registry import CHANGES_GEOMETRY, PRESERVES_GEOMETRY, CommandRegistry, _carry_meta
 
 # Plugins in the wild do ``from pixlang.commands.builtin import _unwrap, _wrap``
@@ -622,6 +622,7 @@ def _register_composition(r: CommandRegistry):
         if _ctx is None:
             raise RuntimeError("[CHECKPOINT] No executor context available.")
         img, meta = unwrap(image)
+        check_live("CHECKPOINT", img.nbytes, (img,))
         _ctx.setdefault("checkpoints", {})[name] = (img.copy(), dict(meta))
         return image   # pass through unchanged
 
