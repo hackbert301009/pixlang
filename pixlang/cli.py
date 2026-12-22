@@ -78,7 +78,8 @@ def _add_report_option(p: argparse.ArgumentParser) -> None:
 def _add_input_var_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--input-var", default="input", metavar="NAME",
                    help="Variable that holds the image path: `pixlang test` sets it for each "
-                        "image, `run` records its value as the report's input (default: input)")
+                        "image, `run` records its value as the report's input, `lint` treats "
+                        "it as defined (default: input)")
 
 
 def _add_require_checks_option(p: argparse.ArgumentParser) -> None:
@@ -151,6 +152,7 @@ def main(argv=None):
     lp.add_argument("file")
     _add_var_option(lp)
     _add_plugin_options(lp)
+    _add_input_var_option(lp)
 
     wp = sub.add_parser("watch",    help="Re-run pipeline on file changes")
     _add_run_options(wp)
@@ -471,6 +473,9 @@ def _cmd_lint(args):
     pipeline = _parse_or_die(path)
     cfg      = load_config(path.resolve())
     variables = _variables(cfg, args.var)
+    # `pixlang test` sets this variable for every image, and the pipelines it
+    # checks read it; a lint that flagged it would fail on every such file
+    variables.setdefault(args.input_var, "")
     # plugins add commands, so they load before the names are checked
     loader = _make_loader(args, path.resolve(), cfg)
     if loader is not None:

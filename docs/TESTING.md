@@ -34,6 +34,10 @@ MEASURE width_px (blobs[0, 2]) px
 CHECK 58 <= $width_px <= 62 "width $width_px px is out of tolerance"
 ```
 
+`pixlang lint` counts the same variable (`input`, or the `--input-var` name) as
+defined, so `pixlang lint check_bar.pxl` does not report PX005 for `$input`.
+`pixlang run` does not set it: give the image with `--var input=bar.png`.
+
 A symbolic link inside `pass/` or `fail/` is listed, labelled and matched by
 `--expect` and `--golden` under its own name, not its target's. A link whose
 target lies outside the dataset folder is an error (exit 2) naming the file,
