@@ -56,3 +56,6 @@ plugins_example/*.egg-info/
 
 # Copied from examples/ by setup.py when building a wheel
 /pixlang/examples/
+
+# property-test cache; some hypothesis versions do not ignore it themselves
+.hypothesis/
