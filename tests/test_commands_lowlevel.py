@@ -273,3 +273,23 @@ def test_new_commands_have_categories_and_usage():
     for name in ("CONVERT_DEPTH", "BITWISE_AND", "DITHER", "SAVE_RAW", "STATS", "MORPH"):
         info = registry.get_info(name)
         assert info.category and info.usage.startswith(name)
+
+
+def test_in_range_with_six_bounds_on_a_gray_image_is_refused():
+    gray = np.full((8, 8), 100, np.uint8)
+    with pytest.raises(ValueError, match=r"\[IN_RANGE\] a gray image takes 2 bounds"):
+        registry.invoke("IN_RANGE", gray, [100, 101, 5, 6, 7, 8], {})
+    assert registry.invoke("IN_RANGE", gray, [100, 101], {}).all()
+
+
+@pytest.mark.parametrize("dx, dy, ksize", [(3, 0, 3), (0, 3, 3), (5, 0, 5), (7, 0, 7), (3, 0, 1)])
+def test_sobel_orders_at_or_above_the_kernel_size_are_refused_clearly(dx, dy, ksize):
+    gray = np.zeros((9, 9), np.uint8)
+    with pytest.raises(ValueError, match=r"\[SOBEL\] dx and dy must each be at most \d for ksize"):
+        registry.invoke("SOBEL", gray, [dx, dy, ksize], {})
+
+
+@pytest.mark.parametrize("dx, dy, ksize", [(2, 0, 3), (1, 2, 3), (4, 4, 5), (6, 0, 7), (2, 2, 1)])
+def test_sobel_orders_below_the_kernel_size_still_run(dx, dy, ksize):
+    gray = np.zeros((9, 9), np.uint8)
+    assert registry.invoke("SOBEL", gray, [dx, dy, ksize], {}).shape == (9, 9)

@@ -73,6 +73,8 @@ _DEPTHS = {
     "f64": np.float64, "float64": np.float64, "64f": np.float64, "double": np.float64,
 }
 
+SOBEL_UNIT_KERNEL_ORDERS = 3     # ksize 1 is a 3x1 kernel, so orders up to 2 work
+
 COLOR_SPACES = ("hsv", "lab", "ycrcb", "rgb", "bgr", "gray")
 ENDIANS = ("le", "be")
 RAW_FORMATS = ("gray8", "rgb565", "rgb888", "bgr888", "rgba8888")
@@ -760,7 +762,8 @@ def _register_color_spaces(r: CommandRegistry):
                      h1: float = None, h2: float = None, h3: float = None):
         """IN_RANGE l1 l2 l3 h1 h2 h3  — uint8 mask of pixels inside [low, high] per channel.
 
-        For single-channel images use ``IN_RANGE low high``.
+        For single-channel images use ``IN_RANGE low high``; six bounds on a
+        gray image are an error.
 
         Args:
             l1: lower bound of the first channel (the only one for a gray image).
@@ -784,6 +787,9 @@ def _register_color_spaces(r: CommandRegistry):
             return cv2.inRange(gray.astype(np.float32), float(l1), float(l2))
         if len(given) != 4:
             raise CommandError("IN_RANGE", "give 2 values (gray) or 6 values (3 channels)")
+        if color.ndim == 2 or color.shape[2] == 1:
+            raise CommandError("IN_RANGE", "a gray image takes 2 bounds (IN_RANGE low high); "
+                                           "6 bounds are for a 3-channel image")
         c3 = _match_channels(color, 3).astype(np.float32)
         return cv2.inRange(c3, np.array([l1, l2, l3], np.float32), np.array([h1, h2, h3], np.float32))
 
@@ -855,8 +861,8 @@ def _register_convolution(r: CommandRegistry):
         """SOBEL [dx dy ksize]  — Sobel derivative of the gray image (|result|, uint8 for int input).
 
         Args:
-            dx: order of the derivative along x.
-            dy: order of the derivative along y; dx and dy cannot both be 0.
+            dx: order of the derivative along x; below ksize (at most 2 for ksize 1 and 3).
+            dy: order of the derivative along y; below ksize like dx, and dx and dy cannot both be 0.
             ksize (px): size of the Sobel kernel: 1, 3, 5 or 7.
         """
         require_image("SOBEL", image)
@@ -864,6 +870,10 @@ def _register_convolution(r: CommandRegistry):
             raise CommandError("SOBEL", f"need dx, dy ≥ 0 and dx + dy > 0, got {dx}, {dy}")
         if ksize not in (1, 3, 5, 7):
             raise CommandError("SOBEL", f"ksize must be 1, 3, 5 or 7, got {ksize}")
+        highest = (ksize if ksize > 1 else SOBEL_UNIT_KERNEL_ORDERS) - 1
+        if max(dx, dy) > highest:
+            raise CommandError("SOBEL", f"dx and dy must each be at most {highest} for ksize {ksize} "
+                                        f"(the order stays below the kernel size), got {dx}, {dy}")
         img, _ = unwrap(image)
         gray = _ensure_gray_raw(img)
         res = _cv("SOBEL", gray, cv2.Sobel, gray.astype(np.float32), cv2.CV_32F, dx, dy, ksize=ksize)

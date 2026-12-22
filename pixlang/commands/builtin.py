@@ -158,16 +158,19 @@ def _register_geometry(r: CommandRegistry):
 
     @_command(r, "CROP", points=(("x", "y"),))
     def cmd_crop(image, x: int, y: int, w: int, h: int):
-        """CROP x y width height  — crops a rectangular region (clamped to the image).
+        """CROP x y width height  — crops the part of a rectangle that lies inside the image.
 
-        Negative x/y start outside the image and are clamped to 0 (the region
-        shrinks accordingly). width/height must be > 0. An empty region raises.
+        The result is the overlap of the rectangle with the image, so it is
+        smaller than width x height when the rectangle starts left of or above
+        the image (negative x/y) or runs past its right or bottom edge: CROP -5
+        -5 20 20 on a 60x60 image gives 15x15. width/height must be > 0. A
+        rectangle that does not overlap the image raises.
 
         Args:
-            x (px): left edge of the region; negative values are clamped to 0.
-            y (px): top edge of the region; negative values are clamped to 0.
-            w (px): width of the region; must be above 0.
-            h (px): height of the region; must be above 0.
+            x (px): left edge of the rectangle; the part left of the image is cut off.
+            y (px): top edge of the rectangle; the part above the image is cut off.
+            w (px): width of the rectangle; must be above 0, the part right of the image is cut off.
+            h (px): height of the rectangle; must be above 0, the part below the image is cut off.
         """
         require_image("CROP", image)
         img, _ = unwrap(image)
@@ -418,10 +421,13 @@ def _register_filters(r: CommandRegistry):
         """CANNY 50 150  — Canny edge detector (thresholds in 8-bit units, output uint8).
 
         Args:
-            low: lower hysteresis threshold, in 8-bit units; weaker edges are kept only when they touch a strong one.
+            low: lower hysteresis threshold, in 8-bit units, not above high; weaker edges are kept only when they touch a strong one.
             high: upper hysteresis threshold, in 8-bit units; edges stronger than this always count.
         """
         require_image("CANNY", image)
+        if low > high:
+            raise CommandError("CANNY", f"low ({low}) must not be above high ({high}); "
+                                        "OpenCV would swap them silently")
         gray = to_u8(_ensure_gray(image))
         return cv2.Canny(gray, low, high)
 
