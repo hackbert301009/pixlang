@@ -392,6 +392,8 @@ class DebugExecutor(CapturingExecutor):
                     continue
                 if self._slot_array(name) is not None:
                     continue
+                if name.lower() in memory.DTYPES:      # CAST(buf, f64): the pipeline takes the bare word too
+                    continue
                 raise WatchError(f"'{name}' is not defined here")
 
     def evaluate(self, node: Any) -> Any:

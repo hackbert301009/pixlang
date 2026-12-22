@@ -893,6 +893,25 @@ class TestDebugExecutor:
             ex.evaluate(dbgmod.parse_safe_expression("$nope + 1"))
         assert ex.error_frames is None                 # probing must not look like a crash
 
+    @pytest.mark.parametrize("expr, expected", [
+        ("sum(CAST(big, f64))", 112.0), ("SIZEOF(u8)", 1), ("SIZEOF(F32)", 4),
+        ("sum(CAST(big, u16) * 300)", 33600),
+    ])
+    def test_watch_expressions_take_bare_dtype_words_like_the_pipeline(self, expr, expected):
+        from pixlang.commands import registry
+        from pixlang.parser import parse
+        ex = dbgmod.DebugExecutor(registry, session=_Recorder())
+        ex.run(parse("ALLOC big 4 4 1 u8 7\n"))
+        assert ex.evaluate(dbgmod.parse_safe_expression(expr)) == expected
+
+    def test_a_bare_word_that_is_no_dtype_is_still_undefined(self):
+        from pixlang.commands import registry
+        from pixlang.parser import parse
+        ex = dbgmod.DebugExecutor(registry, session=_Recorder())
+        ex.run(parse("SET a 1\n"))
+        with pytest.raises(dbgmod.WatchError, match="'f65' is not defined here"):
+            ex.evaluate(dbgmod.parse_safe_expression("SIZEOF(f65)"))
+
     def test_capturing_executor_unchanged(self):
         from pixlang.commands import registry
         from pixlang.executor.capture import CapturingExecutor
