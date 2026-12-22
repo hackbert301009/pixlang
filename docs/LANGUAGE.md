@@ -1135,11 +1135,13 @@ in its message) and the label is `""`; the linter (PX016) wants you to rule
 this out with `$det_count` before using the box in arithmetic.
 
 `CLASSIFY_TO_VARS` is the same for a classifier model, whose output is a score
-vector: `INFER model conf iou labels` reads it as `classification` (softmax
-applied unless the scores already sum to 1; the class names come from the
-labels file, else `class_<id>`), and the command turns the best three into
+vector: `INFER model conf iou labels` reads it as `classification` (scores
+inside 0..1 are kept as they are, so sigmoid and quantised probabilities stay
+what the model said; any score outside 0..1 makes the vector logits and
+applies a softmax; the class names come from the labels file, else
+`class_<id>`), and the command turns the best three into
 variables. `{prefix}_label` is the name of the best class, `{prefix}_conf` its
-probability and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
+confidence (a probability for softmax output) and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
 and `{prefix}_3_*` are the best, second and third (rank 1 repeats the best).
 A rank the model cannot fill (a two-class model has no third) and scores that are
 not numbers give an empty label and NaN for `conf` and `index`, never `-1`, so
@@ -1174,7 +1176,7 @@ limit.
 | `[1, 4+N, M]` or `[1, M, 4+N]` | YOLOv8 / v11: centre x, y, width, height, then one score per class |
 | `[1, M, 5+N]` | YOLOv5: confidence is objectness times class score |
 | `[1, M, 6]`, `[M, 6]` | already suppressed: x1, y1, x2, y2, score, class |
-| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`, softmax applied unless the scores already sum to 1 |
+| one score vector (`[1, K]`, `[K]`) | classification: top five in `classification`; scores inside 0..1 are kept, any score outside it gets a softmax; a model with one class is a classifier too |
 
 Boxes given as 0..1 fractions are scaled to the model input. Candidates under
 `conf` are dropped, the best 3000 go to class-wise non-maximum suppression at

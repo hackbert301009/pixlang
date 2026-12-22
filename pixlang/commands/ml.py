@@ -47,7 +47,6 @@ TOP_CLASSES = 5
 CLASS_RANKS = 3                  # ranked classes CLASSIFY_TO_VARS writes, best first
 CONFIDENCE_DIGITS = 4
 NORMALISED_TOLERANCE = 1e-3
-PROBABILITY_TOLERANCE = 1e-3
 IMAGE_CHANNELS = (1, 3)
 NMS_COLUMNS = 6                  # x1 y1 x2 y2 score class
 COCO_CLASS_COUNT = 80
@@ -393,15 +392,22 @@ def _detections(found: Candidates, picked: np.ndarray, placement: Letterbox,
     return out
 
 
-def _is_probabilities(scores: np.ndarray) -> bool:
-    return bool(scores.min() >= 0 and scores.max() <= 1
-                and abs(scores.sum() - 1.0) <= PROBABILITY_TOLERANCE)
+def _confidences(scores: np.ndarray) -> np.ndarray:
+    """Scores inside 0..1 are kept as they are, anything else is a logit vector and gets a softmax.
+
+    The sum is not a usable test: multi-label (sigmoid) outputs do not sum to 1, and
+    quantised or fp16 probabilities drift from it. Non-finite scores stay NaN.
+    """
+    if not np.all(np.isfinite(scores)):
+        return np.full(scores.shape, math.nan)
+    if scores.min() >= 0 and scores.max() <= 1:
+        return scores
+    exp = np.exp(scores - scores.max())
+    return exp / exp.sum()
 
 
 def _classification(scores: np.ndarray, names: Sequence[str]) -> List[dict]:
-    if not _is_probabilities(scores):
-        exp = np.exp(scores - scores.max())
-        scores = exp / exp.sum()
+    scores = _confidences(scores)
     best = np.argsort(-scores, kind="stable")[:TOP_CLASSES]
     return [{"class_id": int(i), "label": _label(int(i), names),
              "confidence": round(float(scores[i]), CONFIDENCE_DIGITS)} for i in best]
@@ -413,8 +419,8 @@ def _read_output(output: np.ndarray, conf: float, iou: float, input_size: Tuple[
     """``(detections, classification, note)`` for the model's first output."""
     values = np.asarray(output, dtype=np.float32)
     flat = values.squeeze()
-    if values.ndim in (1, 2, 4) and flat.ndim == 1 and flat.size > 1:
-        return [], _classification(flat.astype(np.float64), label_names), ""
+    if values.ndim in (1, 2, 4) and flat.ndim <= 1 and flat.size >= 1:
+        return [], _classification(np.atleast_1d(flat).astype(np.float64), label_names), ""
     table = values[0] if values.ndim == 3 else values
     layout = _layout(table.shape, len(label_names)) if table.ndim == 2 else None
     if layout is None:
@@ -620,8 +626,10 @@ def register(r: CommandRegistry) -> None:
         """CLASSIFY_TO_VARS [prefix]  — store the best classes of a classifier model in variables.
 
         Works on the score vector INFER read (the labels come from INFER's labels
-        file, else class_<id>). Sets $<prefix>_label, $<prefix>_conf (a
-        probability) and $<prefix>_index (the class number) for the best class,
+        file, else class_<id>). Scores inside 0..1 are used as they are
+        (probabilities, sigmoid outputs, quantised values); a vector with any
+        score outside 0..1 is taken as logits and gets a softmax. Sets
+        $<prefix>_label, $<prefix>_conf (the confidence) and $<prefix>_index (the class number) for the best class,
         and, for the three best classes, $<prefix>_1_label, $<prefix>_1_conf,
         $<prefix>_1_index, $<prefix>_2_label, $<prefix>_2_conf, $<prefix>_2_index,
         $<prefix>_3_label, $<prefix>_3_conf and $<prefix>_3_index (rank 1 is the
