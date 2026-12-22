@@ -1236,36 +1236,61 @@ def rule_px020_endless_while(ctx, flat, registry):
 
 @_rule
 def rule_px021_axis_aligned_in_rotated_frame(ctx, flat, registry):
-    """PX021 — a command that takes an axis-aligned region inside a FRAME rotated by a constant angle."""
+    """PX021 — a command that takes an axis-aligned region inside a FRAME rotated by a constant angle.
+
+    A FUNC of this file runs in the frame it is called from, so its body is searched with the
+    caller's angle (a FRAME inside the FUNC adds to it). An angle that is not a constant (``angle=$a``) is not known here and
+    the run refuses the command instead.
+    """
     if registry is None:
         return []
     diags: List[Diagnostic] = []
+    reported: Set[int] = set()
+    searched: Set[tuple] = set()
 
-    def refuse(stmt: Any, what: str, name: str, angle: float) -> None:
+    def refuse(stmt: Any, what: str, name: str, angle: float, via: Optional[tuple]) -> None:
+        if id(stmt) in reported:
+            return
+        reported.add(id(stmt))
+        where = f" (it runs there through {via[0]}, called at line {via[1]})" if via else ""
         diags.append(_diag(
             "PX021", Severity.ERROR,
-            f"{name} {what}, so it cannot run inside a FRAME rotated by {angle:g} degrees. "
+            f"{name} {what}, so it cannot run inside a FRAME rotated by {angle:g} degrees{where}. "
             "Level the picture with ROTATE first, or put it outside the FRAME.", stmt))
 
-    def scan(stmts: List[Any], angle: Optional[float]) -> None:
+    def follow(fn: FuncDef, call: Any, angle: float, via: Optional[tuple], active: tuple) -> None:
+        if fn.name in active or (fn.name, angle) in searched:
+            return
+        searched.add((fn.name, angle))
+        scan(fn.body, angle, via or (fn.name, call.line), active + (fn.name,))
+
+    def scan(stmts: List[Any], angle: Optional[float], via: Optional[tuple] = None,
+             active: tuple = ()) -> None:
         """*angle*: the rotation the enclosing frames add up to, ``None`` when an angle is not a constant."""
         turned = angle is not None and Frame(angle=angle).rotated
         for stmt in stmts:
+            if angle is not None and not isinstance(stmt, FuncDef):
+                for value in statement_exprs(stmt):
+                    for node in walk_expr(value):
+                        if isinstance(node, Call) and node.func in ctx.funcs:
+                            follow(ctx.funcs[node.func], node, angle, via, active)
             if isinstance(stmt, FrameBlock):
                 inner = _constant_number(stmt.angle)
-                scan(stmt.body, None if angle is None or inner is None else angle + inner)
+                scan(stmt.body, None if angle is None or inner is None else angle + inner, via, active)
             elif isinstance(stmt, (RoiBlock, WithBlock)):
                 if turned and isinstance(stmt, RoiBlock):
-                    refuse(stmt, "cuts an axis-aligned region", "ROI", angle)
-                scan(stmt.body, 0.0)         # a crop has coordinates of its own
+                    refuse(stmt, "cuts an axis-aligned region", "ROI", angle, via)
+                scan(stmt.body, 0.0, via, active)         # a crop has coordinates of its own
             elif isinstance(stmt, Command):
-                if turned and not ctx.is_user_command(stmt.name) and stmt.name in registry:
+                if angle is not None and stmt.name in ctx.funcs:
+                    follow(ctx.funcs[stmt.name], stmt, angle, via, active)
+                elif turned and not ctx.is_user_command(stmt.name) and stmt.name in registry:
                     info = registry.get_info(stmt.name)
                     if info.rotation is None and info.points and _has_position(info, stmt):
-                        refuse(stmt, "takes an axis-aligned region", info.name, angle)
+                        refuse(stmt, "takes an axis-aligned region", info.name, angle, via)
             elif not isinstance(stmt, FuncDef):
                 for body in iter_child_bodies(stmt):
-                    scan(body, angle)
+                    scan(body, angle, via, active)
 
     scan(ctx.main_body, 0.0)
     return diags

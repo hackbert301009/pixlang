@@ -373,7 +373,10 @@ END
   region, so it cannot run inside the rotated FRAME of line 12 (angle 30). Level
   the picture with ROTATE first, or put the command outside the FRAME. Commands
   that follow it: ...`) and the linter reports it before the run (PX021) when
-  the angles are constants. Nothing is silently approximated: there is no
+  the angles are constants, also in a `FUNC` of the same file that is called from
+  the frame. An angle that is a variable (`angle=$a`) or a `FUNC` imported from
+  another file is not followed by the linter, which cannot know the value; the
+  run refuses the command. Nothing is silently approximated: there is no
   bounding box and no rounding of the rectangle to the pixel grid. Positions
   of whole-pixel parameters (`DRAW_TEXT x y`) take the turned position rounded
   to the nearest pixel, halves up. A command with positions that has no
@@ -804,7 +807,7 @@ A value above a limit is an error, never silently clamped.
 | PX017 | error | a `name=value` argument names no parameter, repeats a positional one, or a required parameter is missing; a call with too few or too many positional arguments, also of a `FUNC` called inside an expression (`SET a area()`) and, when linting a file, of a `FUNC` imported from another file |
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
-| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0 (section 4) |
+| PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0, also in a `FUNC` of the same file called from there; a variable angle and imported `FUNC`s are not checked (section 4) |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.
