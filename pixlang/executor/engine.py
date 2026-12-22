@@ -123,6 +123,10 @@ ROI_VALUE_DISPLAY = 20
 
 SUBJECT_STATEMENTS = ("assert", "check", "measure")
 
+# Variables that other tools define, named in the "undefined variable" message
+SCALE_VARIABLE = "mm_per_px"
+DEFAULT_INPUT_VARIABLE = "input"
+
 # Legacy ASSERT subjects measured on the current image
 IMAGE_SUBJECTS = ("width", "height", "channels", "depth", "min", "max",
                   "contour_count", "detection_count", "ndim")
@@ -1360,9 +1364,20 @@ class Executor:
         found, value = self._lookup(node.var_name)
         if not found:
             avail = ", ".join("$" + k for k in self._visible_names()) or "(none)"
-            raise self._error(f"Undefined variable '${node.var_name}'. Available: {avail}", node)
+            raise self._error(f"Undefined variable '${node.var_name}'. Available: {avail}"
+                              f"{self._undefined_hint(node.var_name)}", node)
         self._note_nan(node.var_name, value)
         return value
+
+    def _undefined_hint(self, name: str) -> str:
+        """What usually defines *name*, for the names whose cause is not a typo."""
+        if name.endswith(("_mm", "_mm2")) and not self._lookup(SCALE_VARIABLE)[0]:
+            return (f". {name} is a calibrated result, and {SCALE_VARIABLE} is not set: "
+                    f"run CALIBRATE <mm_per_px> or SET {SCALE_VARIABLE} <value> first")
+        if name == DEFAULT_INPUT_VARIABLE:
+            return (f". `pixlang test` sets ${name} for each image; for `pixlang run` "
+                    f"pass --var {name}=path/to/image.png")
+        return ""
 
     def _note_nan(self, name: str, value: Any) -> None:
         if self._nan_reads is not None and _is_nan(value):
@@ -1382,9 +1397,11 @@ class Executor:
         if arr is not None:
             return arr
         if node.strict == "if":
+            hint = (f" To compare the image property, write _.{name.lower()}."
+                    if name.lower() in IMAGE_SUBJECTS else "")
             raise self._error(
-                f"[IF] Variable '${name}' is not defined (line {node.line}). Use SET first.",
-                node)
+                f"[IF] Variable '${name}' is not defined (line {node.line}). Use SET first."
+                f"{hint}", node)
         if node.strict in SUBJECT_STATEMENTS:
             label = node.strict.upper()
             if name.lower() in IMAGE_SUBJECTS:
