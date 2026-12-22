@@ -761,8 +761,8 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
     except ImportError:
         _error(
             "Flask is required for the editor.\n"
-            "  Install with:  pip install pixlang[editor]\n"
-            "  Or directly:   pip install flask>=3.0"
+            "  From a source checkout:  pip install -e \".[editor]\"\n"
+            "  Or directly:             pip install \"flask>=3.0\""
         )
 
     from pixlang.editor.server import EXAMPLES_DIR, STATIC_DIR, create_app

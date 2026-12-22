@@ -1,6 +1,6 @@
 # PixLang — finding objects with an ONNX model
 #
-# Needs the optional extra:  pip install "pixlang[ml]"
+# Needs the optional extra:  pip install -e ".[ml]"  (or: pip install onnxruntime)
 #
 # `model` is the path to any YOLOv8/v11, YOLOv5 or NMS-exported detector in
 # ONNX format, relative to where you run pixlang. No model is committed to

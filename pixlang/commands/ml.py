@@ -35,7 +35,8 @@ CATEGORIES.update({
 })
 
 SESSIONS_KEY = "_onnx_sessions"
-INSTALL_HINT = "onnxruntime is not installed. Install it with 'pip install pixlang[ml]'"
+INSTALL_HINT = ("onnxruntime is not installed. Install it with 'pip install onnxruntime' "
+                "(from a source checkout: 'pip install -e \".[ml]\"')")
 ORT_LOG_ERRORS_ONLY = 3
 
 PAD_VALUE = 114                  # the gray YOLO training pads with

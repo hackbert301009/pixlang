@@ -1103,8 +1103,8 @@ A complete example is `examples/v05/measure_width.pxl`.
 ## 17. ML inference
 
 Commands in the `ML` category run an ONNX model on the current image and work
-with what it found. They need the optional dependency (`pip install
-"pixlang[ml]"`, which installs onnxruntime); without it `INFER` stops with
+with what it found. They need the optional dependency (the `ml` extra, `pip install -e ".[ml]"`
+in a checkout, or `pip install onnxruntime`); without it `INFER` stops with
 `onnxruntime is not installed` and the other commands still work on detections
 that are already there.
 

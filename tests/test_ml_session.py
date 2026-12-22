@@ -105,7 +105,8 @@ def test_without_onnxruntime_the_error_says_how_to_install_it(tmp_path, model, m
     with pytest.raises(RuntimeError) as caught:
         registry.invoke("INFER", image(), [str(model)], {})
     assert str(caught.value) == ("[INFER] onnxruntime is not installed. "
-                                 "Install it with 'pip install pixlang[ml]'")
+                                 "Install it with 'pip install onnxruntime' "
+                                 "(from a source checkout: 'pip install -e \".[ml]\"')")
 
 
 def test_a_missing_model_is_reported_with_its_name(tmp_path):

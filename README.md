@@ -50,7 +50,7 @@ SAVE "output/result.png"
 | **Testing** | `pixlang test` runs a pipeline over a labelled `pass/` and `fail/` image folder and reports false accepts and rejects, pinned measurements, golden images and repeatability, with exit codes and reports for CI ([docs/TESTING.md](docs/TESTING.md)) |
 | **Blobs** | `BLOBS` measures the connected objects of a mask into a table (area, centroid, box, angle, circularity, ...), `SORT_BLOBS`, `DRAW_BLOBS` — see [docs/LANGUAGE.md](docs/LANGUAGE.md#15-blob-analysis) |
 | **Metrology** | `CALIBRATE`, sub-pixel `CALIPER`, `LINE_PROFILE`, `FIT_RECT`, `FIT_CIRCLE`, `FIND_TEMPLATE` with results in mm — see [docs/LANGUAGE.md](docs/LANGUAGE.md#16-metrology) |
-| **ML inference** | `INFER` runs an ONNX detector or classifier (YOLOv8/v11, YOLOv5, NMS-exported), `FILTER_DETECTIONS`, `DRAW_DETECTIONS`, `CROP_DETECTION`, `DETECTIONS_TO_VARS`, `CLASSIFY_TO_VARS`, `ASSERT detection_count` — optional `pip install "pixlang[ml]"`, see [docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference) |
+| **ML inference** | `INFER` runs an ONNX detector or classifier (YOLOv8/v11, YOLOv5, NMS-exported), `FILTER_DETECTIONS`, `DRAW_DETECTIONS`, `CROP_DETECTION`, `DETECTIONS_TO_VARS`, `CLASSIFY_TO_VARS`, `ASSERT detection_count` — optional `ml` extra (`pip install -e ".[ml]"` in a checkout), see [docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference) |
 | **ROI** | `ROI x y w h … ROI_RESET` — process masked regions, auto-paste back |
 | **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
@@ -68,11 +68,19 @@ SAVE "output/result.png"
 git clone https://github.com/hackbert301009/pixlang.git
 cd pixlang
 pip install -e .
+pip install -e ".[editor]"  # optional: the visual editor (flask)
 pip install -e ".[ml]"      # optional: ONNX model inference (INFER), needs onnxruntime
 
 # Generate a sample image and run:
 python scripts/make_sample.py
 pixlang run examples/pipeline.pxl --verbose
+```
+
+PixLang is not on PyPI yet. To install without a checkout, use the repository directly; quote the
+requirement, because the shell would otherwise treat `[` and `>` specially:
+
+```bash
+pip install "pixlang[editor] @ git+https://github.com/hackbert301009/pixlang.git"
 ```
 
 ---
@@ -237,7 +245,7 @@ Template vars: `{stem}` `{name}` `{ext}` `{index}` `{index1}` `{dir}`
 
 `INFER` runs an ONNX model on the current image and keeps what it found in the
 image's metadata; the image itself is unchanged. It needs onnxruntime, which
-is not installed by default: `pip install "pixlang[ml]"`.
+is not installed by default: `pip install -e ".[ml]"` in a checkout, or `pip install onnxruntime`.
 
 A model is code, so run only models you trust (details and what is bounded in
 [docs/LANGUAGE.md](docs/LANGUAGE.md#models-and-files)). onnxruntime before
@@ -414,7 +422,7 @@ pixlang/
 `pixlang editor` opens a local, browser-based IDE for the current directory (the *workspace*).
 
 ```bash
-pip install pixlang[editor]
+pip install -e ".[editor]"       # once, from the checkout (installs flask)
 pixlang editor                      # http://localhost:7478/
 pixlang editor --workspace ./proj   # confine file access to a directory
 pixlang editor --timeout 60 --no-plugins
