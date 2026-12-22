@@ -1100,6 +1100,14 @@ non-zero level) is an error that points at `THRESHOLD` / `THRESHOLD_OTSU`
 a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
 rotation that levels it. The circle radius is that of the pixel edge.
 
+`FIT_RECT` encloses the staircase of a tilted edge, so a tilted bar comes out
+wider than it is: a 200 x 40.25 px bar (drawn eight times larger and averaged
+down, threshold 127) measures `rect_h` 40.0 at 0 degrees, 41.5 at 5, 41.6 at
+15, 41.7 at 25 and 41.0 at 45 degrees, and `rect_w` up to 1.4 px too long. Use
+`FIT_RECT` for position and angle, and measure sizes with `CALIPER` in a
+`FRAME` turned by `rect_angle` (section 4): on the same bars it reads 40.32 to
+40.38 px.
+
 **FIND_TEMPLATE** (`min_score` must be between -1 and 1) matches translation only, on gray, with normalised
 cross-correlation (brightness and contrast changes do not matter).
 `tpl_x`, `tpl_y` are the centre of the template's top-left pixel and
