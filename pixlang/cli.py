@@ -754,6 +754,16 @@ Edit `pipeline.plugins.py`. It is loaded because `pixlang.toml` sets
     print("  3. Replace images/input.png with your own image")
 
 
+def _broad_workspace_warning(ws: Path):
+    """The editor reads, writes and runs anything under its workspace; a folder this wide is rarely meant."""
+    if ws == ws.parent:
+        return "the workspace is the filesystem root, so the editor can read and write any file. Use --workspace DIR."
+    if ws == Path.home().resolve():
+        return ("the workspace is your home directory, so the editor can read and write everything in it. "
+                "Use --workspace DIR for a project folder.")
+    return None
+
+
 def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
                 timeout: float = 30.0, no_plugins: bool = False):
     try:
@@ -773,6 +783,9 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
     ws = Path(workspace).resolve() if workspace else Path.cwd()
     if not ws.is_dir():
         _error(f"Workspace is not a directory: {ws}")
+    warning = _broad_workspace_warning(ws)
+    if warning:
+        print(f"  Warning: {warning}", file=sys.stderr)
     app = create_app(workspace=ws, run_timeout=timeout, plugins=not no_plugins)
 
     S = Style()

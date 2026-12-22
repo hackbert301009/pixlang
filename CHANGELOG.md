@@ -15,6 +15,7 @@ Format: [Semantic Versioning](https://semver.org)
 - Install hints are quoted (`pip install "flask>=3.0"` no longer writes a file called `=3.0`) and no longer point at a PyPI release that does not exist.
 
 ### Added
+- `pixlang editor` warns on stderr when the workspace is the home directory or the filesystem root.
 - **`pixlang test` summary.** The console report ends with the counts per folder (`pass/  5 images, 5 as expected`); the five slowest images and the total time are written to stderr (not into stdout or report files, which stay identical from run to run). `run_dataset` takes `clock=`; `ImageResult.seconds` and `DatasetResult.seconds` hold the durations; `pixlang.testing.format_timing` renders them.
 - **`pixlang test --max-failures N`** stops after N images did not match. The run is reported as incomplete (`INCOMPLETE: ... images not run`, `summary.complete` false and `summary.not_run` in JSON) and never exits 0. The JSON `summary` gains `complete` and `not_run`.
 - **`pixlang test` shows progress.** `--progress {auto,always,never}` writes an updating `[ 37/120] pass/bar_03.png  ✓ 36 ✗ 1  ETA 0:12` line to stderr on a terminal and plain lines (every 10 images and every mismatch) elsewhere; stdout and report files are unchanged. `--quiet` turns progress off and lists only mismatching images in the console report. `pixlang.testing.run_dataset` takes `on_image=`. See `docs/TESTING.md`.

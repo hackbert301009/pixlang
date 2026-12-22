@@ -98,6 +98,8 @@ log = logging.getLogger(__name__)
 _default_app: Flask | None = None
 
 STATIC_DIR     = Path(__file__).parent / "static"
+# One file for every workspace and every editor instance: the last save wins. The bundled page
+# does not call /api/workspace/*; they exist for embedders that want a place to keep UI state.
 WORKSPACE_FILE = Path.home() / ".pixlang_editor_workspace.json"
 
 PACKAGED_EXAMPLES = Path(__file__).parent.parent / "examples"      # copied in by setup.py

@@ -430,6 +430,7 @@ pixlang editor --workspace ./proj   # confine file access to a directory
 pixlang editor --timeout 60 --no-plugins
 ```
 
+- **Workspace:** the editor can read, write and run files anywhere below the workspace, so start it in a project folder. It warns on stderr when the workspace is your home directory or `/`. The `/api/workspace/save` and `/load` endpoints keep one JSON file, `~/.pixlang_editor_workspace.json`, shared by every workspace and editor instance (the bundled page does not use them).
 - **Editor:** syntax highlighting, autocomplete (commands with argument snippets, keywords, `$variables` including those commands write such as `$cal_n`, buffers, `FUNC` names), hover docs for commands and for every argument (type, default, unit, choices), signature help while typing a call, live lint markers and search (CodeMirror 6).
 - **Running:** `Ctrl/Cmd+Enter` or *Auto* re-run. The preview supports zoom/pan, a before/after compare slider and a strip of every `CHECKPOINT`/buffer.
 - **Feedback:** Problems panel (lint + runtime errors with line/col, click to jump), Output and per-command Timing.
