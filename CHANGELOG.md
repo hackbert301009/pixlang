@@ -48,6 +48,7 @@ Format: [Semantic Versioning](https://semver.org)
 - `ASSERT` messages can interpolate variables: `ASSERT $m > $min "slot $i empty (mean $m:.2f)"` (`$name`, `${name}`, `$name:.2f`, `$$`).
 
 ### Fixed
+- `ADAPTIVE_THRESHOLD`: the help said a larger `C` turns fewer pixels on; it turns more on (a pixel is on when it is brighter than the local mean minus `C`).
 - A bare `true` or `false` given to a text parameter arrives as `true` / `false`, not Python's `True` / `False`: `DETECTIONS_TO_VARS true` wrote `True_count`.
 - **Labels files.** A UTF-8 byte order mark stays out of the first label, and a blank line between names is refused with its line number instead of becoming an empty label (blank lines at the end are still ignored).
 - **`CLASSIFY_TO_VARS` confidence.** A score vector was softmaxed unless it summed to 1 within 0.001, so multi-label (sigmoid) scores `[0.9, 0.8, 0.1]` gave `cls_conf` 0.42 and a quantised 1000-class vector gave 0.0025. Scores inside 0..1 are now kept as they are and only a vector with a score outside 0..1 is taken as logits and softmaxed. A model with one class is a classifier (it was told to use `DETECTIONS_TO_VARS`), and infinite scores give NaN without a numpy warning.

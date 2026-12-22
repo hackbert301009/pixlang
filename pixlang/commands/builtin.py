@@ -351,7 +351,7 @@ def _register_threshold(r: CommandRegistry):
 
         Args:
             block_size (px): side of the neighbourhood the local level is taken from; odd, 3 or more (even values round up).
-            C: constant subtracted from the local weighted mean; a larger C turns fewer pixels on.
+            C: constant subtracted from the local weighted mean before comparing; a pixel is on when it is brighter than mean - C, so a larger C turns more pixels on.
         """
         require_image("ADAPTIVE_THRESHOLD", image)
         k = _odd_kernel("ADAPTIVE_THRESHOLD", block_size, minimum=3)

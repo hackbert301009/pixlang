@@ -189,3 +189,10 @@ def test_coercion_through_invoke():
     assert arr(run_command("BLUR", bgr(40, 50), "5")).shape == (40, 50, 3)
     with pytest.raises(TypeError, match="ksize"):
         run_command("BLUR", bgr(40, 50), 2.5)
+
+
+def test_a_larger_adaptive_threshold_constant_turns_more_pixels_on():
+    noise = np.random.default_rng(0).integers(0, 256, (60, 60), dtype=np.uint8)
+    on = {c: int(np.count_nonzero(arr(run_command("ADAPTIVE_THRESHOLD", noise, 11, c)))) for c in (-10, 2, 20)}
+    assert on[-10] < on[2] < on[20]
+    assert "turns more pixels on" in registry.get_info("ADAPTIVE_THRESHOLD").param_docs["C"].text
