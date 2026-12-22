@@ -832,8 +832,8 @@ found, so using `$det_best_x` and its siblings in arithmetic needs a read of
 `$det_count` (or of the prefix you gave it) after the call. A later call of the same command ends the
 range that is searched.
 
-`pixlang run` and `pixlang batch` apply the PX011 and linker error checks
-before executing (after loading plugins); `--no-preflight` skips them.
+`pixlang run` and `pixlang batch` apply the PX011, PX017 (argument count and
+names) and linker error checks before executing (after loading plugins); `--no-preflight` skips them.
 `pixlang lint` and `pixlang validate` accept `--var key=value` (repeatable, as
 for `run`); PX005 treats those variables and the `[variables]` of
 `pixlang.toml` as defined. `pixlang watch` lints with its `--var` variables too.

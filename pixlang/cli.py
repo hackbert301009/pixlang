@@ -42,8 +42,8 @@ from pathlib import Path
 from pixlang._style import Style, is_tty
 from pixlang.display import escape_controls
 
-# Lint findings that make a run pointless; the rest stay advisory.
-PREFLIGHT_CODES = ("PX011", "PARSE")
+# Lint errors that make a run pointless (a call that cannot bind fails at run time anyway); the rest stay advisory.
+PREFLIGHT_CODES = ("PX011", "PX017", "PARSE")
 PROGRESS_MODES = ("auto", "always", "never")
 
 

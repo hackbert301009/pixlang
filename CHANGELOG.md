@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Changed
+- **The check before `run` also covers argument errors.** `BLUR 3 5` (or `BLUR ksiz=3`) was reported only when its line was reached, after every slower `LOAD` before it; PX017 now blocks the run up front, like PX011. `--no-preflight` skips it.
 - **Undefined-variable messages say what defines the variable.** `$cal_dist_mm` and other `_mm` / `_mm2` results explain that `mm_per_px` is not set and suggest `CALIBRATE` or `SET mm_per_px`; `$input` points at `--var input=...` and `pixlang test`; `IF width > 100` suggests `_.width`.
 - **File errors name the path that was tried.** `LOAD`, `FIND_TEMPLATE`, `INFER` and a failed `SAVE` show the absolute path and, for a relative one, the current directory it was resolved against; `LOAD` tells a missing file from one that exists but is not an image. The helpers are `pixlang.commands.image.where` and `unreadable_reason`.
 - **`[defaults] lint` and `[batch] output_dir` are no longer parsed.** Both were in the README's `pixlang.toml` example, but nothing read them. They are removed from the loader and the docs (unknown keys are ignored, so an existing file still loads). Use `--no-lint` (watch) and `--no-preflight` (run); `SAVE_EACH` paths stay relative to the current directory.
