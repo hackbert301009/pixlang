@@ -283,7 +283,7 @@ def read_labels(path: str) -> List[str]:
     try:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_LABEL_BYTES + 1)
-        text = raw.decode("utf-8")
+        text = raw.decode("utf-8-sig")
     except (OSError, UnicodeDecodeError):
         raise CommandError("INFER", f"cannot read the labels file {path!r} as UTF-8 text") from None
     if len(raw) > MAX_LABEL_BYTES:
@@ -295,6 +295,11 @@ def read_labels(path: str) -> List[str]:
     names = [line.strip() for line in lines]
     while names and not names[-1]:
         names.pop()
+    # A blank name would read as "no class" while still taking a class number.
+    for number, name in enumerate(names, 1):
+        if not name:
+            raise CommandError("INFER", f"line {number} is blank in the labels file {path!r}; "
+                                        "every class needs a name, one per line")
     return names
 
 

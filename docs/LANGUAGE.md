@@ -1192,8 +1192,11 @@ found. An output that is not recognised yields no detections and a `note` in
 `inference` instead of an error. Exported detectors that rescale boxes to the
 original image themselves are not supported.
 
-Class names come from the labels file (one per line), else the COCO names for
-an 80-class model, else `class_<id>`.
+Class names come from the labels file (one per line, UTF-8 with or without a
+byte order mark), else the COCO names for an 80-class model, else `class_<id>`.
+Blank lines at the end are ignored; a blank line in the middle is an error that
+names the line, because it would take a class number and show up as an empty
+label.
 
 ### Metadata
 
