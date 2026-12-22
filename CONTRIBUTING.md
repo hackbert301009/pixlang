@@ -14,10 +14,17 @@ Python 3.9 to 3.13 are supported and CI runs all of them, so no syntax newer tha
 ```bash
 pytest                              # whole suite; must stay green
 pytest tests/test_chained_comparison.py -k middle   # one file / one test
-ruff check pixlang tests            # must report nothing
+ruff check pixlang tests scripts    # must report nothing
 ```
 
-CI runs `pytest --cov=pixlang` on every push, on Python 3.9 to 3.13. Run both commands before you push,
+CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests; a newer push cancels the older run) has these jobs:
+
+- `test`: `pytest --cov=pixlang` on Python 3.9 to 3.13, then a check that the run left no untracked files in the checkout.
+- `lowest-versions`: the suite on Python 3.9 with the oldest version every dependency allows.
+- `package`: builds the sdist and wheel, runs `twine check --strict`, and installs the wheel into clean environments (`scripts/check_package.py`): without extras, to see the messages for a missing flask or onnxruntime, then with `[editor]`, to start the editor and request its page, a script and the examples. Run it locally with `python -m build --outdir dist && python scripts/check_package.py dist`.
+- `lint`: `ruff check pixlang tests scripts`.
+
+Actions are pinned by tag. Pinning them to commit SHAs is a follow-up. Run the commands above before you push,
 and run the suite once on the oldest supported Python, because some standard-library calls only exist in
 newer versions (`Path.read_text(newline=)` is 3.13+, which CI caught after local runs on 3.13 passed):
 
