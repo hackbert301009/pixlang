@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Changed
+- **`pixlang editor --port`** accepts 1 to 65535 and exits 2 with a clear message otherwise (a larger number silently wrapped to another port while the banner printed the typed one).
 - **`SAVE` with an unknown extension lists the formats it can write** (`SAVE "x.bmpp"` showed OpenCV's raw `could not find encoder` text).
 - **The check before `run` also covers argument errors.** `BLUR 3 5` (or `BLUR ksiz=3`) was reported only when its line was reached, after every slower `LOAD` before it; PX017 now blocks the run up front, like PX011. `--no-preflight` skips it.
 - **Undefined-variable messages say what defines the variable.** `$cal_dist_mm` and other `_mm` / `_mm2` results explain that `mm_per_px` is not set and suggest `CALIBRATE` or `SET mm_per_px`; `$input` points at `--var input=...` and `pixlang test`; `IF width > 100` suggests `_.width`.

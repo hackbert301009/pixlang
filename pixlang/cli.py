@@ -47,6 +47,20 @@ PREFLIGHT_CODES = ("PX011", "PX017", "PARSE")
 PROGRESS_MODES = ("auto", "always", "never")
 
 
+MAX_PORT = 65535
+
+
+def _port(text: str) -> int:
+    """argparse type for a TCP port; the server would silently wrap a larger number."""
+    try:
+        port = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"port must be a number, got {text!r}") from None
+    if not 1 <= port <= MAX_PORT:
+        raise argparse.ArgumentTypeError(f"port must be between 1 and {MAX_PORT}, got {port}")
+    return port
+
+
 def _version() -> str:
     from pixlang import __version__
     return __version__
@@ -182,7 +196,7 @@ def main(argv=None):
     np_.add_argument("name", help="Project / pipeline name")
 
     ep = sub.add_parser("editor",  help="Launch the visual editor in a browser")
-    ep.add_argument("--port", type=int, default=7478, metavar="PORT",
+    ep.add_argument("--port", type=_port, default=7478, metavar="PORT",
                     help="Port to listen on (default: 7478)")
     ep.add_argument("--no-browser", action="store_true",
                     help="Do not open browser automatically")
