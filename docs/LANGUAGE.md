@@ -920,6 +920,8 @@ DRAW_BLOBS
   pixels foreground instead. A grayscale or colour image with several non-zero
   levels is rejected with a pointer to `THRESHOLD` / `THRESHOLD_OTSU`: an
   automatic Otsu level would silently change results with the lighting.
+  `THRESHOLD_OTSU` of an image with a single value (an empty scene) gives an
+  all-0 mask, so `blobs_n` is 0, not one blob the size of the frame.
   Colour and BGRA masks are reduced to gray first (alpha is ignored).
 * `min_area` and `max_area` are inclusive and in **pixels**; `max_area=0` means
   no upper limit. `connectivity` is 4 or 8 (diagonal pixels touch).

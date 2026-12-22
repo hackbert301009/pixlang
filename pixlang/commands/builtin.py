@@ -339,9 +339,16 @@ def _register_threshold(r: CommandRegistry):
 
     @_command(r, "THRESHOLD_OTSU")
     def cmd_threshold_otsu(image):
-        """THRESHOLD_OTSU  — automatic Otsu binarisation (output uint8)."""
+        """THRESHOLD_OTSU  — automatic Otsu binarisation (output uint8).
+
+        An image with a single value has no level to split at; the mask is all 0
+        (no pixel is above the level), so an empty scene does not read as one part.
+        """
         require_image("THRESHOLD_OTSU", image)
         gray = to_u8(_ensure_gray(image))
+        if gray.min() == gray.max():
+            # OpenCV picks level 0 here, which turns every non-zero pixel on.
+            return np.zeros_like(gray)
         _, result = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
         return result
 
