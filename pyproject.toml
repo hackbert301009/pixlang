@@ -45,6 +45,7 @@ dev = [
     "onnxruntime>=1.24.1; python_version >= '3.11'",
     "onnx>=1.14",
     "hypothesis>=6.100",     # property tests; 6.100 still installs on Python 3.9
+    "playwright>=1.45",      # editor tests in a real browser; needs a Chromium, see CONTRIBUTING.md
 ]
 editor = [
     "flask>=3.0",

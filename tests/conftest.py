@@ -14,14 +14,33 @@ TOKEN = "browser-test-token"
 PAGE_TIMEOUT_MS = 5000
 
 
+def browser_required() -> bool:
+    """CI must exercise the editor in a browser; a silent skip there hid a whole test tier."""
+    return bool(os.environ.get("CI") or os.environ.get("PIXLANG_REQUIRE_BROWSER"))
+
+
+def playwright_api():
+    if browser_required():
+        from playwright import sync_api
+        return sync_api
+    return pytest.importorskip("playwright.sync_api")
+
+
+def launch_chromium(pw, sync_api):
+    try:
+        return pw.chromium.launch(executable_path=os.environ.get("PIXLANG_TEST_CHROMIUM") or None)
+    except sync_api.Error as exc:
+        message = f"Chromium is not available: {str(exc).splitlines()[0]}"
+        if browser_required():
+            pytest.fail(message, pytrace=False)
+        pytest.skip(message)
+
+
 @pytest.fixture(scope="module")
 def chromium():
-    sync_api = pytest.importorskip("playwright.sync_api")
+    sync_api = playwright_api()
     with sync_api.sync_playwright() as pw:
-        try:
-            browser = pw.chromium.launch(executable_path=os.environ.get("PIXLANG_TEST_CHROMIUM"))
-        except sync_api.Error as exc:
-            pytest.skip(f"Chromium is not available: {str(exc).splitlines()[0]}")
+        browser = launch_chromium(pw, sync_api)
         yield browser
         browser.close()
 

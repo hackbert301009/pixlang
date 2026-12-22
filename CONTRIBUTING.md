@@ -4,7 +4,7 @@
 
 ```bash
 git clone https://github.com/hackbert301009/pixlang && cd pixlang
-pip install -e ".[dev,editor]"      # dev: pytest, pytest-cov, ruff; editor: flask
+pip install -e ".[dev,editor]"      # dev: pytest, pytest-cov, ruff, playwright; editor: flask
 ```
 
 Python 3.9 to 3.13 are supported and CI runs all of them, so no syntax newer than 3.9.
@@ -25,6 +25,27 @@ newer versions (`Path.read_text(newline=)` is 3.13+, which CI caught after local
 uv venv --python 3.9 .venv39 && uv pip install --python .venv39/bin/python -e ".[dev,editor]"
 .venv39/bin/python -m pytest
 ```
+
+## Browser tests
+
+The editor's front end is tested in a real Chromium through Playwright (`tests/test_editor_*_ui.py`,
+`test_editor_accessibility.py`, `test_editor_phone_layout.py`, ...). Playwright comes with the `dev` extra;
+the browser does not. Either let Playwright download one, or point at one you already have:
+
+```bash
+python -m playwright install --with-deps chromium       # downloads into Playwright's cache
+export PIXLANG_TEST_CHROMIUM=/path/to/chrome            # optional: use this executable instead
+pytest -k "editor and not api"                          # or the whole suite
+```
+
+Without Playwright or a Chromium these tests skip, so a run on a laptop stays green. When `CI` or
+`PIXLANG_REQUIRE_BROWSER` is set, a missing browser fails the run instead; CI sets it, so the browser
+tests cannot silently stop running. Tests that touch the browser take the `chromium` fixture (or
+`playwright_api()` and `launch_chromium()` from `tests/conftest.py`) and never launch it themselves.
+
+CI runs the whole suite with a browser on Python 3.12 and the rest of the matrix without, to keep the
+five jobs short (a browser adds a download and a few minutes). Python version does not change what
+the browser sees.
 
 ## Dependency floors
 
