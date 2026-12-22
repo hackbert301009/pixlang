@@ -402,6 +402,12 @@ class TestStepping:
         assert [f["name"] for f in snap["stack"]] == ["area(w=5, h=6)", "main"]
         assert names(snap["variables"]["frames"][0])["h"]["value"] == "6"
 
+    def test_string_defaults_are_quoted_in_the_stack_like_in_the_variables_view(self, client):
+        code = 'FUNC tag(w, label="x y")\n    SET r $w\n    RETURN $r\nENDFUNC\nSET a tag(5)\n'
+        snap = start(client, code, breakpoints=[2])
+        assert [f["name"] for f in snap["stack"]] == ['tag(w=5, label="x y")', "main"]
+        assert names(snap["variables"]["frames"][0])["label"]["value"] == '"x y"'
+
     def test_step_out_returns_to_caller(self, client):
         snap = start(client, FUNC_CODE, breakpoints=[2])
         assert [f["name"] for f in snap["stack"]] == ["add_two(n=1)", "main"]

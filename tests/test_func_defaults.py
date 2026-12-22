@@ -103,6 +103,13 @@ def test_functions_without_defaults_keep_their_message():
     ("FUNC f(a, b=g(1))", "default of 'b' must be a constant"),
     ("FUNC f(a, b=c)", "default of 'b' must be a constant"),
     ("FUNC f(a, b=)", "expected a value"),
+    ("FUNC f(a, b=2**3)", r"default of 'b' must be a constant: .*not '\*3'"),
+    ("FUNC f(a, b=*a)", r"default of 'b' must be a constant: .*not '\*a'"),
+    ("FUNC f(a, b=&5)", r"default of 'b' must be a constant: .*not '&5'"),
+    ("FUNC f(a, b=&buf[0])", r"default of 'b' must be a constant: .*not '&buf\[0\]'"),
+    ("FUNC f(a,)", "trailing comma in the parameter list of f"),
+    ("FUNC f(a=1,)", "trailing comma in the parameter list of f"),
+    ("FUNC f(,a)", "a parameter name"),
     ("FUNC f(a, a=1)", "duplicate parameter 'a'"),
 ])
 def test_bad_defaults_are_syntax_errors(header, message):
@@ -166,3 +173,24 @@ def test_defaults_survive_printing_and_parsing_again(sources):
     for n in names:
         assert ast_shape(fn.defaults[n]) == ast_shape(again.defaults[n])
         assert ast_shape(parse_expression(expr_source(fn.defaults[n]))) == ast_shape(fn.defaults[n])
+
+
+def test_a_default_that_cannot_be_computed_is_reported_at_the_func_line_before_any_call():
+    source = "SET x 1\nFUNC f(a, b=1/0)\n    RETURN $a\nENDFUNC\nSET y 2\n"
+    with pytest.raises(PixRuntimeError) as err:
+        Executor(registry=registry).run(parse(source))
+    assert err.value.line == 2
+    assert err.value.msg == "default for parameter b of f: division by zero"
+
+
+def test_a_default_error_is_the_same_when_the_function_is_called():
+    source = "FUNC f(a, b=1/0)\n    RETURN $a\nENDFUNC\nSET r f(1)\n"
+    with pytest.raises(PixRuntimeError) as err:
+        Executor(registry=registry).run(parse(source))
+    assert err.value.line == 1 and "default for parameter b of f: division by zero" in err.value.msg
+
+
+def test_defaults_that_compute_fine_are_still_evaluated_for_each_call():
+    source = "FUNC f(a, b=2 * 3)\n    RETURN $a + $b\nENDFUNC\nSET r f(1)\nSET s f(1, 10)\n"
+    ex = run(source)
+    assert (ex.context["vars"]["r"], ex.context["vars"]["s"]) == (7, 11)

@@ -852,7 +852,7 @@ class DebugSession:
                 line, col, key = 0, 0, None
             file = self._file_id(key)
             if fr.func is not None:
-                args = ", ".join(f"{p}={clip(short_repr(fr.locals.get(p)), 24)}"
+                args = ", ".join(f"{p}={clip(describe_value(p, fr.locals.get(p))['value'], 24)}"
                                  for p in fr.func.params)
                 label = f"{fr.name}({args})"
                 kind = "func"

@@ -506,8 +506,13 @@ GRID 2 rows=6
 * A default is a **constant expression**: literals and arithmetic of
   literals (`rows=4`, `scale=2 * 0.5`, `mode="fast"`). It cannot read a
   variable, a buffer or another function, so it means the same in every call
-  and scope; the parser rejects anything else. It is evaluated at each call that
-  leaves the parameter out.
+  and scope; the parser rejects anything else, `&` and `*` (the address and
+  dereference operators, so `2**3` is not a power) included. It is evaluated
+  at each call that leaves the parameter out, and once when the program
+  starts, so a default that cannot be computed (`b=1/0`) fails at its `FUNC`
+  line (`default for parameter b of f: division by zero`) whether or not it
+  is called. A trailing comma in the parameter list (`FUNC f(a,)`) is a syntax
+  error.
 * Parameters with defaults come last: a parameter without one after a
   parameter with one is a syntax error.
 * Calling with too few arguments names the missing parameter

@@ -30,6 +30,7 @@ Results
 from __future__ import annotations
 
 import math
+import re
 import sys
 import time
 from contextlib import contextmanager
@@ -317,8 +318,21 @@ class Executor:
             self._linker = Linker(self.registry, paths, guard=self.path_guard)
         return self._linker
 
+    def _check_defaults(self) -> None:
+        """Evaluate every FUNC default once, so a bad one fails at its FUNC line, call or no call."""
+        for fn in self.program.functions.values():
+            for name, default in fn.defaults.items():
+                try:
+                    self._eval(default)
+                except PixRuntimeError as exc:
+                    # the evaluator adds "(in '<expression>')", which the FUNC line already shows
+                    reason = re.sub(r" \(in '.*'\)$", "", exc.msg)
+                    raise self._error(f"default for parameter {name} of {fn.name}: {reason}",
+                                      default) from None
+
     def _run_program(self) -> None:
         prog = self.program
+        self._check_defaults()
         for unit, stmts in prog.init:
             if unit == prog.entry or not stmts:
                 continue
