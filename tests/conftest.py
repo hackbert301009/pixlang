@@ -16,7 +16,10 @@ PAGE_TIMEOUT_MS = 5000
 
 def browser_required() -> bool:
     """CI must exercise the editor in a browser; a silent skip there hid a whole test tier."""
-    return bool(os.environ.get("CI") or os.environ.get("PIXLANG_REQUIRE_BROWSER"))
+    explicit = os.environ.get("PIXLANG_REQUIRE_BROWSER")
+    if explicit is not None:
+        return explicit.strip().lower() not in ("", "0", "false", "no")
+    return bool(os.environ.get("CI"))
 
 
 def playwright_api():

@@ -30,3 +30,10 @@ def test_a_missing_browser_fails_when_the_run_requires_one(monkeypatch, variable
     monkeypatch.setenv(variable, "true")
     with pytest.raises(pytest.fail.Exception, match="Chromium is not available"):
         launch_chromium(_NoChromium, _Api)
+
+
+def test_a_job_without_a_browser_can_opt_out_of_the_ci_default(monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("PIXLANG_REQUIRE_BROWSER", "0")
+    with pytest.raises(pytest.skip.Exception):
+        launch_chromium(_NoChromium, _Api)

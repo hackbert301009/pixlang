@@ -39,8 +39,9 @@ pytest -k "editor and not api"                          # or the whole suite
 ```
 
 Without Playwright or a Chromium these tests skip, so a run on a laptop stays green. When `CI` or
-`PIXLANG_REQUIRE_BROWSER` is set, a missing browser fails the run instead; CI sets it, so the browser
-tests cannot silently stop running. Tests that touch the browser take the `chromium` fixture (or
+`PIXLANG_REQUIRE_BROWSER=1` is set, a missing browser fails the run instead; CI sets the first, so the
+browser tests cannot silently stop running. `PIXLANG_REQUIRE_BROWSER=0` turns that off again, which the
+matrix jobs without a browser use. Tests that touch the browser take the `chromium` fixture (or
 `playwright_api()` and `launch_chromium()` from `tests/conftest.py`) and never launch it themselves.
 
 CI runs the whole suite with a browser on Python 3.12 and the rest of the matrix without, to keep the
