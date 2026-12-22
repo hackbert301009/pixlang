@@ -1,4 +1,5 @@
 """Nothing a pipeline or dataset can contain may drive the terminal."""
+import io
 import json
 from dataclasses import replace
 
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 
 from pixlang import cli
-from pixlang.display import escape_controls, short_repr
+from pixlang.display import escape_controls, escape_name, short_repr
 from pixlang.testing import format_console, run_dataset
 from pixlang.testing.results import Mismatch
 
@@ -78,3 +79,48 @@ def test_batch_lines_escape_the_error(tmp_path, capsys, monkeypatch):
         cli.main(["batch", str(pipeline)])
     out = capsys.readouterr().out
     assert CLEAR not in out and "\\x1b[2J" in out
+
+
+HOSTILE_NAMES = ["fake\n  ✓  PASS  other.png  (expected PASS).png", "bidi\u202egnp.png",
+                 "iso\u2066late\u2069.png", "zero\u200bwidth.png", "sep\u2028arator.png",
+                 "par\u2029agraph.png", "joiner\u2060x.png", "bom\ufeffx.png"]
+HIDDEN = ("fake\n", "\u202e", "\u2066", "\u2069", "\u200b", "\u2028", "\u2029", "\u2060", "\ufeff")
+
+
+def test_invisible_characters_are_written_out():
+    assert escape_controls("a\u202eb\u2066c\u200bd\u2028e\ufeff") == \
+        "a\\u202eb\\u2066c\\u200bd\\u2028e\\ufeff"
+
+
+def test_a_name_can_be_kept_to_one_line():
+    assert escape_name("one\ntwo\tthree") == "one\\x0atwo\tthree"
+    assert escape_controls("one\ntwo") == "one\ntwo"
+
+
+@pytest.fixture
+def hostile_dataset(tmp_path):
+    from inspection_data import make_bars
+    data = make_bars(tmp_path / "d", good=(60,), bad=())
+    source = next((data / "pass").iterdir())
+    for name in HOSTILE_NAMES:
+        (data / "pass" / name).write_bytes(source.read_bytes())
+    return data
+
+
+def test_hostile_file_names_cannot_forge_report_lines(hostile_dataset, tmp_path, capsys):
+    from inspection_data import LENIENT_PIPELINE, write_pipeline
+
+    from pixlang.testing import format_timing
+    from pixlang.testing.progress import Progress
+    pipeline = write_pipeline(tmp_path, LENIENT_PIPELINE)
+    seen = []
+    result = run_dataset(pipeline, hostile_dataset, on_image=lambda *args: seen.append(args))
+    out = io.StringIO()
+    progress = Progress(out, live=False, every=1)
+    for done, total, image in seen:
+        progress.update(done, total, image)
+    text = format_console(result) + format_timing(result) + out.getvalue()
+    assert not [bad for bad in HIDDEN if bad in text]
+    verdict_lines = [ln for ln in format_console(result).splitlines() if ln[:3] in ("  ✓", "  ✗")]
+    assert len(verdict_lines) == len(result.images)
+    assert "fake\\x0a" in text

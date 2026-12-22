@@ -19,7 +19,7 @@ from pixlang.commands.templates import (
     refuse_collisions,
     render_template,
 )
-from pixlang.display import escape_controls, int_text
+from pixlang.display import escape_controls, escape_name, int_text
 from pixlang.executor.engine import display_value
 from pixlang.executor.results import Check, Measurement, RunReport, Verdict
 from pixlang.parser import PixAssertionError
@@ -282,7 +282,7 @@ def _render_csv(reports: Sequence[RunReport], as_list: bool) -> str:
 def _render_text(reports: Sequence[RunReport], as_list: bool) -> str:
     blocks = []
     for report in reports:
-        head = f"Input: {escape_controls(report.input)}\n" if report.input else ""
+        head = f"Input: {escape_name(report.input)}\n" if report.input else ""
         error = f"  Error: {escape_controls(report.error)}\n" if report.error else ""
         blocks.append(head + format_summary(report) + error)
     return "\n".join(blocks)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from typing import Callable, TextIO
 
-from pixlang.display import escape_controls
+from pixlang.display import escape_name
 from pixlang.testing.results import ImageResult
 
 PLAIN_EVERY = 10
@@ -39,7 +39,7 @@ class Progress:
             self._mismatched += 1
         prefix = f"[{done:>{len(str(total))}}/{total}] "
         counts = f"  ✓ {self._matched} ✗ {self._mismatched}"
-        label = escape_controls(image.sample.label)
+        label = escape_name(image.sample.label)
         if self._live:
             self._draw(prefix, label, counts + self._eta(done, total))
         elif done % self._every == 0 or done == total or not image.matched:

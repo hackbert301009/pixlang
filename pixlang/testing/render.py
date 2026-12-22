@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from pixlang._style import Style
-from pixlang.display import escape_controls
+from pixlang.display import escape_name
 from pixlang.executor.reports import (
     FAILED_CHECK_SEPARATOR,
     REPORT_SCHEMA,
@@ -52,7 +52,7 @@ def format_console(result: DatasetResult, style: Optional[Style] = None, *,
             continue
         lines.extend(_image_lines(image, style))
     for path in result.golden_written:
-        lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_controls(path)}")
+        lines.append(f"  {style.paint('wrote', 'cyan')}  golden {escape_name(path)}")
     lines.append("")
     lines.extend(_confusion_table(result, style))
     lines.append("")
@@ -69,13 +69,13 @@ def _image_lines(image: ImageResult, style: Style) -> List[str]:
               "red" if image.outcome is Outcome.FALSE_ACCEPT else
               "yellow" if image.errored else "red")
     mark = style.paint("✓" if image.matched else "✗", colour)
-    head = (f"  {mark}  {image.verdict.value:<5}  {escape_controls(image.sample.label)}"
+    head = (f"  {mark}  {image.verdict.value:<5}  {escape_name(image.sample.label)}"
             f"  (expected {image.sample.expected.value})")
     if image.outcome is Outcome.FALSE_ACCEPT:
         head = style.paint(head + "  FALSE ACCEPT", "red", "bold")
     lines = [head]
     for mismatch in image.mismatches:
-        lines.append(f"        {escape_controls(mismatch.message)}")
+        lines.append(f"        {escape_name(mismatch.message)}")
     return lines
 
 
@@ -106,7 +106,7 @@ def _folder_lines(result: DatasetResult) -> List[str]:
     for folder in folders:
         images = [i for i in result.images if i.sample.folder == folder]
         matched = sum(i.matched for i in images)
-        line = f"  {folder}/  {len(images)} images, {matched} as expected"
+        line = f"  {escape_name(folder)}/  {len(images)} images, {matched} as expected"
         if matched < len(images):
             line += f", {len(images) - matched} mismatched"
         lines.append(line)
@@ -117,7 +117,7 @@ def format_timing(result: DatasetResult) -> str:
     """The slowest images and the total time; kept apart from the report because it differs on every run."""
     slowest = sorted(result.images, key=lambda i: -i.seconds)[:SLOWEST_SHOWN]
     lines = [f"  slowest {len(slowest)} images"]
-    lines.extend(f"    {i.seconds:.2f} s  {escape_controls(i.sample.label)}" for i in slowest)
+    lines.extend(f"    {i.seconds:.2f} s  {escape_name(i.sample.label)}" for i in slowest)
     lines.append(f"  total time {result.seconds:.2f} s")
     return "\n".join(lines) + "\n"
 
