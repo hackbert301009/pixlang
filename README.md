@@ -84,11 +84,11 @@ pixlang run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--va
 pixlang batch    pipeline.pxl [--var k=v]
 pixlang test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--report FILE]
 pixlang link     pipeline.pxl [--map]
-pixlang lint     pipeline.pxl [--var k=v]
+pixlang lint     pipeline.pxl [--var k=v] [--no-plugins] [--trust-plugins]
 pixlang watch    pipeline.pxl [--verbose] [--interval 0.5]
 pixlang validate pipeline.pxl [--var k=v]
 pixlang commands [--source builtin] [--category Bitwise]
-pixlang plugins
+pixlang plugins  [pipeline.pxl] [--trust-plugins]
 pixlang new      <project-name>
 pixlang editor   [--port 7478] [--workspace DIR] [--timeout 30] [--no-plugins]
 pixlang --version

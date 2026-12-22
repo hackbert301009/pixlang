@@ -52,13 +52,17 @@ def _version() -> str:
     return __version__
 
 
-def _add_run_options(p: argparse.ArgumentParser) -> None:
-    p.add_argument("file")
-    p.add_argument("--verbose", "-v", action="store_true")
+def _add_plugin_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-plugins", action="store_true", help="Do not load any plugins")
     p.add_argument("--trust-plugins", action="store_true",
                    help="Allow local <stem>.plugins.py and ~/.pixlang/plugins/*.py "
                         "(arbitrary Python code)")
+
+
+def _add_run_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("file")
+    p.add_argument("--verbose", "-v", action="store_true")
+    _add_plugin_options(p)
     _add_var_option(p)
     p.add_argument("--no-preflight", action="store_true",
                    help="Skip the unknown-command and link check that runs before execution")
@@ -146,6 +150,7 @@ def main(argv=None):
     lp = sub.add_parser("lint",     help="Lint a pipeline without running it")
     lp.add_argument("file")
     _add_var_option(lp)
+    _add_plugin_options(lp)
 
     wp = sub.add_parser("watch",    help="Re-run pipeline on file changes")
     _add_run_options(wp)
@@ -165,6 +170,9 @@ def main(argv=None):
     cp.add_argument("--category", metavar="CAT")
 
     pp = sub.add_parser("plugins", help="Show discovered plugins")
+    pp.add_argument("file", nargs="?",
+                    help="Pipeline whose <stem>.plugins.py to show (default: the *.plugins.py "
+                         "files in the current directory)")
     pp.add_argument("--trust-plugins", action="store_true",
                     help="Also load ~/.pixlang/plugins/*.py")
 
@@ -196,12 +204,12 @@ def main(argv=None):
         "run":      lambda: _cmd_run(args, force_batch=False),
         "batch":    lambda: _cmd_run(args, force_batch=True),
         "test":     lambda: _cmd_test(args),
-        "lint":     lambda: _cmd_lint(args.file, args.var),
+        "lint":     lambda: _cmd_lint(args),
         "watch":    lambda: _cmd_watch(args),
         "validate": lambda: _cmd_validate(args.file, args.var),
         "link":     lambda: _cmd_link(args.file, args.map),
         "commands": lambda: _cmd_list_commands(args.source, args.category),
-        "plugins":  lambda: _cmd_plugins(args.trust_plugins),
+        "plugins":  lambda: _cmd_plugins(args.trust_plugins, args.file),
         "new":      lambda: _cmd_new(args.name),
         "editor":   lambda: _cmd_editor(args.port, args.no_browser, args.workspace,
                                        args.timeout, args.no_plugins),
@@ -453,16 +461,24 @@ def _preflight(pipeline, path: Path, loader) -> None:
            f"(skip this check with --no-preflight).", EXIT_ERROR)
 
 
-def _cmd_lint(filepath, var_specs=()):
+def _cmd_lint(args):
     from pixlang import registry
     from pixlang.config import load_config
     from pixlang.linter import Linter
 
     S = Style()
-    path     = _require_file(filepath)
+    path     = _require_file(args.file)
     pipeline = _parse_or_die(path)
-    variables = _variables(load_config(path.resolve()), var_specs)
-    linter   = Linter(registry, config_vars=variables)
+    cfg      = load_config(path.resolve())
+    variables = _variables(cfg, args.var)
+    # plugins add commands, so they load before the names are checked
+    loader = _make_loader(args, path.resolve(), cfg)
+    if loader is not None:
+        loader.load_entrypoints()
+        loader.load_local(path)
+        loader.load_directory()
+    linter   = Linter(registry, config_vars=variables,
+                      untrusted_plugins=loader.skipped if loader is not None else ())
     diags    = linter.lint(pipeline, path=path)
 
     if not diags:
@@ -600,13 +616,21 @@ def _cmd_list_commands(source_filter, category_filter=None):
         print()
 
 
-def _cmd_plugins(trust: bool = False):
+def _cmd_plugins(trust: bool = False, file=None):
     from pixlang import registry
     from pixlang.plugins import PluginLoader, trust_from_config
     from pixlang.plugins.loader import ENTRY_POINT_GROUP, _resolve_plugin_dir
     S = Style()
-    loader = PluginLoader(registry, trust_local=trust or trust_from_config(Path.cwd()))
+    if file:
+        pipelines = [_require_file(file)]
+    else:   # no pipeline named: every local plugin file of this folder
+        pipelines = [p.with_name(p.name[:-len(".plugins.py")] + ".pxl")
+                     for p in sorted(Path.cwd().glob("*.plugins.py"))]
+    start = pipelines[0].resolve().parent if pipelines else Path.cwd()
+    loader = PluginLoader(registry, trust_local=trust or trust_from_config(start))
     loader.load_entrypoints()
+    for pipeline in pipelines:
+        loader.load_local(pipeline)
     loader.load_directory()
     if not loader.manifests and not loader.skipped:
         print(f"  {S.dim}No plugins discovered.{S.reset}\n")

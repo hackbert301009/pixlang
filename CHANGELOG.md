@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Changed
+- **`lint`, `watch` and `plugins` load plugins like `run`.** A project made by `pixlang new` linted with `PX011 Unknown command 'CUSTOM_CMD'` and `pixlang watch` never ran it, because only `run` loaded `pipeline.plugins.py`. `lint` takes `--trust-plugins` and `--no-plugins`, `watch` loads plugins before its lint, and `plugins` takes an optional pipeline (without one it shows the `*.plugins.py` files of the current folder). Trust is unchanged: the flag or `[plugins] trust_local`. While a plugin file exists but is not trusted, PX011 is a warning that names the file. `watch` also lints with its `--var` variables, so `$input` no longer gives PX005.
 - **`SAVE_EACH` needs a batch file.** Outside a `LOAD_GLOB` run it wrote `unknown.png` without a word; it now stops with `No batch file is current: run LOAD_GLOB first, or use SAVE for a single image`.
 - **`THRESHOLD_OTSU` of a single-valued image gives an all-0 mask.** It gave all-255 for any non-zero value (OpenCV's level is 0 then), so an empty scene read as one blob the size of the frame and `ASSERT $blobs_n == 1` passed. Now no pixel is above the level, as `THRESHOLD` at the image's own value would give.
 - **`depth` is the bit depth.** `_.depth` and `ASSERT depth == 8` were an alias of `channels`; they now give the bits per sample (8, 16, 32 or 64), as `buffer.depth` does. Use `channels` for the number of channels. See `docs/LANGUAGE.md` sections 3 and 8.

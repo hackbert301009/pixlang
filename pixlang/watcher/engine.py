@@ -202,7 +202,10 @@ class Watcher:
             return False
 
         if self.lint:
-            diags  = Linter(self.registry).lint(pipeline)
+            # plugins must be in the registry before the lint, or their commands read as unknown
+            skipped = self._load_plugins()
+            linter = Linter(self.registry, config_vars=self.variables, untrusted_plugins=skipped)
+            diags  = linter.lint(pipeline, path=self.pipeline_path)
             errors = [d for d in diags if d.severity.value == "error"]
             warns  = [d for d in diags if d.severity.value == "warning"]
             for d in diags:
@@ -228,6 +231,16 @@ class Watcher:
         self._print(f"  {st.dim}{elapsed:.0f} ms{st.reset}\n")
         self._snapshot_mtimes()
         return passed
+
+    def _load_plugins(self) -> List[Path]:
+        """Load plugins by the loader's own trust rules; the files left out as untrusted."""
+        loader = self.plugin_loader
+        if loader is None:
+            return []
+        loader.load_entrypoints()
+        loader.load_local(self.pipeline_path)
+        loader.load_directory()
+        return list(loader.skipped)
 
     def _run_pipeline(self, pipeline, st: Style) -> bool:
         """Run once and print what ``pixlang run`` prints; True when the verdict is PASS."""

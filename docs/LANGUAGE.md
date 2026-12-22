@@ -836,8 +836,15 @@ range that is searched.
 before executing (after loading plugins); `--no-preflight` skips them.
 `pixlang lint` and `pixlang validate` accept `--var key=value` (repeatable, as
 for `run`); PX005 treats those variables and the `[variables]` of
-`pixlang.toml` as defined. `[lint] ignore = [...]` is honoured when a file path is known
+`pixlang.toml` as defined. `pixlang watch` lints with its `--var` variables too.
+`[lint] ignore = [...]` is honoured when a file path is known
 (`Linter.lint(pipeline, path=...)` / `lint_file`).
+`pixlang lint` and `pixlang watch` load plugins by the rules of `run`
+(entry-points always, local and directory plugins with `--trust-plugins` or
+`[plugins] trust_local = true`; `lint` also takes `--no-plugins`). While a
+plugin file exists but is not trusted, an unknown command is reported by PX011
+as a warning that names the file instead of an error, because the file may be
+the one that defines it.
 
 ## 12. Configuration (`pixlang.toml`)
 
