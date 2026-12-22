@@ -86,6 +86,9 @@ GEOMETRY_CHANGING = {
 }
 
 
+MAX_TEXT_POSITION = 2 ** 31 - 1      # OpenCV takes the text origin as a C int
+
+
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
              paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = (),
              points: Optional[tuple] = None, choices: Optional[dict] = None,
@@ -590,6 +593,10 @@ def _register_drawing(r: CommandRegistry):
         if font_key not in _FONT_MAP:
             valid = ", ".join(sorted(_FONT_MAP))
             raise CommandError("DRAW_TEXT", f"Unknown font '{font}'. Valid: {valid}")
+        for axis, position in (("x", x), ("y", y)):
+            if not -MAX_TEXT_POSITION <= position <= MAX_TEXT_POSITION:
+                raise CommandError("DRAW_TEXT", f"{axis} must be a whole number of pixels within "
+                                                f"+-{MAX_TEXT_POSITION}, got {position}")
         canvas = _color_canvas(img)
         colour = _color(canvas, b_col, g_col, r_col)
         canvas = _put_text(canvas, str(text), (int(x), int(y)), _FONT_MAP[font_key],

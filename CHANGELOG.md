@@ -48,6 +48,8 @@ Format: [Semantic Versioning](https://semver.org)
 - `ASSERT` messages can interpolate variables: `ASSERT $m > $min "slot $i empty (mean $m:.2f)"` (`$name`, `${name}`, `$name:.2f`, `$$`).
 
 ### Fixed
+- A frame angle is reduced modulo 360 before it becomes radians, so `FRAME x y angle=1e19` turns by the same amount as `angle=-80` (it turned by about 52 degrees, and `Frame.rotated` already reduced first).
+- `DRAW_TEXT` names `x` or `y` when the position is beyond what OpenCV can take (it leaked an overload error), and a NaN or infinite position inside a rotated `FRAME` names the parameter instead of `cannot convert float NaN to integer`.
 - `ADAPTIVE_THRESHOLD`: the help said a larger `C` turns fewer pixels on; it turns more on (a pixel is on when it is brighter than the local mean minus `C`).
 - A bare `true` or `false` given to a text parameter arrives as `true` / `false`, not Python's `True` / `False`: `DETECTIONS_TO_VARS true` wrote `True_count`.
 - **Labels files.** A UTF-8 byte order mark stays out of the first label, and a blank line between names is refused with its line number instead of becoming an empty label (blank lines at the end are still ignored).
