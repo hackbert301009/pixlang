@@ -126,7 +126,11 @@ def _summary_line(result: DatasetResult, style: Style) -> str:
     s = result.summary
     rate = round(s["pass_rate"] * PERCENT, RATE_DIGITS)
     verdict = style.paint("OK", "green", "bold") if result.ok else style.paint("FAILED", "red", "bold")
-    return (f"  {s['images']} images: {s['passed']} as expected ({rate:g}%), "
+    # a right verdict with a golden or measurement mismatch is neither "as expected" nor a wrong verdict
+    right = sum(i.outcome in (Outcome.TRUE_ACCEPT, Outcome.TRUE_REJECT) and not i.matched
+                for i in result.images)
+    other = f"{right} right verdict but another mismatch, " if right else ""
+    return (f"  {s['images']} images: {s['passed']} as expected ({rate:g}%), {other}"
             f"{s['false_accepts']} false accept, {s['false_rejects']} false reject, "
             f"{s['errors']} error  —  {verdict}")
 
