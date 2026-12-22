@@ -1,10 +1,10 @@
-# PixLang v0.4 — ROI Analysis + ASSERT Validation
+# ROI analysis and ASSERT validation
 #
 # Demonstrates:
 #   - ROI: process only a rectangular region of the image
 #   - ASSERT: validate image properties at runtime
-#   - AUTO_CROP: automatically crop to content
-#   - COMPARE: compute diff metrics against a reference
+#   - CHECKPOINT: keep the original image to compare against
+#   - COMPARE: compute diff metrics against that checkpoint
 #
 # Run: pixlang run examples/roi_assert.pxl --verbose
 

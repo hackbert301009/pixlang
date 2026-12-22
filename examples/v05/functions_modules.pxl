@@ -1,4 +1,4 @@
-# PixLang v0.5 — Functions, modules and the linker
+# Functions, modules and the linker
 #
 # Run:   pixlang run  examples/v05/functions_modules.pxl --verbose
 # Link:  pixlang link examples/v05/functions_modules.pxl --map

@@ -1,4 +1,4 @@
-# PixLang v0.5 — Buffers, pointers and bit planes
+# Buffers, pointers and bit planes
 #
 # Shows the "hardware" layer: typed buffers, PEEK/POKE, live pointer views,
 # WITH blocks, reinterpreting bytes, and whole-buffer bitwise arithmetic.
