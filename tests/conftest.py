@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -74,3 +76,24 @@ def _restore_recursion_limit():
     sys.setrecursionlimit(DEFAULT_RECURSION_LIMIT)
     yield
     sys.setrecursionlimit(DEFAULT_RECURSION_LIMIT)
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _untracked_files() -> set[str]:
+    try:
+        out = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"],
+                             cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return set()                    # an sdist or a checkout without git has nothing to guard
+    return set(out.splitlines())
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_stray_files_in_the_repository():
+    """A test that writes to a relative path pollutes the checkout (and once got committed)."""
+    before = _untracked_files()
+    yield
+    stray = sorted(_untracked_files() - before)
+    assert not stray, f"the test run left untracked files in the repository: {stray}"

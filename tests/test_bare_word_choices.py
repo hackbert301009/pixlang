@@ -75,8 +75,9 @@ def test_choices_are_validated_at_registration():
             return image
 
 
-def test_every_parameter_that_validates_against_a_fixed_set_declares_it():
+def test_every_parameter_that_validates_against_a_fixed_set_declares_it(tmp_path, monkeypatch):
     """Probe each text parameter with a word no set contains and read the complaint."""
+    monkeypatch.chdir(tmp_path)         # path parameters get the probe word and SAVE writes it
     undeclared = []
     for info in registry.list_info():
         if info.source != "builtin":
