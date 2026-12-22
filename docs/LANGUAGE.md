@@ -145,8 +145,8 @@ typo of a variable.
 
 Outside `ASSERT` a bare `contour_count` or `width` is just the string
 `"contour_count"`, so `SET n contour_count` stores text. Read image
-properties with `_.width`, `_.height`, `_.channels`, `_.depth`, `_.ndim`,
-`_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
+properties with `_.width`, `_.height`, `_.channels` (samples per pixel),
+`_.depth` (bits per sample: 8, 16, 32 or 64), `_.ndim`, `_.min`, `_.max`, `_.contour_count` and `_.detection_count` (`SET n _.contour_count`); the linter
 warns (PX013) when a `SET` value is a bare property or command name.
 
 **Fixed-choice parameters.** A parameter that accepts a closed set of words
@@ -654,11 +654,11 @@ live view. Stores convert with a C-style cast: **integer stores wrap around**
 
 ### Attributes
 
-`width height channels dtype nbytes stride itemsize size ndim shape addr`.
+`width height channels depth dtype nbytes stride itemsize size ndim shape addr`.
 `stride` is bytes per row (of the parent for views), `itemsize` bytes per
 element, `size` the element count, `addr` the address of the first byte
 (stable while the buffer lives, for display). Pointers also have `offset`
-(bytes from the start of the base buffer).
+(bytes from the start of the base buffer). `channels` is the samples per pixel and `depth` the bits per sample (`itemsize * 8`).
 
 ### Pointers
 

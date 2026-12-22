@@ -913,8 +913,10 @@ class Executor:
             return img.shape[1]
         if name == "height":
             return img.shape[0]
-        if name in ("channels", "depth"):
+        if name == "channels":
             return img.shape[2] if len(img.shape) == 3 else 1
+        if name == "depth":
+            return int(img.dtype.itemsize) * memory.BITS_PER_BYTE
         if name == "min":
             return memory.to_python(img.min())
         if name == "max":

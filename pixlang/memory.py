@@ -113,7 +113,9 @@ def _fmt_index(i: Any) -> str:
     return str(i)
 
 
-BUFFER_ATTRS = ("width", "height", "channels", "dtype", "nbytes", "stride",
+BITS_PER_BYTE = 8
+
+BUFFER_ATTRS = ("width", "height", "channels", "depth", "dtype", "nbytes", "stride",
                 "itemsize", "size", "addr", "ndim", "shape")
 
 
@@ -123,8 +125,10 @@ def buffer_attr(arr: np.ndarray, name: str) -> Any:
         return int(arr.shape[1]) if arr.ndim >= 2 else int(arr.shape[0]) if arr.ndim else 1
     if name == "height":
         return int(arr.shape[0]) if arr.ndim >= 1 else 1
-    if name in ("channels", "depth"):
+    if name == "channels":
         return int(arr.shape[2]) if arr.ndim == 3 else 1
+    if name == "depth":
+        return int(arr.itemsize) * BITS_PER_BYTE
     if name == "dtype":
         return dtype_name(arr.dtype)
     if name == "nbytes":
