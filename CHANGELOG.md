@@ -6,6 +6,7 @@ Format: [Semantic Versioning](https://semver.org)
 ## [Unreleased] — 0.5.1
 
 ### Changed
+- **The live progress line of `pixlang test` fits the terminal it is drawn on.** Its width came from stdout, so with stdout redirected it assumed 80 columns and wrapped on a narrower stderr terminal.
 - **File names cannot forge report lines.** A dataset file name holding a newline, U+2028/2029, a bidi override or isolate, or a zero-width character could fake a verdict line in the console report, the slowest-images list and the progress line. They are written out (`\x0a`, `\u202e`) in terminal output; files and reports keep the raw name. `pixlang.display.escape_controls` also writes out the invisible characters, and `escape_name` writes out newlines too.
 - **Output never fails on the console's encoding.** With stdout or stderr redirected under `PYTHONIOENCODING=ascii` (or a Windows code page), every summary containing a check mark or dash ended in `Unexpected UnicodeEncodeError` and exit 2. The CLI now prints `?` for a character the encoding lacks.
 - **A missing pipeline file exits 2 in `validate`, `lint`, `link` and `plugins`** as it does in `run`, `test` and `watch` (it was 1, the code for "the file has problems").

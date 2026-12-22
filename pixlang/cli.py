@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
 import shutil
 import sys
 import traceback
@@ -440,7 +441,20 @@ def _make_progress(args):
     live = sys.stderr.isatty()
     if not live and args.progress == "auto" and _dataset_size(args.dataset) <= PLAIN_EVERY:
         return None
-    return Progress(sys.stderr, live=live, columns=shutil.get_terminal_size().columns)
+    return Progress(sys.stderr, live=live, columns=_stderr_columns())
+
+
+def _stderr_columns() -> int:
+    """Width of the terminal the progress line is drawn on, which is stderr's, not stdout's.
+
+    With stdout redirected, ``shutil.get_terminal_size()`` finds no terminal and
+    assumes 80 columns, and a line that long wraps on a narrower stderr.
+    """
+    try:
+        columns = os.get_terminal_size(sys.stderr.fileno()).columns
+    except (OSError, ValueError):       # stderr is not a terminal, or has no file descriptor
+        columns = 0
+    return columns or shutil.get_terminal_size().columns
 
 
 def _dataset_size(dataset: str) -> int:
