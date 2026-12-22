@@ -262,7 +262,7 @@ are recognised from the shape of their output, and a single score vector is
 treated as a classification. Detections are pixel coordinates: `RESIZE`, `CROP`
 and the other commands that move pixels drop them, and a `ROI` shifts what it
 finds back into the full image. No model ships with PixLang;
-`python scripts/make_demo_onnx.py models/demo.onnx` writes a synthetic one for
+`python scripts/make_demo_onnx.py models/demo_detector.onnx` writes a synthetic one for
 trying the commands (`examples/v05/detect.pxl`). Details and limits are in
 [docs/LANGUAGE.md](docs/LANGUAGE.md#17-ml-inference).
 

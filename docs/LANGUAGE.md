@@ -1249,7 +1249,7 @@ finds none. That makes tiling easy: run the model on each region and
 The model and labels paths are file paths; the editor only reads them from its
 workspace. A model is loaded once per run and reused by `REPEAT`, `FOR` and
 every image of a batch; it is loaded again when the file changes. No model is
-shipped with PixLang. `python scripts/make_demo_onnx.py models/demo.onnx`
+shipped with PixLang. `python scripts/make_demo_onnx.py models/demo_detector.onnx`
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
 
