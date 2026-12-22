@@ -48,6 +48,7 @@ Format: [Semantic Versioning](https://semver.org)
 - `ASSERT` messages can interpolate variables: `ASSERT $m > $min "slot $i empty (mean $m:.2f)"` (`$name`, `${name}`, `$name:.2f`, `$$`).
 
 ### Fixed
+- **Linked files have a size limit.** A file bigger than 2 MiB (`MAX_LINKED_FILE_BYTES`) is refused by `IMPORT`, `INCLUDE` and as the entry file with the new diagnostic LNK019, before it is read; a 60 MB library used to be linked and served by the editor as 63 MB of JSON.
 - **Buffer memory is bounded.** `CAST`, `copy`, arithmetic on buffers and the other buffer functions now check their result against the per-array limits before making it (a `CAST` to `f64` of a 30 Mpx buffer used to pass), and one new limit covers every live buffer, array variable, the current image and the temporaries of an expression together: 2048 MiB per run, 512 MiB in the editor. Twelve `CAST(big, f64)` of a 30 Mpx buffer reached 2.85 GB in the editor; the third is refused now, with an error that names the limit. The debugger's watch expressions and `evaluate` run under the same limits. `ArrayLimits` gains `max_total_bytes`. See `docs/LANGUAGE.md` "Resource limits".
 - The debugger's watch and `evaluate` expressions accept bare dtype words (`CAST(big, f64)`, `SIZEOF(u8)`) like a pipeline does; they said `'f64' is not defined here`.
 - A frame angle is reduced modulo 360 before it becomes radians, so `FRAME x y angle=1e19` turns by the same amount as `angle=-80` (it turned by about 52 degrees, and `Frame.rotated` already reduced first).

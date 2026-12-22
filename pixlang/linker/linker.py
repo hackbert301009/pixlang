@@ -53,15 +53,29 @@ from pixlang.parser.ast_nodes import (
 from pixlang.parser.errors import PixLinkError, format_diagnostic
 
 ENTRY_KEY = "<input>"
+MIB = 1024 * 1024
 
 # Every unit is read, parsed and checked, so a tree of thousands of IMPORTs
 # costs minutes of CPU. Real projects stay far below both limits.
 MAX_LINKED_UNITS = 2000
 MAX_IMPORTS_PER_UNIT = 200
 
+# Four times the editor's limit on the pipeline it is given: a library this big
+# is not a pipeline, and the editor serves a linked file's text as JSON.
+MAX_LINKED_FILE_BYTES = 2 * 1024 * 1024
+
 # Imports and includes are followed recursively, so the chain length is bounded
 # well below Python's recursion limit rather than caught when it is hit.
 MAX_LINK_DEPTH = 100
+
+
+def oversize_message(path: Path) -> Optional[str]:
+    """Why *path* is too large to link, or ``None``."""
+    size = path.stat().st_size
+    if size <= MAX_LINKED_FILE_BYTES:
+        return None
+    return (f"'{path.name}' is {size / MIB:.1f} MiB, more than the limit of "
+            f"{MAX_LINKED_FILE_BYTES // MIB} MiB for one linked file")
 
 
 @dataclass
@@ -202,6 +216,9 @@ class Linker:
         if not path.exists():
             raise PixLinkError(f"[PixLang] File not found: '{path}'",
                                file=str(path))
+        problem = oversize_message(path)
+        if problem:
+            raise PixLinkError(f"[LNK019] {problem}", file=str(path))
         source = path.read_text(encoding="utf-8")
         pipeline = parse(source, filename=str(path))
         return self.link_pipeline(pipeline, path=path, splice_includes=True,
@@ -250,6 +267,14 @@ class Linker:
         if node is not None:
             file, line, col = node.file, node.line, node.col
         self._diags.append(LinkDiagnostic("error", code, msg, file, line, col))
+
+    def _read(self, target: Path, node: Any) -> Optional[str]:
+        """The text of a linked file, or ``None`` after reporting LNK019 when it is over the size limit."""
+        problem = oversize_message(target)
+        if problem:
+            self._error("LNK019", problem, node)
+            return None
+        return target.read_text(encoding="utf-8")
 
     def _warn(self, code: str, msg: str, node: Any = None, file=None, line=0, col=0):
         if node is not None:
@@ -324,7 +349,10 @@ class Linker:
                     self._error("LNK004", f"[INCLUDE] File not found: '{target}'", stmt)
                     continue
                 unit.includes.append(tkey)
-                sub = parse(target.read_text(encoding="utf-8"), filename=tkey)
+                text = self._read(target, stmt)
+                if text is None:
+                    continue
+                sub = parse(text, filename=tkey)
                 spliced = self._splice(sub.commands, target, stack + [tkey], top_level, unit)
                 if not top_level:
                     for s in spliced:
@@ -411,7 +439,9 @@ class Linker:
                         self._error("LNK017", f"the program links more than {MAX_LINKED_UNITS} "
                                               f"files; linking stopped here", imp)
                     continue
-                source = target.read_text(encoding="utf-8")
+                source = self._read(target, imp)
+                if source is None:
+                    continue
                 sub = self._compile(parse(source, filename=tkey), tkey, target, True, source)
                 program.units[tkey] = sub
                 self._link_unit(program, sub, stack + [tkey])

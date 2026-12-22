@@ -903,6 +903,10 @@ class Executor:
             root = [str(self.pipeline_path.resolve())] if self.pipeline_path else []
             chain = " → ".join(Path(p).name for p in root + self._include_stack + [key])
             raise self._error(f"[INCLUDE] cycle detected: {chain}", stmt)
+        from pixlang.linker import oversize_message
+        problem = oversize_message(inc_path)
+        if problem:
+            raise self._error(f"[INCLUDE] {problem}", stmt)
         if self.verbose:
             print(f"  ⤵  INCLUDE {stmt.path}")
 

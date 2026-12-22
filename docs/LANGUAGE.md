@@ -590,6 +590,7 @@ including file, as before.
 | LNK016 | error    | more than 200 `IMPORT` / `FROM` statements in one file |
 | LNK017 | error    | more than 2000 files linked in one program |
 | LNK018 | error    | import or INCLUDE chain nested more than 100 files deep |
+| LNK019 | error    | a linked file (`IMPORT`, `INCLUDE`, the entry file) larger than 2 MiB |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
@@ -769,7 +770,7 @@ error that names the limit:
 | Kernel side | `min(255, 2*max(width, height)+1)` of the image | `BLUR`, `MEDIAN_BLUR`, `ADAPTIVE_THRESHOLD` (block size), `DILATE`, `ERODE`, `MORPH`, `FILTER2D` |
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
-| Linked files | 2000, and 200 imports per file | `IMPORT`, `FROM` (LNK016, LNK017) |
+| Linked files | 2000, 200 imports per file, 2 MiB per file | `IMPORT`, `FROM`, `INCLUDE` (LNK016, LNK017, LNK019) |
 
 A value above a limit is an error, never silently clamped.
 
