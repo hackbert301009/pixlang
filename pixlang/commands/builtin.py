@@ -113,7 +113,11 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
 def _register_io(r: CommandRegistry):
     @_command(r, "LOAD", fresh=True, paths={"path": "read"})
     def cmd_load(image, path: str):
-        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
+        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha).
+
+        The EXIF orientation tag is ignored: a photo stored sideways is loaded
+        sideways. Use ROTATE or FLIP to turn it.
+        """
         check_image_file("LOAD", str(path))
         img = read_image(path)
         if img is None:
@@ -185,9 +189,9 @@ def _register_geometry(r: CommandRegistry):
         """ROTATE angle [expand]  — rotate counter-clockwise by angle degrees.
 
         Multiples of 90° use a lossless transpose (width/height swap for
-        90/270). Other angles rotate about the exact image centre; by default
-        the canvas size is kept (corners are cut off), with ``expand`` the
-        canvas grows to fit the whole rotated image.
+        90/270, also in the default mode). Other angles rotate about the exact
+        image centre; by default the canvas size is kept (corners are cut
+        off), with ``expand`` the canvas grows to fit the whole rotated image.
 
         Args:
             angle (deg): counter-clockwise rotation about the image centre.

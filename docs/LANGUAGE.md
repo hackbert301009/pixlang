@@ -462,6 +462,15 @@ instead. A read that finds nothing there is tried again in the workspace
 folder. The bundled examples read from the folder that holds `examples/`, and
 their output goes into the workspace.
 
+### Image geometry notes
+
+* `ROTATE 90` and `ROTATE 270` swap width and height in the default `crop`
+  mode too (a 400x300 image becomes 300x400): they are a lossless transpose,
+  and only other angles keep the canvas size.
+* `LOAD` ignores the EXIF orientation tag. A photo saved sideways with the
+  tag "rotate 90" arrives as stored, so a viewer or `cv2.imread` may show it
+  turned differently; fix it with `ROTATE` or `FLIP` where the camera is known.
+
 ## 5. Control flow
 
 ```
