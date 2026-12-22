@@ -1,4 +1,4 @@
-# PixLang v0.3 — Control Flow Demo
+# Control flow: SET variables, IF and REPEAT
 # Demonstrates: SET variables, IF conditionals, REPEAT loops, $var references
 #
 # Run: pixlang run examples/control_flow.pxl --verbose
@@ -39,7 +39,7 @@ END
 FIND_CONTOURS
 DRAW_BOUNDING_BOXES
 
-# ── Blend back over original with 35% weight ──────────────────────────────────
+# ── Blend back: 35% original (the checkpoint) + 65% annotated image ──────────────────────────────────
 OVERLAY "original" 0.35
 
 # ── Stats + output ────────────────────────────────────────────────────────────

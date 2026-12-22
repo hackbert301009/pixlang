@@ -1,68 +1,60 @@
-# examples/composite_overlay.plugins.py
+# Local plugin for composite_overlay.pxl: adds the STAMP_VERSION command.
 #
-# LOCAL PLUGIN — loaded when running composite_overlay.pxl with --trust-plugins
+# PixLang loads <name>.plugins.py next to <name>.pxl, but only when you opt in,
+# because a plugin is arbitrary Python:
 #
-# This file is discovered by PixLang because it sits alongside
-# composite_overlay.pxl and shares the same stem name. Local plugins are
-# arbitrary Python, so they are opt-in (--trust-plugins, or
-# `[plugins] trust_local = true` in pixlang.toml).
+#     pixlang run examples/composite_overlay.pxl --verbose --trust-plugins
 #
-# Run: pixlang run examples/composite_overlay.pxl --verbose --trust-plugins
-# You should see this plugin listed in the plugin section of verbose output.
+# (or `[plugins] trust_local = true` in pixlang.toml). Verbose output lists the
+# plugin. Without the opt-in the run stops at STAMP_VERSION as an unknown command.
 #
-# Adds: STAMP_VERSION — overlays a version watermark in the bottom-right corner.
+# Only the helpers of pixlang.commands.image are used: they are public, the
+# underscore names in pixlang.commands.builtin are not.
 
 import cv2
-import numpy as np
+
+from pixlang.commands.image import require_image, unwrap, wrap
+
+MARGIN = 8
+PADDING = 6
+PILL_COLOR = (20, 20, 20)
+PILL_OPACITY = 0.65
+TEXT_COLOR = (180, 230, 255)
 
 
 def register(registry):
-    """Called by PixLang's plugin loader with the live registry instance."""
-
     @registry.register("STAMP_VERSION", source="local:composite_overlay")
-    def cmd_stamp_version(image, version_text: str = "v0.2"):
-        """STAMP_VERSION ["text"] — stamp a small version label bottom-right.
+    def cmd_stamp_version(image, version_text: str = "dev"):
+        """STAMP_VERSION ["text"] — stamp a small label in the bottom-right corner.
 
-        Watermarks the image with a semi-transparent dark pill containing
-        the version string. Useful for traceability in inspection outputs.
+        Draws the text on a semi-transparent dark box, for tracing which build
+        produced an output image.
+
+        Args:
+            version_text: label to print.
 
         Examples:
             STAMP_VERSION
             STAMP_VERSION "build-42"
         """
-        from pixlang.commands.builtin import _require_image, _unwrap, _wrap
-        _require_image("STAMP_VERSION", image)
-        img, meta = _unwrap(image)
+        require_image("STAMP_VERSION", image)
+        img, meta = unwrap(image)
 
-        if len(img.shape) == 2:
-            canvas = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-        else:
-            canvas = img.copy()
+        canvas = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR) if img.ndim == 2 else img.copy()
+        height, width = canvas.shape[:2]
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        label = f" {version_text} "
+        (text_w, text_h), baseline = cv2.getTextSize(label, font, 0.5, 1)
 
-        h, w = canvas.shape[:2]
-        font       = cv2.FONT_HERSHEY_SIMPLEX
-        scale      = 0.5
-        thickness  = 1
-        label      = f" {version_text} "
+        left = width - text_w - 2 * PADDING - MARGIN
+        top = height - text_h - 2 * PADDING - MARGIN
+        right, bottom = width - MARGIN, height - MARGIN
 
-        (tw, th), baseline = cv2.getTextSize(label, font, scale, thickness)
+        # Blend a copy so the box is translucent; drawing it directly would hide the pixels below.
+        box = canvas.copy()
+        cv2.rectangle(box, (left, top), (right, bottom), PILL_COLOR, -1)
+        cv2.addWeighted(box, PILL_OPACITY, canvas, 1 - PILL_OPACITY, 0, canvas)
+        cv2.putText(canvas, label, (left + PADDING, bottom - PADDING - baseline), font, 0.5,
+                    TEXT_COLOR, 1, cv2.LINE_AA)
 
-        # Draw dark background pill
-        pad    = 6
-        rx1    = w - tw - pad * 2 - 8
-        ry1    = h - th - pad * 2 - 8
-        rx2    = w - 8
-        ry2    = h - 8
-
-        overlay = canvas.copy()
-        cv2.rectangle(overlay, (rx1, ry1), (rx2, ry2), (20, 20, 20), -1)
-        cv2.addWeighted(overlay, 0.65, canvas, 0.35, 0, canvas)
-
-        # Draw text
-        tx = rx1 + pad
-        ty = ry2 - pad - baseline
-        cv2.putText(canvas, label, (tx, ty), font, scale, (180, 230, 255), thickness, cv2.LINE_AA)
-
-        result = _wrap(canvas)
-        result.update(meta)
-        return result
+        return wrap(canvas, meta)

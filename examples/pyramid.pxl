@@ -1,5 +1,5 @@
-# PixLang v0.3 — Image Pyramid + Histogram
-# Builds a 3-level Gaussian image pyramid using REPEAT + RESIZE_PERCENT.
+# Image pyramid and histograms
+# Builds a 3-level image pyramid with RESIZE_PERCENT and BLUR.
 # Also demonstrates HISTOGRAM_SAVE for analysis output.
 #
 # Run: pixlang run examples/pyramid.pxl --verbose

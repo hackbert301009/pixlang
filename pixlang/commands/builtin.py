@@ -113,7 +113,11 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
 def _register_io(r: CommandRegistry):
     @_command(r, "LOAD", fresh=True, paths={"path": "read"})
     def cmd_load(image, path: str):
-        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha)."""
+        """LOAD "path/to/image.png"  — loads image from disk (any depth, keeps alpha).
+
+        The EXIF orientation tag is ignored: a photo stored sideways is loaded
+        sideways. Use ROTATE or FLIP to turn it.
+        """
         check_image_file("LOAD", str(path))
         img = read_image(path)
         if img is None:
@@ -185,9 +189,9 @@ def _register_geometry(r: CommandRegistry):
         """ROTATE angle [expand]  — rotate counter-clockwise by angle degrees.
 
         Multiples of 90° use a lossless transpose (width/height swap for
-        90/270). Other angles rotate about the exact image centre; by default
-        the canvas size is kept (corners are cut off), with ``expand`` the
-        canvas grows to fit the whole rotated image.
+        90/270, also in the default mode). Other angles rotate about the exact
+        image centre; by default the canvas size is kept (corners are cut
+        off), with ``expand`` the canvas grows to fit the whole rotated image.
 
         Args:
             angle (deg): counter-clockwise rotation about the image centre.
@@ -976,13 +980,22 @@ def _register_reports(r: CommandRegistry):
         diff_gray = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
         _ctx["checkpoints"]["diff"] = (diff_gray, {})
 
-        print(f"\n  ┌─ COMPARE vs '{checkpoint_name}' ──────────────────────┐")
-        print(f"  │  PSNR : {psnr:7.2f} dB   (∞ = identical)            │")
-        print(f"  │  MAD  : {mad:7.2f}      (0 = identical)              │")
-        print("  │  diff checkpoint saved as 'diff'                     │")
-        print("  └──────────────────────────────────────────────────────┘\n")
+        print(_boxed(f"COMPARE vs '{checkpoint_name}'", [
+            f"PSNR : {psnr:7.2f} dB   (∞ = identical)",
+            f"MAD  : {mad:7.2f}      (0 = identical)",
+            "diff checkpoint saved as 'diff'",
+        ]))
 
         return image  # passthrough
+
+
+def _boxed(title: str, lines: list) -> str:
+    """Lines in a box whose right border follows the longest line (or the title), by len()."""
+    width = max(max(len(line) for line in lines), len(title) + 1)
+    top = f"┌─ {title} " + "─" * (width - len(title) - 1) + "┐"
+    rows = [f"│ {line.ljust(width)} │" for line in lines]
+    bottom = "└" + "─" * (width + 2) + "┘"
+    return "\n" + "\n".join("  " + row for row in [top, *rows, bottom]) + "\n"
 
 
 def _register_auto_crop(r: CommandRegistry):

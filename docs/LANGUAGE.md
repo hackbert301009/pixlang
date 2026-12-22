@@ -385,6 +385,10 @@ END
   `$cal_y1`, `$cal_x2` and `$cal_y2` are the image positions of the two edges, in
   the middle of the region, so they can be drawn or used as the origin of the
   next block. `$cal_dist` is the distance along the scan axis whatever the angle.
+  Inside a rotated frame `$cal_pos1` and `$cal_pos2` are projections on that
+  scan axis, which may run against the image axis: for `angle=180` a bar at
+  y 180 to 220 gives `cal_pos` -220 and -180. Use `$cal_x1`, `$cal_y1`,
+  `$cal_x2`, `$cal_y2` for positions and `$cal_dist` or `$cal_dist_mm` for sizes.
 * **The region must stay inside the image**: a turned `CALIPER` region with a
   corner outside is an error that names the frame and its angle.
 * **Angles that cancel** (`angle=30` inside `angle=-30`) are no rotation, and
@@ -438,6 +442,34 @@ The editor draws a `FRAME` as a block like `ROI`, and its debugger lists the
 active origins under Variables, "Coordinate frame". A complete example that
 finds a mark in four pictures and measures a bar with one caliper is
 `examples/v05/fixture.pxl`.
+
+### Where relative paths point
+
+`pixlang run` and `pixlang batch` use two bases, so run a pipeline from the
+folder its paths are written for:
+
+| Path | Relative to |
+|---|---|
+| `LOAD`, `SAVE`, `SAVE_EACH`, `HISTOGRAM_SAVE`, `FIND_TEMPLATE`, `INFER` and the other file arguments of commands | the current working directory |
+| `LOAD_GLOB` | the folder of the pipeline file given on the command line |
+| `INCLUDE`, `IMPORT`, `FROM` | the folder of the file that contains the statement (`IMPORT` also searches `[link] search_paths`) |
+
+So `pixlang run sub/p.pxl` with `LOAD "img/a.jpg"` reads `./img/a.jpg`, while
+`LOAD_GLOB "img/*.jpg"` in the same file reads `sub/img/`.
+
+The editor resolves every one of them against the folder of the opened file
+instead. A read that finds nothing there is tried again in the workspace
+folder. The bundled examples read from the folder that holds `examples/`, and
+their output goes into the workspace.
+
+### Image geometry notes
+
+* `ROTATE 90` and `ROTATE 270` swap width and height in the default `crop`
+  mode too (a 400x300 image becomes 300x400): they are a lossless transpose,
+  and only other angles keep the canvas size.
+* `LOAD` ignores the EXIF orientation tag. A photo saved sideways with the
+  tag "rotate 90" arrives as stored, so a viewer or `cv2.imread` may show it
+  turned differently; fix it with `ROTATE` or `FLIP` where the camera is known.
 
 ## 5. Control flow
 
@@ -776,7 +808,7 @@ A value above a limit is an error, never silently clamped.
 | Rule | Severity | Checks |
 |------|----------|--------|
 | PX000 | warning | a rule crashed (reported instead of hidden) |
-| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE` or `INCLUDE` |
+| PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` or a call of a user `FUNC` |
 | PX002 | warning | no `SAVE` / `SAVE_EACH` |
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
 | PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
@@ -784,7 +816,7 @@ A value above a limit is an error, never silently clamped.
 | PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
-| PX009 | info | empty pipeline |
+| PX009 | info | empty pipeline (PX002 is reported for it as well) |
 | PX010 | info | `THRESHOLD` on an image that may still be colour (a `LOAD` cannot be known to be gray, so this is a hint; anything that makes the image gray ends it) |
 | PX011 | error | unknown command |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |
@@ -909,7 +941,7 @@ THRESHOLD_OTSU
 BLOBS 50                      # ignore anything under 50 px
 ASSERT blobs_n == 6 "expected six parts"
 SORT_BLOBS x                  # slot 0 is the leftmost blob
-SET first_width blobs[0, 3]
+SET first_width blobs[0, 2]
 DRAW_BLOBS
 ```
 
@@ -1066,8 +1098,9 @@ pixels: the image x for `direction=h`, the image y for `v`. `cal_x1`, `cal_y1`
 and `cal_x2`, `cal_y2` are the same two edges as image positions, taken in the
 middle of the region across the scan, and are NaN when the edge is missing. In a
 rotated `FRAME` (section 4) the region and its axes turn with the frame and
-`cal_pos` is the coordinate along the turned scan axis; the two points are what
-to draw or chain. On synthetic bars the width in a rotated frame is within 0.03
+`cal_pos` is the coordinate along the turned scan axis (negative for `angle=180`
+or 90, where the axis runs against the image's); the two points are what to
+draw or chain, and `cal_dist` what to check. On synthetic bars the width in a rotated frame is within 0.03
 px at random angles, 0.08 px worst case (45 degrees), also with noise of 2 and 5
 gray levels. On clean synthetic edges
 the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
@@ -1080,6 +1113,14 @@ non-zero level) is an error that points at `THRESHOLD` / `THRESHOLD_OTSU`
 `rect_angle` is the direction of the long side; for
 a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
 rotation that levels it. The circle radius is that of the pixel edge.
+
+`FIT_RECT` encloses the staircase of a tilted edge, so a tilted bar comes out
+wider than it is: a 200 x 40.25 px bar (drawn eight times larger and averaged
+down, threshold 127) measures `rect_h` 40.0 at 0 degrees, 41.5 at 5, 41.6 at
+15, 41.7 at 25 and 41.0 at 45 degrees, and `rect_w` up to 1.4 px too long. Use
+`FIT_RECT` for position and angle, and measure sizes with `CALIPER` in a
+`FRAME` turned by `rect_angle` (section 4): on the same bars it reads 40.32 to
+40.38 px.
 
 **FIND_TEMPLATE** (`min_score` must be between -1 and 1) matches translation only, on gray, with normalised
 cross-correlation (brightness and contrast changes do not matter).
@@ -1230,7 +1271,7 @@ finds none. That makes tiling easy: run the model on each region and
 The model and labels paths are file paths; the editor only reads them from its
 workspace. A model is loaded once per run and reused by `REPEAT`, `FOR` and
 every image of a batch; it is loaded again when the file changes. No model is
-shipped with PixLang. `python scripts/make_demo_onnx.py models/demo.onnx`
+shipped with PixLang. `python scripts/make_demo_onnx.py models/demo_detector.onnx`
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
 

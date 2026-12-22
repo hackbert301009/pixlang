@@ -1,7 +1,7 @@
-# PixLang v0.4 — Batch Processing Pipeline
+# Batch processing: annotate every .jpg next to this file, one output per input
 #
-# Processes every .jpg in examples/ and saves annotated results.
-# Uses LOAD_GLOB for multi-file input and SAVE_EACH with template names.
+# Runs once per file matched by LOAD_GLOB (its pattern is relative to this file's
+# folder) and writes each result with a SAVE_EACH name template.
 #
 # Run: pixlang run examples/batch_process.pxl --verbose
 # (batch mode is auto-detected from LOAD_GLOB)

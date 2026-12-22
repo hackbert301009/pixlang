@@ -1,6 +1,6 @@
-# PixLang v0.4 — Pipeline Composition via INCLUDE
+# Pipeline composition with INCLUDE
 #
-# Demonstrates INCLUDE: inline another .pxl file at runtime.
+# Demonstrates INCLUDE: splice another .pxl file in at link time, before the run.
 # Sub-pipelines share the same executor context (variables, checkpoints).
 #
 # Run: pixlang run examples/include_demo.pxl --verbose

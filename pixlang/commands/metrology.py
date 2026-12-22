@@ -413,6 +413,11 @@ def register(r):
         x axis towards the y axis (clockwise on screen). `ROTATE $rect_angle
         expand` therefore levels the part. For a square (sides within
         0.5 px) the angle is folded into (-45, 45].
+
+        The rectangle encloses the staircase of a tilted edge, so a tilted bar
+        reads wider and longer than it is (about 1.5 px for a 40 px bar at 25
+        degrees). Use it for position and angle; for sizes put CALIPER in a
+        FRAME turned by $rect_angle.
         """
         v = _vars("FIT_RECT", _ctx)
         contour = _largest_blob("FIT_RECT", image)

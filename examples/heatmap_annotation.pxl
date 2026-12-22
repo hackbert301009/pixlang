@@ -1,4 +1,4 @@
-# PixLang v0.2 — Heatmap Annotation Pipeline
+# Heatmap annotation: false-colour intensity map with text labels
 # Converts grayscale intensity to a false-color heatmap and labels it.
 # Run: pixlang run examples/heatmap_annotation.pxl --verbose
 
@@ -9,7 +9,7 @@ PRINT_INFO
 # Convert to grayscale — heatmap works on intensity values
 GRAYSCALE
 
-# Apply Otsu threshold to isolate high-intensity regions
+# Smooth, then stretch the contrast so the heatmap uses its whole range
 BLUR 3
 NORMALIZE
 
