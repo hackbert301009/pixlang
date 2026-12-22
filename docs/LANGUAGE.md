@@ -385,6 +385,10 @@ END
   `$cal_y1`, `$cal_x2` and `$cal_y2` are the image positions of the two edges, in
   the middle of the region, so they can be drawn or used as the origin of the
   next block. `$cal_dist` is the distance along the scan axis whatever the angle.
+  Inside a rotated frame `$cal_pos1` and `$cal_pos2` are projections on that
+  scan axis, which may run against the image axis: for `angle=180` a bar at
+  y 180 to 220 gives `cal_pos` -220 and -180. Use `$cal_x1`, `$cal_y1`,
+  `$cal_x2`, `$cal_y2` for positions and `$cal_dist` or `$cal_dist_mm` for sizes.
 * **The region must stay inside the image**: a turned `CALIPER` region with a
   corner outside is an error that names the frame and its angle.
 * **Angles that cancel** (`angle=30` inside `angle=-30`) are no rotation, and
@@ -1085,8 +1089,9 @@ pixels: the image x for `direction=h`, the image y for `v`. `cal_x1`, `cal_y1`
 and `cal_x2`, `cal_y2` are the same two edges as image positions, taken in the
 middle of the region across the scan, and are NaN when the edge is missing. In a
 rotated `FRAME` (section 4) the region and its axes turn with the frame and
-`cal_pos` is the coordinate along the turned scan axis; the two points are what
-to draw or chain. On synthetic bars the width in a rotated frame is within 0.03
+`cal_pos` is the coordinate along the turned scan axis (negative for `angle=180`
+or 90, where the axis runs against the image's); the two points are what to
+draw or chain, and `cal_dist` what to check. On synthetic bars the width in a rotated frame is within 0.03
 px at random angles, 0.08 px worst case (45 degrees), also with noise of 2 and 5
 gray levels. On clean synthetic edges
 the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
