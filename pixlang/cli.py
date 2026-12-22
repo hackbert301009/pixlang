@@ -34,6 +34,7 @@ for interactive top-level help and `run`.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import traceback
@@ -45,6 +46,7 @@ from pixlang.display import escape_controls
 # Lint findings that make a run pointless; the rest stay advisory.
 PREFLIGHT_CODES = ("PX011", "PARSE")
 PROGRESS_MODES = ("auto", "always", "never")
+BROKEN_PIPE_EXIT = 141          # 128 + SIGPIPE, what a shell reports for a writer a closed pipe killed
 
 
 def _version() -> str:
@@ -212,6 +214,11 @@ def main(argv=None):
         sys.exit(2)
     try:
         handler()
+    except BrokenPipeError:
+        # `pixlang commands | head`: the reader left. Point stdout at devnull so the flush
+        # at interpreter exit does not fail again, and exit like a process killed by SIGPIPE.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(BROKEN_PIPE_EXIT)
     except Exception as exc:        # CLI boundary: a crash must not look like a FAIL verdict (exit 1)
         from pixlang.executor.results import EXIT_ERROR
         if getattr(args, "verbose", False):
@@ -760,6 +767,9 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
 
     from pixlang.editor.server import EXAMPLES_DIR, STATIC_DIR, create_app
 
+    if not (STATIC_DIR / "index.html").is_file():
+        _error(f"The editor's files are missing ({STATIC_DIR / 'index.html'} not found).\n"
+               "  The installation is incomplete; reinstall pixlang.")
     ws = Path(workspace).resolve() if workspace else Path.cwd()
     if not ws.is_dir():
         _error(f"Workspace is not a directory: {ws}")
