@@ -131,6 +131,28 @@ def merge_alpha(color: np.ndarray, alpha: Optional[np.ndarray]) -> np.ndarray:
     return np.dstack([color, alpha])
 
 
+def where(path: Union[str, os.PathLike[str]]) -> str:
+    """The absolute form of *path*, with the current directory when *path* is relative.
+
+    A bare file name in an error leaves the reader guessing which folder the run
+    looked in, and that depends on where pixlang was started.
+    """
+    given = Path(path)
+    absolute = Path(os.path.abspath(given))
+    if given.is_absolute():
+        return repr(str(absolute))
+    return f"{str(absolute)!r}; relative paths start at the current directory {os.getcwd()!r}"
+
+
+def unreadable_reason(path: Union[str, os.PathLike[str]]) -> str:
+    """Why *path* could not be read as an image, with where it was looked for."""
+    if Path(path).is_file():
+        return f"the file exists but is not an image OpenCV can decode: {where(path)}"
+    if Path(path).exists():
+        return f"not a file: {where(path)}"
+    return f"file does not exist: {where(path)}"
+
+
 def read_image(path: Union[str, os.PathLike[str]],
                flags: int = cv2.IMREAD_UNCHANGED) -> Optional[np.ndarray]:
     """Decode an image file, or ``None`` when it is missing or not an image.
@@ -208,7 +230,8 @@ def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     try:
         buf.tofile(os.fspath(p))     # imwrite would take the name through a C string
     except OSError as exc:
-        raise OSError(f"[{cmd}] Failed to write: {path!r} ({exc.strerror or exc})") from None
+        raise OSError(f"[{cmd}] Failed to write: {path!r} ({exc.strerror or exc}); "
+                      f"{where(path)}") from None
     return p
 
 

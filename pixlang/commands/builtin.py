@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import functools
 import math
-from pathlib import Path
 from typing import Any, Optional, Tuple
 
 import cv2
@@ -46,6 +45,7 @@ from .image import (
     split_alpha,
     to_float01,
     to_u8,
+    unreadable_reason,
     unwrap,
     value_max,
     wrap,
@@ -117,8 +117,8 @@ def _register_io(r: CommandRegistry):
         check_image_file("LOAD", str(path))
         img = read_image(path)
         if img is None:
-            hint = "" if Path(path).exists() else " (file does not exist)"
-            raise FileNotFoundError(f"[LOAD] Could not read image: {path!r}{hint}")
+            raise FileNotFoundError(
+                f"[LOAD] Could not read image: {path!r} ({unreadable_reason(path)})")
         check_array("LOAD", *img.shape[:2], _channels(img), img.itemsize)
         return img
 
