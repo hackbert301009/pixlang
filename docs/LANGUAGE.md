@@ -928,7 +928,7 @@ THRESHOLD_OTSU
 BLOBS 50                      # ignore anything under 50 px
 ASSERT blobs_n == 6 "expected six parts"
 SORT_BLOBS x                  # slot 0 is the leftmost blob
-SET first_width blobs[0, 3]
+SET first_width blobs[0, 2]
 DRAW_BLOBS
 ```
 
