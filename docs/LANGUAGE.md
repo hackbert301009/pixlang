@@ -439,6 +439,25 @@ active origins under Variables, "Coordinate frame". A complete example that
 finds a mark in four pictures and measures a bar with one caliper is
 `examples/v05/fixture.pxl`.
 
+### Where relative paths point
+
+`pixlang run` and `pixlang batch` use two bases, so run a pipeline from the
+folder its paths are written for:
+
+| Path | Relative to |
+|---|---|
+| `LOAD`, `SAVE`, `SAVE_EACH`, `HISTOGRAM_SAVE`, `FIND_TEMPLATE`, `INFER` and the other file arguments of commands | the current working directory |
+| `LOAD_GLOB` | the folder of the pipeline file given on the command line |
+| `INCLUDE`, `IMPORT`, `FROM` | the folder of the file that contains the statement (`IMPORT` also searches `[link] search_paths`) |
+
+So `pixlang run sub/p.pxl` with `LOAD "img/a.jpg"` reads `./img/a.jpg`, while
+`LOAD_GLOB "img/*.jpg"` in the same file reads `sub/img/`.
+
+The editor resolves every one of them against the folder of the opened file
+instead. A read that finds nothing there is tried again in the workspace
+folder. The bundled examples read from the folder that holds `examples/`, and
+their output goes into the workspace.
+
 ## 5. Control flow
 
 ```

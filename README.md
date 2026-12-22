@@ -427,7 +427,7 @@ pixlang editor --timeout 60 --no-plugins
 - **Debugger:** click the gutter (or `F9`) to set breakpoints — right-click for a conditional one — then press *Debug* (`Ctrl/Cmd+Shift+D`). Step with `F10` over / `F11` into / `Shift+F11` out, continue with `F8`, pause with `F6`, stop with `Shift+F5`. Step Into on a call of an imported or `INCLUDE`d `FUNC` opens that file read-only at the right line, the call stack names `file:line`, and breakpoints can be set in imported files (stored per file). A **Debug** side view shows the call stack, variables (typed, expandable), your **Watch** expressions (read-only PixLang expressions evaluated in the paused frame; they persist per file), buffers with thumbnails and the breakpoint list, while the preview, flow diagram, Output and Timing follow the current line. The editor is read-only during a session, run time is counted only while the program is actually running, and an abandoned paused session is stopped after 10 minutes.
 - **Files:** open/save `.pxl` files in the workspace (`Ctrl/Cmd+S`), bundled examples, `Ctrl/Cmd+K` command palette, dark and light theme.
 
-Relative `LOAD`/`SAVE`/`INCLUDE` paths resolve against the opened file's folder, like `pixlang run`.
+Relative `LOAD`/`SAVE`/`INCLUDE` paths resolve against the opened file's folder. `pixlang run` differs: file arguments such as `LOAD` and `SAVE` start in the current directory, `INCLUDE` and `LOAD_GLOB` in the pipeline's folder ([details](docs/LANGUAGE.md#where-relative-paths-point)).
 The server listens on 127.0.0.1 only; API calls need a per-session token, foreign origins are rejected,
 file access is confined to the workspace and runs time out. Front-end dependencies are vendored —
 to rebuild them see `pixlang/editor/static/vendor/BUILD.md`.
