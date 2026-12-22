@@ -37,6 +37,7 @@ for interactive top-level help and `run`.
 from __future__ import annotations
 
 import argparse
+import io
 import shutil
 import sys
 import traceback
@@ -139,7 +140,15 @@ def _add_test_options(p: argparse.ArgumentParser) -> None:
                    help="No progress; the report lists only images that did not match")
 
 
+def _tolerate_unencodable_output() -> None:
+    """Print '?' for a character the console encoding lacks, instead of crashing on the ✓ marks."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
 def main(argv=None):
+    _tolerate_unencodable_output()
     ap = argparse.ArgumentParser(
         prog="pixlang", description="PixLang — Computer Vision Pipeline DSL",
         formatter_class=argparse.RawDescriptionHelpFormatter,
