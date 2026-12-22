@@ -197,3 +197,23 @@ def test_infinite_scores_are_not_numbers_and_stay_quiet(tmp_path):
         warnings.simplefilter("error")
         v = scores_of(tmp_path, [np.inf, 1.0, -np.inf])
     assert v["cls_label"] == "" and math.isnan(v["cls_conf"])
+
+
+@pytest.mark.parametrize("command", ["CLASSIFY_TO_VARS", "DETECTIONS_TO_VARS"])
+def test_a_bare_true_as_prefix_is_the_word_the_user_wrote(classifier, command):
+    out = registry.invoke("INFER", colour(1, 2, 3), [str(classifier)], {})
+    ctx = {"vars": {}}
+    if command == "CLASSIFY_TO_VARS":
+        registry.invoke(command, out, [True], ctx)
+    else:
+        registry.invoke(command, {**out, "detections": []}, [True], ctx)
+    assert any(name.startswith("true_") for name in ctx["vars"])
+    assert not any(name.startswith("True_") for name in ctx["vars"])
+
+
+@pytest.mark.parametrize("command", ["CLASSIFY_TO_VARS", "DETECTIONS_TO_VARS"])
+@pytest.mark.parametrize("prefix", [5, 1.5])
+def test_a_numeric_prefix_is_refused(classifier, command, prefix):
+    out = registry.invoke("INFER", colour(1, 2, 3), [str(classifier)], {})
+    with pytest.raises(ValueError, match=rf"\[{command}\] invalid variable prefix"):
+        registry.invoke(command, out, [prefix], {"vars": {}})

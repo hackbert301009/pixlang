@@ -695,6 +695,8 @@ def _coerce(cmd: str, pname: str, tname: str, value: Any) -> Any:
         )
 
     if tname == "str":
+        if isinstance(value, bool):
+            return "true" if value else "false"    # the word the user wrote, not Python's repr
         return value if isinstance(value, str) else str(value)
     if tname == "bool":
         if isinstance(value, bool):
