@@ -21,6 +21,7 @@ from pixlang.commands.templates import (
 )
 from pixlang.display import escape_controls, escape_name, int_text
 from pixlang.executor.engine import display_value
+from pixlang.executor.profile import format_table, profile_dict
 from pixlang.executor.results import Check, Measurement, RunReport, Verdict
 from pixlang.parser import PixAssertionError
 
@@ -205,7 +206,7 @@ def report_dict(report: RunReport) -> Dict[str, Any]:
     def where(result) -> Optional[str]:
         return None if result.file in (None, report.pipeline) else result.file
 
-    return {
+    doc = {
         "schema": REPORT_SCHEMA,
         "pipeline": report.pipeline,
         "input": report.input,
@@ -219,6 +220,9 @@ def report_dict(report: RunReport) -> Dict[str, Any]:
                     "line": c.line, "file": where(c)} for c in report.checks],
         "error": report.error,
     }
+    if report.profile is not None:
+        doc["profile"] = profile_dict(report.profile)
+    return doc
 
 
 def _render_json(reports: Sequence[RunReport], as_list: bool) -> str:
@@ -284,7 +288,8 @@ def _render_text(reports: Sequence[RunReport], as_list: bool) -> str:
     for report in reports:
         head = f"Input: {escape_name(report.input)}\n" if report.input else ""
         error = f"  Error: {escape_controls(report.error)}\n" if report.error else ""
-        blocks.append(head + format_summary(report) + error)
+        profile = f"\nProfile\n{format_table(report.profile)}" if report.profile is not None else ""
+        blocks.append(head + format_summary(report) + error + profile)
     return "\n".join(blocks)
 
 

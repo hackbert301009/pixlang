@@ -1,0 +1,11 @@
+**
+!package.json
+!extension.js
+!language-configuration.json
+!lib/*.js
+!data/commands.json
+!syntaxes/pixlang.tmLanguage.json
+!images/icon.png
+!images/file-icon.svg
+!README.md
+!LICENSE

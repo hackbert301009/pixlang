@@ -1,0 +1,46 @@
+[
+  {"line": "# smooth the image", "expect": [["# smooth the image", "comment.line.number-sign"]]},
+  {"line": "BLUR 5  # noise", "expect": [
+    ["BLUR", "support.function"], ["5", "constant.numeric.integer"], ["# noise", "comment.line.number-sign"]]},
+  {"line": "LOAD \"examples/sample.jpg\"", "expect": [
+    ["LOAD", "support.function"], ["examples/sample.jpg", "string.quoted.double"]]},
+  {"line": "SAVE \"a \\\"b\\\" # not a comment\"", "expect": [
+    ["\\\"", "constant.character.escape"], ["# not a comment", "string.quoted.double"]]},
+  {"line": "RESIZE $w -3 .5 1.5e3 0xFF", "expect": [
+    ["$w", "variable.other.readwrite"], ["-3", "constant.numeric.integer"], [".5", "constant.numeric.float"],
+    ["1.5e3", "constant.numeric.float"], ["0xFF", "constant.numeric.hex"]]},
+  {"line": "SET width $a-1", "expect": [
+    ["SET", "keyword.other"], ["width", "variable.other.readwrite"], ["-", "keyword.operator.arithmetic"],
+    ["1", "constant.numeric.integer"]]},
+  {"line": "CALIPER 20 10 200 60 h any min_edges=2", "expect": [
+    ["CALIPER", "support.function"], ["h", "variable.other.bare"], ["any", "variable.other.bare"],
+    ["min_edges", "variable.parameter"], ["=", "keyword.operator.assignment"], ["2", "constant.numeric.integer"]]},
+  {"line": "IF $n >= 3 and mode == \"x\"", "expect": [
+    ["IF", "keyword.control"], [">=", "keyword.operator.comparison"], ["and", "keyword.operator.logical"],
+    ["==", "keyword.operator.comparison"], ["mode", "variable.other.bare"]]},
+  {"line": "ELIF not done", "expect": [["ELIF", "keyword.control"], ["not", "keyword.operator.logical"]]},
+  {"line": "ENDIF", "expect": [["ENDIF", "keyword.control"]]},
+  {"line": "REPEAT 3", "expect": [["REPEAT", "keyword.control"]]},
+  {"line": "FOR i 0 TO 10 STEP 2", "expect": [
+    ["FOR", "keyword.control"], ["i", "variable.other.readwrite"], ["TO", "keyword.control"],
+    ["STEP", "keyword.control"]]},
+  {"line": "ROI_RESET", "expect": [["ROI_RESET", "keyword.control"]]},
+  {"line": "FRAME $x $y angle=$a", "expect": [
+    ["FRAME", "keyword.control"], ["angle", "variable.parameter"], ["$a", "variable.other.readwrite"]]},
+  {"line": "EXPORT FUNC SHARPEN_TWICE(k)", "expect": [
+    ["EXPORT", "keyword.control.import"], ["FUNC", "keyword.control"],
+    ["SHARPEN_TWICE", "entity.name.function"]]},
+  {"line": "IMPORT util FROM \"lib.pxl\"", "expect": [
+    ["IMPORT", "keyword.control.import"], ["FROM", "keyword.control.import"]]},
+  {"line": "ALLOC part 240 80 1 u8 35", "expect": [
+    ["ALLOC", "keyword.other"], ["part", "variable.other.readwrite"], ["u8", "storage.type"]]},
+  {"line": "SET ok true", "expect": [["true", "constant.language"]]},
+  {"line": "SET part[:, 60:180] 210", "expect": [
+    ["[", "punctuation.section.brackets"], [":", "punctuation.separator"], ["60", "constant.numeric.integer"]]},
+  {"line": "ASSERT 59 < $cal_pos1 < 60", "expect": [["ASSERT", "keyword.other"], ["<", "keyword.operator.comparison"]]},
+  {"line": "SET w _.width", "expect": [["_", "variable.language"]]},
+  {"line": "MYPLUGIN_CMD 3", "expect": [["MYPLUGIN_CMD", "entity.name.function"]]},
+  {"line": "CALIPER 1 2 3 4 \\", "expect": [["\\", "punctuation.separator.continuation.line"]]},
+  {"line": "MASK 5 << 2 & 3", "expect": [["<<", "keyword.operator.bitwise"], ["&", "keyword.operator.bitwise"]]},
+  {"line": "SET v clamp($a, 0, 1)", "expect": [["clamp", "entity.name.function.call"]]}
+]

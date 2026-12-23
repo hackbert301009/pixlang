@@ -5,7 +5,7 @@ PixLang CLI
 
 Commands:
     run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
-                          [--report FILE ...]
+                          [--profile] [--report FILE ...]
     batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
                           [--report FILE ...]
     test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--follow-symlinks]
@@ -88,6 +88,12 @@ def _add_run_options(p: argparse.ArgumentParser) -> None:
                    help="Skip the unknown-command and link check that runs before execution")
 
 
+def _add_profile_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--profile", action="store_true",
+                   help="Print time, image size and memory per line after the run, and add a "
+                        "`profile` section to JSON and text reports")
+
+
 def _add_report_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--report", action="append", default=[], metavar="FILE",
                    help="Write the results to FILE; format by extension (.json, .csv, "
@@ -160,6 +166,7 @@ def main(argv=None):
 
     rp = sub.add_parser("run",      help="Execute a .pxl pipeline")
     _add_run_options(rp)
+    _add_profile_option(rp)
     _add_report_option(rp)
     _add_input_var_option(rp)
     _add_require_checks_option(rp)
@@ -181,6 +188,9 @@ def main(argv=None):
     _add_var_option(lp)
     _add_plugin_options(lp)
     _add_input_var_option(lp)
+    lp.add_argument("--format", choices=("text", "json"), default="text",
+                    help="json prints {file, diagnostics: [{code, severity, message, line, col, "
+                         "file}]} on stdout, for editors (default: text)")
 
     wp = sub.add_parser("watch",    help="Re-run pipeline on file changes")
     _add_run_options(wp)
@@ -308,6 +318,7 @@ def _cmd_run(args, force_batch: bool = False):
     from pixlang.batch.engine import BatchRunner, find_glob_commands
     from pixlang.commands.templates import TemplateError
     from pixlang.config import load_config
+    from pixlang.executor.profile import Profiler, format_table
     from pixlang.executor.reports import (
         ReportError,
         format_summary,
@@ -340,6 +351,10 @@ def _cmd_run(args, force_batch: bool = False):
     if force_batch and not has_glob:
         _error("`pixlang batch` needs a pipeline with LOAD_GLOB \"pattern\".", EXIT_ERROR)
 
+    profile = args.command == "run" and args.profile
+    if has_glob and profile:
+        _error("--profile profiles one run; a LOAD_GLOB pipeline runs once per file. "
+               "Profile it on a single image with LOAD.", EXIT_ERROR)
     if has_glob:
         print("  Mode      : batch\n")
         runner = BatchRunner(pipeline, registry, verbose=verbose,
@@ -361,11 +376,12 @@ def _cmd_run(args, force_batch: bool = False):
 
     print("  Mode      : single\n")
     if verbose:
-        print(f"  {'CMD':<26}{'ARGS':<22}{'SHAPE':<18}{'TIME':>8}")
-        print(f"  {chr(0x2500)*76}")
+        print(f"  {'CMD':<26}{'ARGS':<22}{'SHAPE':<19}{'DEPTH':<9}{'IMAGE':>9}{'TIME':>9}  PEAK RSS")
+        print(f"  {chr(0x2500)*96}")
 
     ex = Executor(registry=registry, verbose=verbose,
-                  plugin_loader=loader, pipeline_path=path)
+                  plugin_loader=loader, pipeline_path=path,
+                  profiler=Profiler() if profile else None)
     ex.context["vars"].update(variables)
 
     failure = None
@@ -383,6 +399,9 @@ def _cmd_run(args, force_batch: bool = False):
         _print_error(report.error)
     print()
     print(format_summary(report, Style()), end="")
+    if report.profile is not None:
+        print("\n  Profile")
+        print(format_table(report.profile), end="")
     _write_reports(args.report, [report], batch=False)
     _exit_unless_pass(exit_code([report.verdict]))
 
@@ -517,7 +536,13 @@ def _cmd_lint(args):
 
     S = Style()
     path     = _require_file(args.file)
-    pipeline = _parse_or_die(path)
+    as_json  = args.format == "json"
+    if as_json:
+        pipeline = _parse_for_json(path)
+        if isinstance(pipeline, list):
+            return _print_lint_json(path, pipeline)
+    else:
+        pipeline = _parse_or_die(path)
     cfg      = load_config(path.resolve())
     variables = _variables(cfg, args.var)
     # `pixlang test` sets this variable for every image, and the pipelines it
@@ -532,6 +557,9 @@ def _cmd_lint(args):
     linter   = Linter(registry, config_vars=variables,
                       untrusted_plugins=loader.skipped if loader is not None else ())
     diags    = linter.lint(pipeline, path=path)
+
+    if as_json:
+        return _print_lint_json(path, diags)
 
     if not diags:
         print(f"  {path.name}  ({linter.rule_count} rules checked)\n")
@@ -557,6 +585,34 @@ def _cmd_lint(args):
         sys.exit(1)
     else:
         print(f"{S.yellow}{summary}{S.reset}")
+
+
+def _parse_for_json(path: Path):
+    """The parsed pipeline, or a one-item diagnostic list when it does not parse."""
+    from pixlang import parse
+    from pixlang.linter.engine import Diagnostic, Severity
+    try:
+        source = path.read_text()
+    except OSError as e:
+        _error(f"Cannot read {path}: {e}", 1)
+    try:
+        return parse(source, filename=str(path))
+    except SyntaxError as e:
+        return [Diagnostic("PARSE", Severity.ERROR, getattr(e, "msg", None) or str(e),
+                           line=e.lineno or 1, col=e.offset or 0, file=e.filename or str(path))]
+    except RecursionError:
+        return [Diagnostic("PARSE", Severity.ERROR,
+                           "pipeline is nested too deeply (recursion limit reached)", line=1)]
+
+
+def _print_lint_json(path: Path, diags) -> None:
+    """Print the report; errors exit 1 like the text format."""
+    import json
+    print(json.dumps({"file": str(path), "diagnostics": [
+        {"code": d.code, "severity": d.severity.value, "message": d.message,
+         "line": d.line, "col": d.col, "file": d.file} for d in diags]}))
+    if any(d.severity.value == "error" for d in diags):
+        sys.exit(1)
 
 
 def _cmd_watch(args):

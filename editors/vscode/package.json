@@ -1,0 +1,93 @@
+{
+  "name": "pixlang",
+  "displayName": "PixLang",
+  "description": "Syntax highlighting, hover help, completion and lint diagnostics for PixLang (.pxl) vision pipelines.",
+  "version": "0.1.0",
+  "publisher": "pixlang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hackbert301009/pixlang.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/hackbert301009/pixlang/tree/main/editors/vscode",
+  "bugs": {
+    "url": "https://github.com/hackbert301009/pixlang/issues"
+  },
+  "icon": "images/icon.png",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "pixlang",
+    "pxl",
+    "opencv",
+    "computer vision"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Linting runs the pixlang executable, which reads the project's pixlang.toml and may load its plugins, so it stays off until the workspace is trusted."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "pixlang",
+        "aliases": [
+          "PixLang",
+          "pixlang"
+        ],
+        "extensions": [
+          ".pxl"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/file-icon.svg",
+          "dark": "./images/file-icon.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pixlang",
+        "scopeName": "source.pixlang",
+        "path": "./syntaxes/pixlang.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "pixlang.lint",
+        "title": "Lint This File",
+        "category": "PixLang"
+      }
+    ],
+    "configuration": {
+      "title": "PixLang",
+      "properties": {
+        "pixlang.path": {
+          "type": "string",
+          "default": "pixlang",
+          "scope": "machine",
+          "markdownDescription": "The `pixlang` executable that lints `.pxl` files. A bare name is looked up on `PATH`; use a full path for a virtual environment (`/home/me/.venv/bin/pixlang`). When it cannot be found, highlighting, hover and completion still work and linting stays off."
+        },
+        "pixlang.lint.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Run `pixlang lint` when a `.pxl` file is opened and saved, and show its findings as problems."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  }
+}

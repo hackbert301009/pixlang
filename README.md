@@ -91,7 +91,7 @@ pip install "pixlang[editor] @ git+https://github.com/hackbert301009/pixlang.git
 
 ```bash
 pixlang run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
-                              [--report FILE] [--input-var NAME] [--require-checks N]
+                              [--profile] [--report FILE] [--input-var NAME] [--require-checks N]
 pixlang batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
                               [--report FILE] [--input-var NAME] [--require-checks N]
 pixlang test     pipeline.pxl --dataset DIR [--allow-no-checks] [--expect FILE] [--repeat N] [--follow-symlinks]
@@ -101,6 +101,7 @@ pixlang test     pipeline.pxl --dataset DIR [--allow-no-checks] [--expect FILE] 
                               [--report FILE] [--input-var NAME]
 pixlang link     pipeline.pxl [--map]
 pixlang lint     pipeline.pxl [--var KEY=VALUE] [--input-var NAME] [--no-plugins] [--trust-plugins]
+                              [--format {text,json}]
 pixlang watch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
                               [--interval SEC] [--no-lint]
 pixlang validate pipeline.pxl [--var KEY=VALUE]
@@ -456,6 +457,10 @@ file access is confined to the workspace and runs time out. Front-end dependenci
 to rebuild them see `pixlang/editor/static/vendor/BUILD.md`.
 
 ---
+
+## VS Code Extension
+
+`editors/vscode/` holds an extension for `.pxl` files: highlighting of every command and keyword, hover help with the parameter docs, completion of command names and `name=` arguments, and problems from `pixlang lint --format json`. It has no dependencies and no build step. **It is not published to the Marketplace yet**; build a `.vsix` with `npx @vscode/vsce package` as described in [editors/vscode/README.md](editors/vscode/README.md). Its command data is generated from the registry (`python scripts/gen_vscode_extension.py`), and a test fails when the committed files are stale.
 
 ## Testing
 

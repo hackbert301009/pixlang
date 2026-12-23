@@ -59,3 +59,7 @@ plugins_example/*.egg-info/
 
 # property-test cache; some hypothesis versions do not ignore it themselves
 .hypothesis/
+
+# VS Code extension: packaged builds and developer-only npm packages
+editors/vscode/*.vsix
+editors/vscode/node_modules/
