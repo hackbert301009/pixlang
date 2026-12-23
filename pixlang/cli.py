@@ -5,7 +5,7 @@ PixLang CLI
 
 Commands:
     run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
-                          [--report FILE ...]
+                          [--profile] [--report FILE ...]
     batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var k=v ...]
                           [--report FILE ...]
     test     pipeline.pxl --dataset DIR [--golden DIR] [--expect FILE] [--repeat N] [--follow-symlinks]
@@ -88,6 +88,12 @@ def _add_run_options(p: argparse.ArgumentParser) -> None:
                    help="Skip the unknown-command and link check that runs before execution")
 
 
+def _add_profile_option(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--profile", action="store_true",
+                   help="Print time, image size and memory per line after the run, and add a "
+                        "`profile` section to JSON and text reports")
+
+
 def _add_report_option(p: argparse.ArgumentParser) -> None:
     p.add_argument("--report", action="append", default=[], metavar="FILE",
                    help="Write the results to FILE; format by extension (.json, .csv, "
@@ -160,6 +166,7 @@ def main(argv=None):
 
     rp = sub.add_parser("run",      help="Execute a .pxl pipeline")
     _add_run_options(rp)
+    _add_profile_option(rp)
     _add_report_option(rp)
     _add_input_var_option(rp)
     _add_require_checks_option(rp)
@@ -308,6 +315,7 @@ def _cmd_run(args, force_batch: bool = False):
     from pixlang.batch.engine import BatchRunner, find_glob_commands
     from pixlang.commands.templates import TemplateError
     from pixlang.config import load_config
+    from pixlang.executor.profile import Profiler, format_table
     from pixlang.executor.reports import (
         ReportError,
         format_summary,
@@ -340,6 +348,10 @@ def _cmd_run(args, force_batch: bool = False):
     if force_batch and not has_glob:
         _error("`pixlang batch` needs a pipeline with LOAD_GLOB \"pattern\".", EXIT_ERROR)
 
+    profile = args.command == "run" and args.profile
+    if has_glob and profile:
+        _error("--profile profiles one run; a LOAD_GLOB pipeline runs once per file. "
+               "Profile it on a single image with LOAD.", EXIT_ERROR)
     if has_glob:
         print("  Mode      : batch\n")
         runner = BatchRunner(pipeline, registry, verbose=verbose,
@@ -365,7 +377,8 @@ def _cmd_run(args, force_batch: bool = False):
         print(f"  {chr(0x2500)*76}")
 
     ex = Executor(registry=registry, verbose=verbose,
-                  plugin_loader=loader, pipeline_path=path)
+                  plugin_loader=loader, pipeline_path=path,
+                  profiler=Profiler() if profile else None)
     ex.context["vars"].update(variables)
 
     failure = None
@@ -383,6 +396,9 @@ def _cmd_run(args, force_batch: bool = False):
         _print_error(report.error)
     print()
     print(format_summary(report, Style()), end="")
+    if report.profile is not None:
+        print("\n  Profile")
+        print(format_table(report.profile), end="")
     _write_reports(args.report, [report], batch=False)
     _exit_unless_pass(exit_code([report.verdict]))
 

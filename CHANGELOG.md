@@ -5,6 +5,9 @@ Format: [Semantic Versioning](https://semver.org)
 
 ## [Unreleased] — 0.5.1
 
+### Added
+- **`pixlang run --profile` shows where a run spends time and memory.** After the summary it prints a row per source line that ran a command (step, line, command, calls, milliseconds, the image's shape, type and size, and how far the line pushed the process's peak memory), the total and the three slowest lines. JSON and text reports get a `profile` section only with the flag; without it every report is unchanged. The measurement is off by default and costs about 5 µs per command (two `getrusage` calls and a dictionary update; a loop of 40 000 tiny commands ran 0.5 s longer). `Executor(registry, profiler=Profiler())` and `RunReport.profile` give the same data to Python callers. See `docs/RESULTS.md`.
+
 ### Changed
 - **The `pixlang test` CSV report marks a cut-short run.** Every row ends in a new `complete` column, `false` when `--max-failures` stopped the run (the JSON had `summary.complete`, the text report an `INCOMPLETE` line, the CSV nothing).
 - **The live progress line of `pixlang test` fits the terminal it is drawn on.** Its width came from stdout, so with stdout redirected it assumed 80 columns and wrapped on a narrower stderr terminal.
