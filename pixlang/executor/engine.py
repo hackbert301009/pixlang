@@ -115,7 +115,7 @@ from pixlang.parser.errors import (
 )
 
 from .frames import OriginStack
-from .profile import Profiler
+from .profile import MIB, Profiler, peak_rss_bytes, size_text
 from .results import Check, Measurement, Result, RunReport, Verdict, verdict_of
 
 if TYPE_CHECKING:
@@ -736,9 +736,13 @@ class Executor:
         if self.verbose:
             img_raw, _ = unwrap(self.image) if self.image is not None else (None, {})
             shape_str  = str(getattr(img_raw, "shape", "—"))
+            depth_str  = str(getattr(img_raw, "dtype", "—"))
+            size_str   = size_text(img_raw.nbytes) if img_raw is not None else "—"
             args_str   = " ".join(short_repr(a) for a in resolved_args)
+            peak       = peak_rss_bytes()
+            peak_str   = "" if peak is None else f"  peak {peak / MIB:.0f} MB"
             print(f"  {'✓':2} {cmd.name:<24} {args_str:<20} "
-                  f"{shape_str:<18} {elapsed_ms:6.1f} ms")
+                  f"{shape_str:<18} {depth_str:<8} {size_str:>9} {elapsed_ms:6.1f} ms{peak_str}")
 
     @staticmethod
     def _words_at(info: Any, positional: List[str], index: int) -> Tuple[str, ...]:

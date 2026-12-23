@@ -111,6 +111,12 @@ class Profiler:
         return Profile(tuple(rows), self._peak_rss())
 
 
+def size_text(nbytes: int) -> str:
+    if nbytes < KIB:
+        return f"{nbytes} B"
+    return f"{nbytes / KIB:.1f} KB" if nbytes < MIB else f"{nbytes / MIB:.1f} MB"
+
+
 def _where(row: LineProfile) -> str:
     return str(row.line) if row.file is None else f"{Path(row.file).name}:{row.line}"
 

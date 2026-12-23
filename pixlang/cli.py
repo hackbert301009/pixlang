@@ -373,8 +373,8 @@ def _cmd_run(args, force_batch: bool = False):
 
     print("  Mode      : single\n")
     if verbose:
-        print(f"  {'CMD':<26}{'ARGS':<22}{'SHAPE':<18}{'TIME':>8}")
-        print(f"  {chr(0x2500)*76}")
+        print(f"  {'CMD':<26}{'ARGS':<22}{'SHAPE':<19}{'DEPTH':<9}{'IMAGE':>9}{'TIME':>9}  PEAK RSS")
+        print(f"  {chr(0x2500)*96}")
 
     ex = Executor(registry=registry, verbose=verbose,
                   plugin_loader=loader, pipeline_path=path,
