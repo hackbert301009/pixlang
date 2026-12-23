@@ -458,6 +458,10 @@ to rebuild them see `pixlang/editor/static/vendor/BUILD.md`.
 
 ---
 
+## VS Code Extension
+
+`editors/vscode/` holds an extension for `.pxl` files: highlighting of every command and keyword, hover help with the parameter docs, completion of command names and `name=` arguments, and problems from `pixlang lint --format json`. It has no dependencies and no build step. **It is not published to the Marketplace yet**; build a `.vsix` with `npx @vscode/vsce package` as described in [editors/vscode/README.md](editors/vscode/README.md). Its command data is generated from the registry (`python scripts/gen_vscode_extension.py`), and a test fails when the committed files are stale.
+
 ## Testing
 
 ```bash
