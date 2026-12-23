@@ -181,6 +181,9 @@ def main(argv=None):
     _add_var_option(lp)
     _add_plugin_options(lp)
     _add_input_var_option(lp)
+    lp.add_argument("--format", choices=("text", "json"), default="text",
+                    help="json prints {file, diagnostics: [{code, severity, message, line, col, "
+                         "file}]} on stdout, for editors (default: text)")
 
     wp = sub.add_parser("watch",    help="Re-run pipeline on file changes")
     _add_run_options(wp)
@@ -517,7 +520,13 @@ def _cmd_lint(args):
 
     S = Style()
     path     = _require_file(args.file)
-    pipeline = _parse_or_die(path)
+    as_json  = args.format == "json"
+    if as_json:
+        pipeline = _parse_for_json(path)
+        if isinstance(pipeline, list):
+            return _print_lint_json(path, pipeline)
+    else:
+        pipeline = _parse_or_die(path)
     cfg      = load_config(path.resolve())
     variables = _variables(cfg, args.var)
     # `pixlang test` sets this variable for every image, and the pipelines it
@@ -532,6 +541,9 @@ def _cmd_lint(args):
     linter   = Linter(registry, config_vars=variables,
                       untrusted_plugins=loader.skipped if loader is not None else ())
     diags    = linter.lint(pipeline, path=path)
+
+    if as_json:
+        return _print_lint_json(path, diags)
 
     if not diags:
         print(f"  {path.name}  ({linter.rule_count} rules checked)\n")
@@ -557,6 +569,34 @@ def _cmd_lint(args):
         sys.exit(1)
     else:
         print(f"{S.yellow}{summary}{S.reset}")
+
+
+def _parse_for_json(path: Path):
+    """The parsed pipeline, or a one-item diagnostic list when it does not parse."""
+    from pixlang import parse
+    from pixlang.linter.engine import Diagnostic, Severity
+    try:
+        source = path.read_text()
+    except OSError as e:
+        _error(f"Cannot read {path}: {e}", 1)
+    try:
+        return parse(source, filename=str(path))
+    except SyntaxError as e:
+        return [Diagnostic("PARSE", Severity.ERROR, getattr(e, "msg", None) or str(e),
+                           line=e.lineno or 1, col=e.offset or 0, file=e.filename or str(path))]
+    except RecursionError:
+        return [Diagnostic("PARSE", Severity.ERROR,
+                           "pipeline is nested too deeply (recursion limit reached)", line=1)]
+
+
+def _print_lint_json(path: Path, diags) -> None:
+    """Print the report; errors exit 1 like the text format."""
+    import json
+    print(json.dumps({"file": str(path), "diagnostics": [
+        {"code": d.code, "severity": d.severity.value, "message": d.message,
+         "line": d.line, "col": d.col, "file": d.file} for d in diags]}))
+    if any(d.severity.value == "error" for d in diags):
+        sys.exit(1)
 
 
 def _cmd_watch(args):

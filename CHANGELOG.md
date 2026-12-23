@@ -31,6 +31,7 @@ Format: [Semantic Versioning](https://semver.org)
 - Install hints are quoted (`pip install "flask>=3.0"` no longer writes a file called `=3.0`) and no longer point at a PyPI release that does not exist.
 
 ### Added
+- **`pixlang lint --format json`** prints `{file, diagnostics: [{code, severity, message, line, col, file}]}` on stdout for editors and scripts; a syntax error becomes a `PARSE` diagnostic. Exit status is as in the text format; the default output is unchanged.
 - `pixlang editor` warns on stderr when the workspace is the home directory or the filesystem root.
 - **`pixlang lint --input-var NAME`** (default `input`) names the variable `pixlang test` sets for each image. Lint treats it as defined, so a dataset pipeline that starts with `LOAD $input` no longer fails PX005. `run` still needs `--var input=...`.
 - **`pixlang test` summary.** The console report ends with the counts per folder (`pass/  5 images, 5 as expected`); the five slowest images and the total time are written to stderr (not into stdout or report files, which stay identical from run to run). `run_dataset` takes `clock=`; `ImageResult.seconds` and `DatasetResult.seconds` hold the durations; `pixlang.testing.format_timing` renders them.
