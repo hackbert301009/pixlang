@@ -1,0 +1,255 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "PixLang",
+  "scopeName": "source.pixlang",
+  "fileTypes": [
+    "pxl"
+  ],
+  "patterns": [
+    {
+      "include": "#line-continuation"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#variable"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#function-definition"
+    },
+    {
+      "include": "#declaration"
+    },
+    {
+      "include": "#control"
+    },
+    {
+      "include": "#module"
+    },
+    {
+      "include": "#statement"
+    },
+    {
+      "include": "#operator-word"
+    },
+    {
+      "include": "#command"
+    },
+    {
+      "include": "#other-command"
+    },
+    {
+      "include": "#function-call"
+    },
+    {
+      "include": "#named-argument"
+    },
+    {
+      "include": "#dtype"
+    },
+    {
+      "include": "#register"
+    },
+    {
+      "include": "#operator"
+    },
+    {
+      "include": "#punctuation"
+    },
+    {
+      "include": "#bare-word"
+    }
+  ],
+  "repository": {
+    "line-continuation": {
+      "match": "\\\\(?=[ \\t]*(#.*)?$)",
+      "name": "punctuation.separator.continuation.line.pixlang"
+    },
+    "comment": {
+      "begin": "#",
+      "end": "$",
+      "name": "comment.line.number-sign.pixlang",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.pixlang"
+        }
+      }
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"|$",
+      "name": "string.quoted.double.pixlang",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.pixlang"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.pixlang"
+        }
+      },
+      "patterns": [
+        {
+          "match": "\\\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|.)",
+          "name": "constant.character.escape.pixlang"
+        }
+      ]
+    },
+    "variable": {
+      "match": "(\\$)[A-Za-z_][A-Za-z0-9_]*",
+      "name": "variable.other.readwrite.pixlang",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.variable.pixlang"
+        }
+      }
+    },
+    "number": {
+      "patterns": [
+        {
+          "match": "(?<![\\w.)\\]])-?0[xX][0-9A-Fa-f_]+(?![\\w.])",
+          "name": "constant.numeric.hex.pixlang"
+        },
+        {
+          "match": "(?<![\\w.)\\]])-?0[bB][01_]+(?![\\w.])",
+          "name": "constant.numeric.binary.pixlang"
+        },
+        {
+          "match": "(?<![\\w.)\\]])-?(?:\\d+\\.\\d+(?:[eE][+-]?\\d+)?|\\.\\d+(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+)(?![\\w.])",
+          "name": "constant.numeric.float.pixlang"
+        },
+        {
+          "match": "(?<![\\w.)\\]])-?\\d+(?![\\w.])",
+          "name": "constant.numeric.integer.pixlang"
+        }
+      ]
+    },
+    "constant": {
+      "match": "\\b(false|true)\\b",
+      "name": "constant.language.pixlang"
+    },
+    "function-definition": {
+      "match": "\\b(FUNC)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.pixlang"
+        },
+        "2": {
+          "name": "entity.name.function.pixlang"
+        }
+      }
+    },
+    "declaration": {
+      "match": "\\b(SET|ALLOC|BUF|FOR|GLOBAL)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "include": "#control"
+            },
+            {
+              "include": "#module"
+            },
+            {
+              "include": "#statement"
+            }
+          ]
+        },
+        "2": {
+          "name": "variable.other.readwrite.pixlang"
+        }
+      }
+    },
+    "control": {
+      "match": "\\b(ROI_RESET|CONTINUE|ENDFUNC|REPEAT|RETURN|BREAK|ENDIF|FRAME|WHILE|ELIF|ELSE|FUNC|STEP|WITH|END|FOR|ROI|IF|TO)\\b",
+      "name": "keyword.control.pixlang"
+    },
+    "module": {
+      "match": "\\b(INCLUDE|EXPORT|GLOBAL|IMPORT|FROM|AS)\\b",
+      "name": "keyword.control.import.pixlang"
+    },
+    "statement": {
+      "match": "\\b(LOAD_GLOB|SAVE_EACH|MEASURE|VERDICT|ASSERT|ALLOC|CHECK|FREE|BUF|SET|USE)\\b",
+      "name": "keyword.other.pixlang"
+    },
+    "operator-word": {
+      "match": "\\b(and|not|or)\\b",
+      "name": "keyword.operator.logical.pixlang"
+    },
+    "command": {
+      "match": "\\b(CONNECTED_COMPONENTS|DRAW_BOUNDING_BOXES|ADAPTIVE_THRESHOLD|DETECTIONS_TO_VARS|FILTER_DETECTIONS|CLASSIFY_TO_VARS|WARP_PERSPECTIVE|DRAW_DETECTIONS|EXTRACT_CHANNEL|CALIBRATE_FROM|CROP_DETECTION|EXPORT_C_ARRAY|HISTOGRAM_SAVE|MERGE_CHANNELS|PIPELINE_STATS|RESIZE_PERCENT|THRESHOLD_OTSU|CONVERT_DEPTH|CONVERT_SCALE|DRAW_CONTOURS|EQUALIZE_HIST|FIND_CONTOURS|FIND_TEMPLATE|LINE_PROFILE|BITWISE_AND|BITWISE_NOT|BITWISE_XOR|MEDIAN_BLUR|SHIFT_RIGHT|BITWISE_OR|CHECKPOINT|DRAW_BLOBS|DROP_ALPHA|FIT_CIRCLE|PRINT_INFO|SHIFT_LEFT|SORT_BLOBS|ADD_ALPHA|AUTO_CROP|BIT_PLANE|CALIBRATE|CVT_COLOR|DRAW_TEXT|GRAYSCALE|LAPLACIAN|LOAD_GLOB|NORMALIZE|POSTERIZE|SAVE_EACH|THRESHOLD|BYTESWAP|FILTER2D|FIT_RECT|IN_RANGE|LOAD_RAW|ROTATE90|SAVE_RAW|ABSDIFF|CALIPER|COMPARE|HEATMAP|OVERLAY|SHARPEN|SWAP_RB|DILATE|DITHER|INVERT|RESIZE|ROTATE|BLEND|BLOBS|CANNY|CLAHE|ERODE|GAMMA|INFER|MORPH|SOBEL|STATS|BLUR|CROP|FLIP|LOAD|MASK|SAVE|LUT|PAD)\\b",
+      "name": "support.function.pixlang"
+    },
+    "other-command": {
+      "match": "\\b[A-Z][A-Z0-9_]+\\b(?=[ \\t]|$)",
+      "name": "entity.name.function.pixlang"
+    },
+    "function-call": {
+      "match": "(?<![\\w$])[A-Za-z_][A-Za-z0-9_]*(?=\\()",
+      "name": "entity.name.function.call.pixlang"
+    },
+    "named-argument": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?==(?!=))",
+      "name": "variable.parameter.pixlang"
+    },
+    "dtype": {
+      "match": "\\b(f32|f64|i16|i32|u16|u32|i8|u8)\\b",
+      "name": "storage.type.pixlang"
+    },
+    "register": {
+      "match": "(?<![\\w$])_(?!\\w)",
+      "name": "variable.language.pixlang"
+    },
+    "operator": {
+      "patterns": [
+        {
+          "match": "==|!=|<=|>=|<(?!<)|>(?!>)",
+          "name": "keyword.operator.comparison.pixlang"
+        },
+        {
+          "match": "&&|\\|\\||!",
+          "name": "keyword.operator.logical.pixlang"
+        },
+        {
+          "match": "<<|>>|&|\\||\\^|~",
+          "name": "keyword.operator.bitwise.pixlang"
+        },
+        {
+          "match": "//|[+\\-*/%]",
+          "name": "keyword.operator.arithmetic.pixlang"
+        },
+        {
+          "match": "=",
+          "name": "keyword.operator.assignment.pixlang"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "match": "[()\\[\\]]",
+          "name": "punctuation.section.brackets.pixlang"
+        },
+        {
+          "match": "[,:.]",
+          "name": "punctuation.separator.pixlang"
+        }
+      ]
+    },
+    "bare-word": {
+      "match": "[A-Za-z_][A-Za-z0-9_]*",
+      "name": "variable.other.bare.pixlang"
+    }
+  }
+}

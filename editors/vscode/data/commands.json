@@ -1,0 +1,2482 @@
+{
+  "keywords": [
+    "ALLOC",
+    "AS",
+    "ASSERT",
+    "BREAK",
+    "BUF",
+    "CHECK",
+    "CONTINUE",
+    "ELIF",
+    "ELSE",
+    "END",
+    "ENDFUNC",
+    "ENDIF",
+    "EXPORT",
+    "FOR",
+    "FRAME",
+    "FREE",
+    "FROM",
+    "FUNC",
+    "GLOBAL",
+    "IF",
+    "IMPORT",
+    "INCLUDE",
+    "LOAD_GLOB",
+    "MEASURE",
+    "REPEAT",
+    "RETURN",
+    "ROI",
+    "ROI_RESET",
+    "SAVE_EACH",
+    "SET",
+    "STEP",
+    "TO",
+    "USE",
+    "VERDICT",
+    "WHILE",
+    "WITH",
+    "and",
+    "false",
+    "not",
+    "or",
+    "true"
+  ],
+  "dtypes": [
+    "u8",
+    "i8",
+    "u16",
+    "i16",
+    "u32",
+    "i32",
+    "f32",
+    "f64"
+  ],
+  "commands": [
+    {
+      "name": "ABSDIFF",
+      "category": "Analysis",
+      "usage": "ABSDIFF <buffer:str>",
+      "summary": "per-pixel |image − buffer| (same size; channels/dtype matched).",
+      "params": [
+        {
+          "name": "buffer",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the buffer or checkpoint to subtract; it must have the image's width and height."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "ADAPTIVE_THRESHOLD",
+      "category": "Threshold",
+      "usage": "ADAPTIVE_THRESHOLD [block_size:int=11] [C:int=2]",
+      "summary": "local adaptive binarisation (block odd ≥ 3, output uint8).",
+      "params": [
+        {
+          "name": "block_size",
+          "type": "int",
+          "default": "11",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "side of the neighbourhood the local level is taken from; odd, 3 or more (even values round up)."
+        },
+        {
+          "name": "C",
+          "type": "int",
+          "default": "2",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "constant subtracted from the local weighted mean before comparing; a pixel is on when it is brighter than mean - C, so a larger C turns more pixels on."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "ADD_ALPHA",
+      "category": "Channels",
+      "usage": "ADD_ALPHA [value:float]",
+      "summary": "add an alpha channel (default fully opaque); gray → BGRA.",
+      "params": [
+        {
+          "name": "value",
+          "type": "float",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "opacity of the new alpha channel, from 0 (transparent) to the depth's maximum (255 for u8, 1.0 for float); leave out for fully opaque."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "AUTO_CROP",
+      "category": "Geometry",
+      "usage": "AUTO_CROP [padding:int=5]",
+      "summary": "automatically crop to the bounding box of non-zero content.",
+      "params": [
+        {
+          "name": "padding",
+          "type": "int",
+          "default": "5",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "margin kept around the bounding box of the non-zero content, limited by the image edges; 0 or more."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "BITWISE_AND",
+      "category": "Bitwise",
+      "usage": "BITWISE_AND <operand>",
+      "summary": "per-pixel bitwise AND with a buffer or an integer.",
+      "params": [
+        {
+          "name": "operand",
+          "type": "",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "integer constant (decimal, 0x hex or 0b binary) or the name of a buffer of the same size and dtype."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "BITWISE_NOT",
+      "category": "Bitwise",
+      "usage": "BITWISE_NOT",
+      "summary": "flip every bit of every channel (including alpha); integer images only.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "BITWISE_OR",
+      "category": "Bitwise",
+      "usage": "BITWISE_OR <operand>",
+      "summary": "per-pixel bitwise OR with a buffer or an integer.",
+      "params": [
+        {
+          "name": "operand",
+          "type": "",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "integer constant (decimal, 0x hex or 0b binary) or the name of a buffer of the same size and dtype."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "BITWISE_XOR",
+      "category": "Bitwise",
+      "usage": "BITWISE_XOR <operand>",
+      "summary": "per-pixel bitwise XOR with a buffer or an integer.",
+      "params": [
+        {
+          "name": "operand",
+          "type": "",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "integer constant (decimal, 0x hex or 0b binary) or the name of a buffer of the same size and dtype."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "BIT_PLANE",
+      "category": "Bitwise",
+      "usage": "BIT_PLANE <n:int>",
+      "summary": "extract bit n (0 = LSB) as a uint8 0/255 image (gray first).",
+      "params": [
+        {
+          "name": "n",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "bit to extract, 0 for the least significant, below the bit depth of the image."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "BLEND",
+      "category": "Composition",
+      "usage": "BLEND <checkpoint_name:str> [alpha:float=0.5] [mode:str=normal]",
+      "summary": "blend two images with a compositing mode.",
+      "params": [
+        {
+          "name": "checkpoint_name",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the checkpoint blended onto the current image."
+        },
+        {
+          "name": "alpha",
+          "type": "float",
+          "default": "0.5",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "weight of the checkpoint layer, 0 to 1; difference ignores it."
+        },
+        {
+          "name": "mode",
+          "type": "str",
+          "default": "\"normal\"",
+          "optional": true,
+          "choices": [
+            "normal",
+            "difference",
+            "multiply",
+            "screen",
+            "add",
+            "lighten",
+            "darken"
+          ],
+          "unit": "",
+          "doc": "compositing mode: normal, difference, multiply, screen, add, lighten or darken."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "BLOBS",
+      "category": "Analysis",
+      "usage": "BLOBS [min_area:int=0] [max_area:int=0] [polarity:str=bright] [connectivity:int=8]",
+      "summary": "measure the connected blobs of a binary mask.",
+      "params": [
+        {
+          "name": "min_area",
+          "type": "int",
+          "default": "0",
+          "optional": true,
+          "choices": [],
+          "unit": "px²",
+          "doc": "smaller blobs are dropped; 0 keeps all."
+        },
+        {
+          "name": "max_area",
+          "type": "int",
+          "default": "0",
+          "optional": true,
+          "choices": [],
+          "unit": "px²",
+          "doc": "larger blobs are dropped; 0 means no upper limit."
+        },
+        {
+          "name": "polarity",
+          "type": "str",
+          "default": "\"bright\"",
+          "optional": true,
+          "choices": [
+            "bright",
+            "dark"
+          ],
+          "unit": "",
+          "doc": "bright takes the non-zero pixels as foreground, dark the zero pixels."
+        },
+        {
+          "name": "connectivity",
+          "type": "int",
+          "default": "8",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "4 joins pixels only through their edges, 8 also through corners."
+        }
+      ],
+      "defines": [
+        "blobs_n",
+        "blobs_total_area",
+        "blobs_total_area_mm2"
+      ]
+    },
+    {
+      "name": "BLUR",
+      "category": "Filter",
+      "usage": "BLUR [ksize:int=5]",
+      "summary": "Gaussian blur with kernel size ksize×ksize (even sizes round up).",
+      "params": [
+        {
+          "name": "ksize",
+          "type": "int",
+          "default": "5",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "side of the square kernel; larger blurs more. Even values round up to odd."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "BYTESWAP",
+      "category": "Depth",
+      "usage": "BYTESWAP",
+      "summary": "swap the byte order of every pixel value (no-op for 8-bit).",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "CALIBRATE",
+      "category": "Metrology",
+      "usage": "CALIBRATE <mm_per_px:float>",
+      "summary": "set the scale: $mm_per_px and $px_per_mm.",
+      "params": [
+        {
+          "name": "mm_per_px",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "mm/px",
+          "doc": "size of one pixel; above 0."
+        }
+      ],
+      "defines": [
+        "mm_per_px",
+        "px_per_mm"
+      ]
+    },
+    {
+      "name": "CALIBRATE_FROM",
+      "category": "Metrology",
+      "usage": "CALIBRATE_FROM <x1:float> <y1:float> <x2:float> <y2:float> <known_mm:float>",
+      "summary": "set the scale from two points a known distance apart.",
+      "params": [
+        {
+          "name": "x1",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "first point, x."
+        },
+        {
+          "name": "y1",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "first point, y."
+        },
+        {
+          "name": "x2",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "second point, x."
+        },
+        {
+          "name": "y2",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "second point, y."
+        },
+        {
+          "name": "known_mm",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "mm",
+          "doc": "real distance between the two points; above 0."
+        }
+      ],
+      "defines": [
+        "mm_per_px",
+        "px_per_mm"
+      ]
+    },
+    {
+      "name": "CALIPER",
+      "category": "Metrology",
+      "usage": "CALIPER <x:int> <y:int> <w:int> <h:int> [direction:str=h] [polarity:str=any] [threshold:float=20.0] [sigma:float=1.0] [min_edges:int=1] [edges:str=strongest]",
+      "summary": "sub-pixel edge positions in a rectangle.",
+      "params": [
+        {
+          "name": "x",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "left edge of the search rectangle."
+        },
+        {
+          "name": "y",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "top edge of the search rectangle."
+        },
+        {
+          "name": "w",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "width of the search rectangle."
+        },
+        {
+          "name": "h",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "height of the search rectangle."
+        },
+        {
+          "name": "direction",
+          "type": "str",
+          "default": "\"h\"",
+          "optional": true,
+          "choices": [
+            "h",
+            "v"
+          ],
+          "unit": "",
+          "doc": "h scans left to right, v top to bottom; the rectangle is averaged across it."
+        },
+        {
+          "name": "polarity",
+          "type": "str",
+          "default": "\"any\"",
+          "optional": true,
+          "choices": [
+            "any",
+            "dark_to_bright",
+            "bright_to_dark"
+          ],
+          "unit": "",
+          "doc": "which edges count along the scan: dark to bright, bright to dark, or any."
+        },
+        {
+          "name": "threshold",
+          "type": "float",
+          "default": "20.0",
+          "optional": true,
+          "choices": [],
+          "unit": "gray/px",
+          "doc": "smallest gradient that counts as an edge, on the 0-255 scale whatever the image depth."
+        },
+        {
+          "name": "sigma",
+          "type": "float",
+          "default": "1.0",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "width of the Gaussian smoothing before edges are searched; larger suppresses noise but blurs close edges."
+        },
+        {
+          "name": "min_edges",
+          "type": "int",
+          "default": "1",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "fewer edges than this is an error; 0 never fails, test $cal_n instead."
+        },
+        {
+          "name": "edges",
+          "type": "str",
+          "default": "\"strongest\"",
+          "optional": true,
+          "choices": [
+            "strongest",
+            "outer",
+            "first",
+            "last"
+          ],
+          "unit": "",
+          "doc": "which two edges become cal_pos1 and cal_pos2."
+        }
+      ],
+      "defines": [
+        "cal_n",
+        "cal_pos1",
+        "cal_pos2",
+        "cal_dist",
+        "cal_dist_mm",
+        "cal_score1",
+        "cal_score2",
+        "cal_x1",
+        "cal_y1",
+        "cal_x2",
+        "cal_y2"
+      ]
+    },
+    {
+      "name": "CANNY",
+      "category": "Filter",
+      "usage": "CANNY [low:int=50] [high:int=150]",
+      "summary": "Canny edge detector (thresholds in 8-bit units, output uint8).",
+      "params": [
+        {
+          "name": "low",
+          "type": "int",
+          "default": "50",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "lower hysteresis threshold, in 8-bit units, not above high; weaker edges are kept only when they touch a strong one."
+        },
+        {
+          "name": "high",
+          "type": "int",
+          "default": "150",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "upper hysteresis threshold, in 8-bit units; edges stronger than this always count."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CHECKPOINT",
+      "category": "Composition",
+      "usage": "CHECKPOINT [name:str=default]",
+      "summary": "save a named snapshot of the current image state.",
+      "params": [
+        {
+          "name": "name",
+          "type": "str",
+          "default": "\"default\"",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "name the snapshot is stored under; saving again under the same name replaces it."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CLAHE",
+      "category": "Color",
+      "usage": "CLAHE [clip:float=2.0] [tile:int=8]",
+      "summary": "contrast-limited adaptive histogram equalisation.",
+      "params": [
+        {
+          "name": "clip",
+          "type": "float",
+          "default": "2.0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "contrast limit per tile; above 0, higher values give stronger local contrast and more noise."
+        },
+        {
+          "name": "tile",
+          "type": "int",
+          "default": "8",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "the image is divided into tile x tile regions that are equalised separately; 1 or more."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CLASSIFY_TO_VARS",
+      "category": "ML",
+      "usage": "CLASSIFY_TO_VARS [prefix:str=cls]",
+      "summary": "store the best classes of a classifier model in variables.",
+      "params": [
+        {
+          "name": "prefix",
+          "type": "str",
+          "default": "\"cls\"",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "start of every variable name written: cls gives cls_label, cls_conf, cls_index and cls_1_label ... cls_3_index."
+        }
+      ],
+      "defines": [
+        "{prefix}_label",
+        "{prefix}_conf",
+        "{prefix}_index",
+        "{prefix}_1_label",
+        "{prefix}_1_conf",
+        "{prefix}_1_index",
+        "{prefix}_2_label",
+        "{prefix}_2_conf",
+        "{prefix}_2_index",
+        "{prefix}_3_label",
+        "{prefix}_3_conf",
+        "{prefix}_3_index"
+      ]
+    },
+    {
+      "name": "COMPARE",
+      "category": "Analysis",
+      "usage": "COMPARE [checkpoint_name:str=default]",
+      "summary": "compute diff metrics vs a named checkpoint.",
+      "params": [
+        {
+          "name": "checkpoint_name",
+          "type": "str",
+          "default": "\"default\"",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the checkpoint the current image is compared with."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CONNECTED_COMPONENTS",
+      "category": "Analysis",
+      "usage": "CONNECTED_COMPONENTS [connectivity:int=8]",
+      "summary": "label blobs of non-zero pixels.",
+      "params": [
+        {
+          "name": "connectivity",
+          "type": "int",
+          "default": "8",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "4 or 8: whether pixels that touch only at a corner belong to the same component (8) or not (4)."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CONVERT_DEPTH",
+      "category": "Depth",
+      "usage": "CONVERT_DEPTH <depth:str> [scale:float]",
+      "summary": "change the pixel depth.",
+      "params": [
+        {
+          "name": "depth",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [
+            "u8",
+            "uint8",
+            "8u",
+            "u16",
+            "uint16",
+            "16u",
+            "f32",
+            "float32",
+            "32f",
+            "float",
+            "f64",
+            "float64",
+            "64f",
+            "double"
+          ],
+          "unit": "",
+          "doc": "target depth: u8, u16, f32 or f64."
+        },
+        {
+          "name": "scale",
+          "type": "float",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "multiplier applied to the values instead of the default range mapping; the result is saturated to the new depth."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CONVERT_SCALE",
+      "category": "Depth",
+      "usage": "CONVERT_SCALE <alpha:float> [beta:float=0.0]",
+      "summary": "out = saturate(in × alpha + beta), same depth.",
+      "params": [
+        {
+          "name": "alpha",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "multiplier of every value."
+        },
+        {
+          "name": "beta",
+          "type": "float",
+          "default": "0.0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "offset added after the multiplication; the result is saturated to the depth."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CROP",
+      "category": "Geometry",
+      "usage": "CROP <x:int> <y:int> <w:int> <h:int>",
+      "summary": "crops the part of a rectangle that lies inside the image.",
+      "params": [
+        {
+          "name": "x",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "left edge of the rectangle; the part left of the image is cut off."
+        },
+        {
+          "name": "y",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "top edge of the rectangle; the part above the image is cut off."
+        },
+        {
+          "name": "w",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "width of the rectangle; must be above 0, the part right of the image is cut off."
+        },
+        {
+          "name": "h",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "height of the rectangle; must be above 0, the part below the image is cut off."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CROP_DETECTION",
+      "category": "ML",
+      "usage": "CROP_DETECTION [index:int=0] [padding:int=0]",
+      "summary": "crop to the index-th most confident detection (0 is the best), grown by padding pixels.",
+      "params": [
+        {
+          "name": "index",
+          "type": "int",
+          "default": "0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "which detection to crop to, most confident first: 0 is the best."
+        },
+        {
+          "name": "padding",
+          "type": "int",
+          "default": "0",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "margin added around the box, limited by the image edges; 0 or more."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "CVT_COLOR",
+      "category": "Color",
+      "usage": "CVT_COLOR <space:str>",
+      "summary": "convert colour space.",
+      "params": [
+        {
+          "name": "space",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [
+            "hsv",
+            "lab",
+            "ycrcb",
+            "rgb",
+            "bgr",
+            "gray"
+          ],
+          "unit": "",
+          "doc": "target colour space: hsv, lab, ycrcb, rgb, bgr or gray."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "DETECTIONS_TO_VARS",
+      "category": "ML",
+      "usage": "DETECTIONS_TO_VARS [prefix:str=det]",
+      "summary": "store the count and the best detection in variables.",
+      "params": [
+        {
+          "name": "prefix",
+          "type": "str",
+          "default": "\"det\"",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "start of every variable name written: det gives det_count, det_best_conf, det_best_label and det_best_x/y/w/h."
+        }
+      ],
+      "defines": [
+        "{prefix}_count",
+        "{prefix}_best_conf",
+        "{prefix}_best_label",
+        "{prefix}_best_x",
+        "{prefix}_best_y",
+        "{prefix}_best_w",
+        "{prefix}_best_h"
+      ]
+    },
+    {
+      "name": "DILATE",
+      "category": "Morphology",
+      "usage": "DILATE [ksize:int=3] [iterations:int=1]",
+      "summary": "morphological dilation (ksize ≥ 1, iterations ≥ 1).",
+      "params": [
+        {
+          "name": "ksize",
+          "type": "int",
+          "default": "3",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "side of the square structuring element; 1 or more."
+        },
+        {
+          "name": "iterations",
+          "type": "int",
+          "default": "1",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "how often the dilation is applied; 1 or more."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "DITHER",
+      "category": "LUT",
+      "usage": "DITHER [levels:int=2]",
+      "summary": "Floyd–Steinberg error diffusion (default 2 levels = 1-bit).",
+      "params": [
+        {
+          "name": "levels",
+          "type": "int",
+          "default": "2",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "number of values each channel is reduced to, 2 to 65536; 2 gives black and white."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "DRAW_BLOBS",
+      "category": "Annotation",
+      "usage": "DRAW_BLOBS [thickness:int=2] [numbers:bool=True]",
+      "summary": "outline each blob of the image in its own colour, numbered by index.",
+      "params": [
+        {
+          "name": "thickness",
+          "type": "int",
+          "default": "2",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "line width of the outlines; 1 or more."
+        },
+        {
+          "name": "numbers",
+          "type": "bool",
+          "default": "True",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "true writes each blob's index next to its outline, false draws outlines only."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "DRAW_BOUNDING_BOXES",
+      "category": "Annotation",
+      "usage": "DRAW_BOUNDING_BOXES",
+      "summary": "draws green boxes around detected contours.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "DRAW_CONTOURS",
+      "category": "Annotation",
+      "usage": "DRAW_CONTOURS",
+      "summary": "draws all contours in magenta.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "DRAW_DETECTIONS",
+      "category": "ML",
+      "usage": "DRAW_DETECTIONS [thickness:int=2] [min_conf:float=0.0]",
+      "summary": "draw every detection's box and a \"label 0.87\" chip, one colour per class.",
+      "params": [
+        {
+          "name": "thickness",
+          "type": "int",
+          "default": "2",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "line width of the boxes; 1 or more."
+        },
+        {
+          "name": "min_conf",
+          "type": "float",
+          "default": "0.0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "detections below this confidence (0 to 1) are not drawn."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "DRAW_TEXT",
+      "category": "Annotation",
+      "usage": "DRAW_TEXT <text:str> [x:int=10] [y:int=30] [scale:float=1.0] [r_col:int=255] [g_col:int=255] [b_col:int=255] [thickness:int=2] [font:str=simplex]",
+      "summary": "draw a text string on the image.",
+      "params": [
+        {
+          "name": "text",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "the string to draw."
+        },
+        {
+          "name": "x",
+          "type": "int",
+          "default": "10",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "left edge of the text."
+        },
+        {
+          "name": "y",
+          "type": "int",
+          "default": "30",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "baseline of the text: the letters are drawn above this row, descenders below it."
+        },
+        {
+          "name": "scale",
+          "type": "float",
+          "default": "1.0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "font size factor; 1 gives capital letters about 21 px tall in the default font."
+        },
+        {
+          "name": "r_col",
+          "type": "int",
+          "default": "255",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "red part of the colour, 0 to 255 (scaled for 16-bit and float images)."
+        },
+        {
+          "name": "g_col",
+          "type": "int",
+          "default": "255",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "green part of the colour, 0 to 255."
+        },
+        {
+          "name": "b_col",
+          "type": "int",
+          "default": "255",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "blue part of the colour, 0 to 255."
+        },
+        {
+          "name": "thickness",
+          "type": "int",
+          "default": "2",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "stroke width; 1 or more."
+        },
+        {
+          "name": "font",
+          "type": "str",
+          "default": "\"simplex\"",
+          "optional": true,
+          "choices": [
+            "simplex",
+            "plain",
+            "duplex",
+            "complex",
+            "triplex",
+            "small",
+            "script"
+          ],
+          "unit": "",
+          "doc": "font face: simplex, plain, duplex, complex, triplex, small or script."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "DROP_ALPHA",
+      "category": "Channels",
+      "usage": "DROP_ALPHA",
+      "summary": "remove the alpha channel (BGRA → BGR); no-op otherwise.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "EQUALIZE_HIST",
+      "category": "Color",
+      "usage": "EQUALIZE_HIST",
+      "summary": "histogram equalisation for contrast enhancement (output uint8 gray).",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "ERODE",
+      "category": "Morphology",
+      "usage": "ERODE [ksize:int=3] [iterations:int=1]",
+      "summary": "morphological erosion (ksize ≥ 1, iterations ≥ 1).",
+      "params": [
+        {
+          "name": "ksize",
+          "type": "int",
+          "default": "3",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "side of the square structuring element; 1 or more."
+        },
+        {
+          "name": "iterations",
+          "type": "int",
+          "default": "1",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "how often the erosion is applied; 1 or more."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "EXPORT_C_ARRAY",
+      "category": "Raw",
+      "usage": "EXPORT_C_ARRAY <path:str> <name:str> [fmt:str]",
+      "summary": "write a C header for microcontrollers.",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "header file to write; missing folders are created."
+        },
+        {
+          "name": "name",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the C array; the defines carry it in upper case (NAME_WIDTH, ...). Must be a C identifier."
+        },
+        {
+          "name": "fmt",
+          "type": "str",
+          "default": null,
+          "optional": true,
+          "choices": [
+            "gray8",
+            "rgb565",
+            "rgb888",
+            "bgr888",
+            "rgba8888"
+          ],
+          "unit": "",
+          "doc": "pixel format: gray8, rgb565, rgb888, bgr888 or rgba8888; gray8 for a one-channel image, else rgb565."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "EXTRACT_CHANNEL",
+      "category": "Channels",
+      "usage": "EXTRACT_CHANNEL <n:int>",
+      "summary": "keep channel n (0=B, 1=G, 2=R, 3=A) as a gray image.",
+      "params": [
+        {
+          "name": "n",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "channel to keep: 0 blue, 1 green, 2 red, 3 alpha; a gray image has only 0."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "FILTER2D",
+      "category": "Filter",
+      "usage": "FILTER2D <kernel:str> [normalize:bool=False]",
+      "summary": "convolve with a square kernel.",
+      "params": [
+        {
+          "name": "kernel",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "the kernel values row by row, separated by spaces, commas or semicolons; a square count (9, 25, ...)."
+        },
+        {
+          "name": "normalize",
+          "type": "bool",
+          "default": "False",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "divide the kernel by its sum, so the overall brightness stays."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "FILTER_DETECTIONS",
+      "category": "ML",
+      "usage": "FILTER_DETECTIONS <label:str> [min_conf:float=0.0]",
+      "summary": "keep detections of one label or class id (\"*\" for any) above min_conf.",
+      "params": [
+        {
+          "name": "label",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "label text or class number to keep; * keeps every class."
+        },
+        {
+          "name": "min_conf",
+          "type": "float",
+          "default": "0.0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "detections below this confidence (0 to 1) are dropped."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "FIND_CONTOURS",
+      "category": "Analysis",
+      "usage": "FIND_CONTOURS",
+      "summary": "detects contours; stores them in pipeline context.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "FIND_TEMPLATE",
+      "category": "Metrology",
+      "usage": "FIND_TEMPLATE <path:str> [min_score:float=0.8] [search_x:int] [search_y:int] [search_w:int] [search_h:int]",
+      "summary": "locate a template image (translation only).",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "template image file to look for."
+        },
+        {
+          "name": "min_score",
+          "type": "float",
+          "default": "0.8",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "lowest correlation, -1 to 1, that counts as found; $tpl_found is 1 at or above it."
+        },
+        {
+          "name": "search_x",
+          "type": "int",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "left edge of the search rectangle; give all four search values or none."
+        },
+        {
+          "name": "search_y",
+          "type": "int",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "top edge of the search rectangle."
+        },
+        {
+          "name": "search_w",
+          "type": "int",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "width of the search rectangle."
+        },
+        {
+          "name": "search_h",
+          "type": "int",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "height of the search rectangle."
+        }
+      ],
+      "defines": [
+        "tpl_found",
+        "tpl_score",
+        "tpl_x",
+        "tpl_y",
+        "tpl_cx",
+        "tpl_cy"
+      ]
+    },
+    {
+      "name": "FIT_CIRCLE",
+      "category": "Metrology",
+      "usage": "FIT_CIRCLE",
+      "summary": "least-squares circle through the outline of the largest foreground blob.",
+      "params": [],
+      "defines": [
+        "circle_cx",
+        "circle_cy",
+        "circle_r",
+        "circle_err"
+      ]
+    },
+    {
+      "name": "FIT_RECT",
+      "category": "Metrology",
+      "usage": "FIT_RECT",
+      "summary": "minimum-area rectangle around the largest foreground blob.",
+      "params": [],
+      "defines": [
+        "rect_cx",
+        "rect_cy",
+        "rect_w",
+        "rect_h",
+        "rect_angle"
+      ]
+    },
+    {
+      "name": "FLIP",
+      "category": "Geometry",
+      "usage": "FLIP <axis:int>",
+      "summary": "mirror the image: 0 top to bottom, 1 left to right, -1 both.",
+      "params": [
+        {
+          "name": "axis",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "0 flips top to bottom, 1 left to right, -1 both."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "GAMMA",
+      "category": "LUT",
+      "usage": "GAMMA <g:float>",
+      "summary": "gamma correction out = max·(in/max)^(1/g); g > 1 brightens.",
+      "params": [
+        {
+          "name": "g",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "gamma, above 0; above 1 brightens, below 1 darkens."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "GRAYSCALE",
+      "category": "Color",
+      "usage": "GRAYSCALE",
+      "summary": "converts to single-channel grayscale.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "HEATMAP",
+      "category": "Color",
+      "usage": "HEATMAP [colormap:str=inferno]",
+      "summary": "apply a false-color heatmap to a grayscale image.",
+      "params": [
+        {
+          "name": "colormap",
+          "type": "str",
+          "default": "\"inferno\"",
+          "optional": true,
+          "choices": [
+            "jet",
+            "inferno",
+            "plasma",
+            "hot",
+            "cool",
+            "rainbow",
+            "viridis",
+            "bone"
+          ],
+          "unit": "",
+          "doc": "colour map: jet, inferno, plasma, hot, cool, rainbow, viridis or bone."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "HISTOGRAM_SAVE",
+      "category": "I/O",
+      "usage": "HISTOGRAM_SAVE [path:str=histogram.png]",
+      "summary": "save a histogram plot of the current image.",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": "\"histogram.png\"",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "PNG file to write; missing folders are created."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "INFER",
+      "category": "ML",
+      "usage": "INFER <model:str> [conf:float=0.25] [iou:float=0.45] [labels:str]",
+      "summary": "run an ONNX detector or classifier; boxes go to the image's detections.",
+      "params": [
+        {
+          "name": "model",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "path of the .onnx model."
+        },
+        {
+          "name": "conf",
+          "type": "float",
+          "default": "0.25",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "smallest confidence of a detection that is kept, 0 to 1."
+        },
+        {
+          "name": "iou",
+          "type": "float",
+          "default": "0.45",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "boxes of one class that overlap a better one by more than this fraction (0 to 1) are dropped."
+        },
+        {
+          "name": "labels",
+          "type": "str",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "text file with one class name per line, in class order; without it an 80-class model uses the COCO names, else class_<id>."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "INVERT",
+      "category": "Color",
+      "usage": "INVERT",
+      "summary": "invert colour values (max - x); alpha is left untouched.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "IN_RANGE",
+      "category": "Threshold",
+      "usage": "IN_RANGE <l1:float> <l2:float> [l3:float] [h1:float] [h2:float] [h3:float]",
+      "summary": "uint8 mask of pixels inside [low, high] per channel.",
+      "params": [
+        {
+          "name": "l1",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "lower bound of the first channel (the only one for a gray image)."
+        },
+        {
+          "name": "l2",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "upper bound for a gray image, lower bound of the second channel for three channels."
+        },
+        {
+          "name": "l3",
+          "type": "float",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "lower bound of the third channel; leave out for a gray image."
+        },
+        {
+          "name": "h1",
+          "type": "float",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "upper bound of the first channel; leave out for a gray image."
+        },
+        {
+          "name": "h2",
+          "type": "float",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "upper bound of the second channel; leave out for a gray image."
+        },
+        {
+          "name": "h3",
+          "type": "float",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "upper bound of the third channel; leave out for a gray image."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "LAPLACIAN",
+      "category": "Filter",
+      "usage": "LAPLACIAN [ksize:int=1]",
+      "summary": "Laplacian of the gray image (|result|, uint8 for int input).",
+      "params": [
+        {
+          "name": "ksize",
+          "type": "int",
+          "default": "1",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "size of the Laplacian kernel: 1, 3, 5 or 7."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "LINE_PROFILE",
+      "category": "Metrology",
+      "usage": "LINE_PROFILE <x1:float> <y1:float> <x2:float> <y2:float> [width:int=1]",
+      "summary": "intensity along a line (bilinear, averaged over width px).",
+      "params": [
+        {
+          "name": "x1",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "start of the line, x."
+        },
+        {
+          "name": "y1",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "start of the line, y."
+        },
+        {
+          "name": "x2",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "end of the line, x."
+        },
+        {
+          "name": "y2",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "end of the line, y."
+        },
+        {
+          "name": "width",
+          "type": "int",
+          "default": "1",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "number of pixels averaged across the line; 1 or more."
+        }
+      ],
+      "defines": [
+        "profile_len",
+        "profile_min",
+        "profile_max",
+        "profile_mean"
+      ]
+    },
+    {
+      "name": "LOAD",
+      "category": "I/O",
+      "usage": "LOAD <path:str>",
+      "summary": "loads image from disk (any depth, keeps alpha).",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "image file to read (any depth, alpha is kept)."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "LOAD_GLOB",
+      "category": "I/O",
+      "usage": "LOAD_GLOB <pattern:str>",
+      "summary": "load all files matching a glob pattern.",
+      "params": [
+        {
+          "name": "pattern",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "glob pattern for the files, relative to the pipeline file; ** matches folders."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "LOAD_RAW",
+      "category": "Raw",
+      "usage": "LOAD_RAW <path:str> <w:int> <h:int> [fmt:str=rgb888] [endian:str=le]",
+      "summary": "read a headerless dump.",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "headerless pixel dump to read."
+        },
+        {
+          "name": "w",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "width of the image in pixels."
+        },
+        {
+          "name": "h",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "height of the image in pixels."
+        },
+        {
+          "name": "fmt",
+          "type": "str",
+          "default": "\"rgb888\"",
+          "optional": true,
+          "choices": [
+            "gray8",
+            "rgb565",
+            "rgb888",
+            "bgr888",
+            "rgba8888"
+          ],
+          "unit": "",
+          "doc": "pixel format: gray8, rgb565, rgb888, bgr888 or rgba8888; the file size must be w x h x bytes per pixel."
+        },
+        {
+          "name": "endian",
+          "type": "str",
+          "default": "\"le\"",
+          "optional": true,
+          "choices": [
+            "le",
+            "be"
+          ],
+          "unit": "",
+          "doc": "byte order, le or be; only rgb565 depends on it."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "LUT",
+      "category": "LUT",
+      "usage": "LUT <path:str>",
+      "summary": "map pixel values through a NumPy lookup table.",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": ".npy lookup table: 256 entries for uint8, 65536 for uint16, optionally with a trailing channel axis."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "MASK",
+      "category": "Bitwise",
+      "usage": "MASK <buffer:str>",
+      "summary": "keep pixels where the buffer is non-zero, zero elsewhere.",
+      "params": [
+        {
+          "name": "buffer",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the mask buffer; pixels where it is 0 become 0. It must have the image's width and height."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "MEDIAN_BLUR",
+      "category": "Filter",
+      "usage": "MEDIAN_BLUR [ksize:int=5]",
+      "summary": "salt-and-pepper noise removal (even sizes round up).",
+      "params": [
+        {
+          "name": "ksize",
+          "type": "int",
+          "default": "5",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "side of the square window; larger removes bigger specks. Even values round up to odd."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "MERGE_CHANNELS",
+      "category": "Channels",
+      "usage": "MERGE_CHANNELS <b:str> <g:str> <r:str> [a:str]",
+      "summary": "build a BGR(A) image from named gray buffers.",
+      "params": [
+        {
+          "name": "b",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the gray buffer used as the blue channel."
+        },
+        {
+          "name": "g",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the gray buffer used as the green channel."
+        },
+        {
+          "name": "r",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the gray buffer used as the red channel."
+        },
+        {
+          "name": "a",
+          "type": "str",
+          "default": null,
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the gray buffer used as the alpha channel; leave out for a BGR image. All buffers need the same size and dtype."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "MORPH",
+      "category": "Morphology",
+      "usage": "MORPH <op:str> [k:int=3] [shape:str=rect]",
+      "summary": "morphology.",
+      "params": [
+        {
+          "name": "op",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [
+            "open",
+            "close",
+            "gradient",
+            "tophat",
+            "blackhat"
+          ],
+          "unit": "",
+          "doc": "which morphological operation to apply."
+        },
+        {
+          "name": "k",
+          "type": "int",
+          "default": "3",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "side of the structuring element; 1 or more."
+        },
+        {
+          "name": "shape",
+          "type": "str",
+          "default": "\"rect\"",
+          "optional": true,
+          "choices": [
+            "rect",
+            "ellipse",
+            "cross"
+          ],
+          "unit": "",
+          "doc": "shape of the structuring element."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "NORMALIZE",
+      "category": "Color",
+      "usage": "NORMALIZE",
+      "summary": "stretch values to the full range (uint8 0-255, uint16 0-65535, float 0-1).",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "OVERLAY",
+      "category": "Composition",
+      "usage": "OVERLAY [name:str=default] [alpha:float=0.5]",
+      "summary": "blend a saved checkpoint onto the current image.",
+      "params": [
+        {
+          "name": "name",
+          "type": "str",
+          "default": "\"default\"",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "name of the checkpoint blended onto the current image."
+        },
+        {
+          "name": "alpha",
+          "type": "float",
+          "default": "0.5",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "weight of the checkpoint layer, 0 to 1; 0.5 mixes both equally."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "PAD",
+      "category": "Geometry",
+      "usage": "PAD <top:int> <bottom:int> <left:int> <right:int> [mode:str=constant] [value:float=0]",
+      "summary": "add a border.",
+      "params": [
+        {
+          "name": "top",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "rows added above."
+        },
+        {
+          "name": "bottom",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "rows added below."
+        },
+        {
+          "name": "left",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "columns added on the left."
+        },
+        {
+          "name": "right",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "columns added on the right."
+        },
+        {
+          "name": "mode",
+          "type": "str",
+          "default": "\"constant\"",
+          "optional": true,
+          "choices": [
+            "constant",
+            "reflect",
+            "reflect101",
+            "replicate",
+            "wrap"
+          ],
+          "unit": "",
+          "doc": "how the border is filled; constant uses value."
+        },
+        {
+          "name": "value",
+          "type": "float",
+          "default": "0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "fill value for mode constant, in the image's own units."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "PIPELINE_STATS",
+      "category": "Analysis",
+      "usage": "PIPELINE_STATS",
+      "summary": "print execution statistics to stdout.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "POSTERIZE",
+      "category": "LUT",
+      "usage": "POSTERIZE <bits:int>",
+      "summary": "keep only the top *bits* bits of each channel.",
+      "params": [
+        {
+          "name": "bits",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "number of most significant bits kept per channel, 1 up to the bit depth of the image."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "PRINT_INFO",
+      "category": "Analysis",
+      "usage": "PRINT_INFO",
+      "summary": "prints image shape and dtype to stdout.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "RESIZE",
+      "category": "Geometry",
+      "usage": "RESIZE <width:int> <height:int>",
+      "summary": "resize to width × height pixels (both > 0).",
+      "params": [
+        {
+          "name": "width",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "new width; must be above 0."
+        },
+        {
+          "name": "height",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "new height; must be above 0."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "RESIZE_PERCENT",
+      "category": "Geometry",
+      "usage": "RESIZE_PERCENT <pct:float>",
+      "summary": "resize to a percentage of current dimensions.",
+      "params": [
+        {
+          "name": "pct",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "%",
+          "doc": "new size as a percentage of the current size; above 0, 50 halves and 200 doubles it."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "ROTATE",
+      "category": "Geometry",
+      "usage": "ROTATE <angle:float> [mode:str=crop]",
+      "summary": "rotate counter-clockwise by angle degrees.",
+      "params": [
+        {
+          "name": "angle",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "deg",
+          "doc": "counter-clockwise rotation about the image centre."
+        },
+        {
+          "name": "mode",
+          "type": "str",
+          "default": "\"crop\"",
+          "optional": true,
+          "choices": [
+            "crop",
+            "expand"
+          ],
+          "unit": "",
+          "doc": "crop keeps the canvas size and cuts off the corners, expand grows the canvas to fit."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "ROTATE90",
+      "category": "Geometry",
+      "usage": "ROTATE90 [k:int=1]",
+      "summary": "rotate k × 90° counter-clockwise, losslessly (negative k = clockwise).",
+      "params": [
+        {
+          "name": "k",
+          "type": "int",
+          "default": "1",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "number of quarter turns counter-clockwise; negative values turn clockwise."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "SAVE",
+      "category": "I/O",
+      "usage": "SAVE <path:str>",
+      "summary": "writes current image to disk (creates parent dirs).",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "output file; the extension picks the format, missing folders are created."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "SAVE_EACH",
+      "category": "I/O",
+      "usage": "SAVE_EACH <template:str>",
+      "summary": "save each batch image with template name.",
+      "params": [
+        {
+          "name": "template",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "output path with {name}, {stem}, {ext}, {index}, {index1}, {dir}, {parent}, {path}, {hash} or {variable} placeholders."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "SAVE_RAW",
+      "category": "Raw",
+      "usage": "SAVE_RAW <path:str> [fmt:str=rgb888] [endian:str=le]",
+      "summary": "headerless dump.",
+      "params": [
+        {
+          "name": "path",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "file to write; missing folders are created."
+        },
+        {
+          "name": "fmt",
+          "type": "str",
+          "default": "\"rgb888\"",
+          "optional": true,
+          "choices": [
+            "gray8",
+            "rgb565",
+            "rgb888",
+            "bgr888",
+            "rgba8888"
+          ],
+          "unit": "",
+          "doc": "pixel format: gray8, rgb565, rgb888, bgr888 or rgba8888."
+        },
+        {
+          "name": "endian",
+          "type": "str",
+          "default": "\"le\"",
+          "optional": true,
+          "choices": [
+            "le",
+            "be"
+          ],
+          "unit": "",
+          "doc": "byte order, le or be; only rgb565 depends on it."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "SHARPEN",
+      "category": "Filter",
+      "usage": "SHARPEN",
+      "summary": "unsharp mask sharpening.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "SHIFT_LEFT",
+      "category": "Bitwise",
+      "usage": "SHIFT_LEFT <n:int>",
+      "summary": "shift pixel bits left by n (bits shifted out are lost).",
+      "params": [
+        {
+          "name": "n",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "number of bits to shift by, 0 up to the bit depth minus 1."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "SHIFT_RIGHT",
+      "category": "Bitwise",
+      "usage": "SHIFT_RIGHT <n:int>",
+      "summary": "shift pixel bits right by n (logical for unsigned).",
+      "params": [
+        {
+          "name": "n",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "number of bits to shift by, 0 up to the bit depth minus 1."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "SOBEL",
+      "category": "Filter",
+      "usage": "SOBEL [dx:int=1] [dy:int=0] [ksize:int=3]",
+      "summary": "Sobel derivative of the gray image (|result|, uint8 for int input).",
+      "params": [
+        {
+          "name": "dx",
+          "type": "int",
+          "default": "1",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "order of the derivative along x; below ksize (at most 2 for ksize 1 and 3)."
+        },
+        {
+          "name": "dy",
+          "type": "int",
+          "default": "0",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "order of the derivative along y; below ksize like dx, and dx and dy cannot both be 0."
+        },
+        {
+          "name": "ksize",
+          "type": "int",
+          "default": "3",
+          "optional": true,
+          "choices": [],
+          "unit": "px",
+          "doc": "size of the Sobel kernel: 1, 3, 5 or 7."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "SORT_BLOBS",
+      "category": "Analysis",
+      "usage": "SORT_BLOBS <column:str> [order:str=asc]",
+      "summary": "reorder the \"blobs\" table and the image's contours by a column.",
+      "params": [
+        {
+          "name": "column",
+          "type": "str",
+          "default": null,
+          "optional": false,
+          "choices": [
+            "x",
+            "y",
+            "w",
+            "h",
+            "cx",
+            "cy",
+            "area",
+            "perimeter",
+            "angle",
+            "circularity",
+            "aspect"
+          ],
+          "unit": "",
+          "doc": "the blobs-table column to sort by."
+        },
+        {
+          "name": "order",
+          "type": "str",
+          "default": "\"asc\"",
+          "optional": true,
+          "choices": [
+            "asc",
+            "desc"
+          ],
+          "unit": "",
+          "doc": "asc sorts small to large, desc large to small."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "STATS",
+      "category": "Analysis",
+      "usage": "STATS [prefix:str=stats]",
+      "summary": "store image statistics into variables.",
+      "params": [
+        {
+          "name": "prefix",
+          "type": "str",
+          "default": "\"stats\"",
+          "optional": true,
+          "choices": [],
+          "unit": "",
+          "doc": "start of every variable name written: stats gives stats_mean, stats_std, stats_min, stats_max, stats_width, stats_height and stats_channels."
+        }
+      ],
+      "defines": [
+        "{prefix}_mean",
+        "{prefix}_std",
+        "{prefix}_min",
+        "{prefix}_max",
+        "{prefix}_width",
+        "{prefix}_height",
+        "{prefix}_channels"
+      ]
+    },
+    {
+      "name": "SWAP_RB",
+      "category": "Channels",
+      "usage": "SWAP_RB",
+      "summary": "swap the red and blue channels (BGR ↔ RGB); alpha kept.",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "THRESHOLD",
+      "category": "Threshold",
+      "usage": "THRESHOLD <value:float> [mode:str=binary]",
+      "summary": "threshold at value (mode: binary|inv|trunc|tozero|tozero_inv).",
+      "params": [
+        {
+          "name": "value",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "",
+          "doc": "level in the image's own units; pixels above it count as \"on\"."
+        },
+        {
+          "name": "mode",
+          "type": "str",
+          "default": "\"binary\"",
+          "optional": true,
+          "choices": [
+            "binary",
+            "inv",
+            "binary_inv",
+            "trunc",
+            "tozero",
+            "tozero_inv"
+          ],
+          "unit": "",
+          "doc": "what happens to pixels above and below the level; binary turns them on and the rest off, inv the opposite."
+        }
+      ],
+      "defines": []
+    },
+    {
+      "name": "THRESHOLD_OTSU",
+      "category": "Threshold",
+      "usage": "THRESHOLD_OTSU",
+      "summary": "automatic Otsu binarisation (output uint8).",
+      "params": [],
+      "defines": []
+    },
+    {
+      "name": "WARP_PERSPECTIVE",
+      "category": "Geometry",
+      "usage": "WARP_PERSPECTIVE <x1:float> <y1:float> <x2:float> <y2:float> <x3:float> <y3:float> <x4:float> <y4:float> <w:int> <h:int>",
+      "summary": "map a quad (TL, TR, BR, BL) to a w×h rectangle.",
+      "params": [
+        {
+          "name": "x1",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "top-left corner of the source quad, x."
+        },
+        {
+          "name": "y1",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "top-left corner of the source quad, y."
+        },
+        {
+          "name": "x2",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "top-right corner, x."
+        },
+        {
+          "name": "y2",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "top-right corner, y."
+        },
+        {
+          "name": "x3",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "bottom-right corner, x."
+        },
+        {
+          "name": "y3",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "bottom-right corner, y."
+        },
+        {
+          "name": "x4",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "bottom-left corner, x."
+        },
+        {
+          "name": "y4",
+          "type": "float",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "bottom-left corner, y."
+        },
+        {
+          "name": "w",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "width of the output rectangle."
+        },
+        {
+          "name": "h",
+          "type": "int",
+          "default": null,
+          "optional": false,
+          "choices": [],
+          "unit": "px",
+          "doc": "height of the output rectangle."
+        }
+      ],
+      "defines": []
+    }
+  ]
+}
