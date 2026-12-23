@@ -814,6 +814,71 @@ error that names the limit:
 
 A value above a limit is an error, never silently clamped.
 
+### Measuring time and memory
+
+`pixlang run p.pxl --profile` prints, per source line, the time, the image after
+the line and how far the line pushed the process's peak memory
+(`docs/RESULTS.md`, "Profile"); `--verbose` prints the image size and the peak
+after every command. Look at the `peak +MB` column to see which command a
+run's memory goes to, then free what it holds (`FREE`), or load and process a
+smaller image.
+
+What the numbers say, measured on synthetic 8 to 64 Mpx PNG and JPEG images
+(gray and colour) on a 4-core machine:
+
+| Pipeline on a 20 Mpx colour PNG (57 MiB decoded) | wall time | peak resident memory |
+|---|---|---|
+| `LOAD` alone | 0.53 s | 206 MiB |
+| `LOAD`, `GRAYSCALE`, `BLUR 5`, `THRESHOLD 128`, `SAVE` | 0.80 s | 207 MiB |
+| `LOAD`, `GRAYSCALE`, `THRESHOLD_OTSU`, `DILATE`, `ERODE`, `BLOBS` | 0.96 s | 218 MiB |
+| `LOAD`, `CHECKPOINT`, `GRAYSCALE`, `BLUR`, `INVERT`, `BLEND` | 1.9 s | 1814 MiB |
+
+- The decode is about 85 % of the time of a typical pipeline, and it is also the
+  memory peak: adding `GRAYSCALE`, `BLUR` and `THRESHOLD` to a `LOAD` of a 64 Mpx
+  colour PNG left the process peak at 535 MiB, the same as `LOAD` alone.
+  Single-image commands that filter or convert need one to three times the
+  image beside it for as long as they run.
+- The commands that need much more are `BLEND`, `OVERLAY` and `COMPARE` (float
+  copies of both images, about 28 times a colour image's size: 1.6 GiB for 20 Mpx;
+  5.7 GiB for a 64 Mpx colour image, which the 2048 MiB budget above does not see
+  because it counts arrays a run keeps, not a command's inner temporaries),
+  `STATS` (a float64 copy and a deviation array, 16 times the image), `DITHER`
+  and `BLOBS` (a 32-bit label image: 4 bytes per pixel).
+  Prefer them on a `RESIZE`d or `CROP`ped image when the full size is not needed.
+
+Two ideas from the issue "Lazy image loading & memory profiling" were examined
+and **not** implemented, because the measurements show no gain that survives
+PixLang's rules:
+
+- **Deferred decoding of `LOAD`.** Of the eleven shipped examples that `LOAD` a file, nine
+  run `RESIZE` straight after it and one asserts on the width, and nearly every
+  pipeline processes the image at once, so the decode would only move to the next line and a line with an error
+  would change. The header check that refuses oversized images and the
+  unreadable-file error must stay at the `LOAD` line (the error names the line
+  that read the file, and the editor shows the loaded image for it); a decode
+  deferred past `CHECKPOINT`, `ROI`, `FRAME` or a `FUNC` call would also raise a
+  corrupt-body error far from the file it belongs to. Decoding at reduced
+  resolution (`IMREAD_REDUCED_*`) is faster only for JPEG (50 Mpx colour: 502 ms
+  full, 327 ms at half size, 282 ms at a quarter) and not at all for PNG (1252 ms
+  full, 1276 ms at half size: the decoder reads everything and shrinks it), and it
+  gives other pixel values than `LOAD` followed by `RESIZE`, so a pipeline's
+  measurements and calibration would depend on the file format.
+- **Tiled processing of images above 50 Mpx** (a `TILES n halo=h ... END` block).
+  Splitting the work cannot lower the process peak here, because the whole image
+  is decoded into memory by `LOAD` and stays there as the current image, and the
+  decode is the peak (see above); a tile would save only the filter's own one to
+  three image copies, never the load. It would be sound only for a command that
+  declares that each output pixel depends on a fixed neighbourhood (pointwise
+  commands, `BLUR`, `MEDIAN_BLUR`, `DILATE`, `ERODE`, `SOBEL` ... with the halo no
+  smaller than the kernel radius and the image border handled as untiled), and it
+  would have to refuse every global command (`THRESHOLD_OTSU`, `EQUALIZE_HIST`,
+  `NORMALIZE`, `BLOBS`, `STATS`, `RESIZE`, `ROTATE`, `FIND_TEMPLATE`, ...) by name.
+  The commands that really hit the memory ceiling are exactly those (`BLOBS`,
+  `STATS`) or take two images (`BLEND`, `OVERLAY`, `COMPARE`). What would help is
+  banded evaluation inside `BLEND`, `OVERLAY` and `COMPARE`, with a test that
+  the result is identical to the whole-image computation, and a decoder that
+  streams rows, which OpenCV does not offer.
+
 ## 11. Linter
 
 | Rule | Severity | Checks |

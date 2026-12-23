@@ -5,6 +5,8 @@ import enum
 from dataclasses import dataclass, replace
 from typing import Iterable, Optional, Tuple, Union
 
+from .profile import Profile
+
 Scalar = Union[int, float, bool, str]
 
 
@@ -69,6 +71,7 @@ class RunReport:
     results: Tuple[Result, ...]
     error: Optional[str] = None
     checks_evaluated: int = 0       # CHECKs and ASSERTs that were reached: a PASS with none proves nothing
+    profile: Optional[Profile] = None   # only when the run was profiled
 
     @property
     def measurements(self) -> Tuple[Measurement, ...]:

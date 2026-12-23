@@ -91,7 +91,7 @@ pip install "pixlang[editor] @ git+https://github.com/hackbert301009/pixlang.git
 
 ```bash
 pixlang run      pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
-                              [--report FILE] [--input-var NAME] [--require-checks N]
+                              [--profile] [--report FILE] [--input-var NAME] [--require-checks N]
 pixlang batch    pipeline.pxl [--verbose] [--no-plugins] [--trust-plugins] [--var KEY=VALUE] [--no-preflight]
                               [--report FILE] [--input-var NAME] [--require-checks N]
 pixlang test     pipeline.pxl --dataset DIR [--allow-no-checks] [--expect FILE] [--repeat N] [--follow-symlinks]

@@ -148,6 +148,45 @@ module for statements executed from an imported or included file; `line` is
 the line in that file. In a batch without a template the document is an array
 of these objects.
 
+### Profile
+
+`pixlang run --profile` adds a `profile` object to a JSON report and a
+`Profile` block to a text report; without the flag neither contains it and the
+reports are byte-for-byte what they were. The CSV report never has one. The
+console prints the same data as a table after the summary.
+
+```json
+"profile": {
+  "total_ms": 702.3,
+  "commands": 8,
+  "peak_rss_bytes": 285212672,
+  "lines": [
+    {"step": 1, "line": 1, "file": null, "command": "LOAD", "calls": 1, "ms": 552.7,
+     "shape": [3651, 5476, 3], "dtype": "uint8", "image_bytes": 59978028,
+     "peak_growth_bytes": 158588928}
+  ],
+  "slowest": [{"line": 1, "file": null, "command": "LOAD", "ms": 552.7}]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `total_ms` | time spent inside commands, summed (less than `duration_ms`, which also covers statements, expressions and plugin loading) |
+| `commands` | how many registry commands ran; a command inside a `FUNC` or a loop counts every time |
+| `peak_rss_bytes` | the highest resident memory the process reached, `null` where the platform has no `getrusage` (Windows) |
+| `lines[]` | one entry per source line that ran a command, sorted by file and line. A loop folds into its line: `calls` counts the runs, `ms` is their sum, `step` the position of the first run among all commands |
+| `lines[].shape`, `dtype`, `image_bytes` | the image after the line's last call (`null` and 0 when the command left no image) |
+| `lines[].peak_growth_bytes` | how far the calls pushed the process peak up; `null` where unknown |
+| `slowest[]` | the three lines with the most total time |
+
+Memory is the kernel's peak resident size, read before and after each command.
+It sees everything the process allocates, OpenCV's internal buffers included,
+and costs two system calls per command (about 5 µs for the whole bookkeeping). The mark never falls, so a command is
+charged only for the part of its peak above everything before it: `0.0` means
+"did not exceed an earlier peak", not "used nothing". tracemalloc was measured and rejected: it does not see
+OpenCV's own allocations and made a loop of 40 000 small commands 4.5 times
+slower, which would have distorted the times next to it.
+
 ### CSV
 
 One row per run (a batch has one row per input). Columns:
