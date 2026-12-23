@@ -115,6 +115,7 @@ from pixlang.parser.errors import (
 )
 
 from .frames import OriginStack
+from .profile import Profiler
 from .results import Check, Measurement, Result, RunReport, Verdict, verdict_of
 
 if TYPE_CHECKING:
@@ -195,8 +196,10 @@ class Executor:
         max_loop_iterations: Optional[int] = None,
         path_guard: Optional[PathGuard] = None,
         array_limits: ArrayLimits = DEFAULT_LIMITS,
+        profiler: Optional[Profiler] = None,
     ):
         self.registry      = registry
+        self.profiler      = profiler
         self.verbose       = verbose
         self.plugin_loader = plugin_loader
         self.pipeline_path = Path(pipeline_path) if pipeline_path else None
@@ -292,7 +295,8 @@ class Executor:
             verdict=verdict_of(self.context["results"], error),
             duration_ms=self.duration_ms, results=self.results,
             error=None if error is None else str(error),
-            checks_evaluated=self.context["checks_evaluated"])
+            checks_evaluated=self.context["checks_evaluated"],
+            profile=None if self.profiler is None else self.profiler.snapshot())
 
     def _record(self, result: Result) -> None:
         self.context["results"].append(result)
@@ -697,6 +701,8 @@ class Executor:
                       if info is not None else [])
         resolved_args = [self._resolve(a, self._words_at(info, positional, i))
                          for i, a in enumerate(cmd.args)]
+        if self.profiler is not None:
+            self.profiler.begin()
         t0 = time.perf_counter()
         try:
             if cmd.named:
@@ -721,6 +727,10 @@ class Executor:
         stats["commands_executed"] += 1
         stats["total_ms"] += elapsed_ms
         stats["command_times"].setdefault(cmd.name, []).append(elapsed_ms)
+        if self.profiler is not None:
+            entry = self._entry_file()
+            self.profiler.record(None if cmd.file in (None, entry) else cmd.file,
+                                 cmd.line, cmd.name, elapsed_ms, self.image)
         self.after_command(cmd, elapsed_ms)
 
         if self.verbose:
