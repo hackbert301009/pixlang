@@ -54,14 +54,23 @@ def test_call_context_helpers():
 def labels(page, expect=None):
     """The offered completions; with *expect*, wait until the list has caught up with the typing.
 
-    The popup appears before it is filtered for the last typed character, so a read
-    right after it shows can still be the list for the previous prefix.
+    The popup appears before it is filtered for the last typed character, so a read right after
+    it shows can still be the list for the previous prefix. A label that is in both the old and
+    the new list is no proof of the filter having run, so the list must also hold still.
     """
     page.wait_for_selector(".cm-tooltip-autocomplete")
     items = page.locator(".cm-tooltip-autocomplete .cm-completionLabel")
-    if expect is not None:
-        items.filter(has_text=expect).first.wait_for(timeout=10_000)
-    return items.all_inner_texts()
+    if expect is None:
+        return items.all_inner_texts()
+    items.filter(has_text=expect).first.wait_for(timeout=10_000)
+    previous = None
+    for _ in range(100):
+        current = items.all_inner_texts()
+        if current == previous:
+            return current
+        previous = current
+        page.wait_for_timeout(50)
+    return previous
 
 
 def type_at_end(page, text):
