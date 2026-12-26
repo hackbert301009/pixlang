@@ -1198,10 +1198,11 @@ button.check-row:hover { background: var(--bg-3); }
   .segmented button { padding: 0 6px; }
   .mobile-tabs {
     grid-area: tabs;
-    display: grid; grid-template-columns: repeat(5, 1fr);
+    display: flex;
     background: var(--bg-0); border-top: 1px solid var(--border);
     padding-bottom: env(safe-area-inset-bottom);
   }
+  .mobile-tablist { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); }
   .mobile-tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-3); font-size: var(--fs-11); font-weight: 500; }
   .mobile-tabs button .icon { width: 20px; height: 20px; }
   .mobile-tabs button[aria-selected="true"] { color: var(--accent-text); }

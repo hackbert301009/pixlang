@@ -836,7 +836,7 @@ function wire() {
   rovingTabs($(".bottom-panel .tabs-list"), ".tab");
   rovingTabs($(".right-tabs"), ".tab");
   rovingTabs($(".act-tabs"), ".act");
-  rovingTabs($(".mobile-tabs"), "[data-view]");
+  rovingTabs($(".mobile-tablist"), "[data-view]");
   listKeys($("#file-list"));
   listKeys($("#cmd-list"));
   listKeys($("#example-list"));
