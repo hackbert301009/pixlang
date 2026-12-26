@@ -7,7 +7,7 @@ from unittest import mock
 import cv2
 import numpy as np
 import pytest
-from helpers import reference_match
+from helpers import reference_match, same_bits
 from hypothesis import given
 from strategies import blend_cases, edge_image, property_settings
 
@@ -79,7 +79,7 @@ def run(name, current, layer, args, band=None):
 
 def assert_same_bits(actual, expected):
     assert actual.dtype == expected.dtype and actual.shape == expected.shape
-    assert actual.tobytes() == expected.tobytes()
+    assert same_bits(actual, expected)
 
 
 @pytest.mark.parametrize("band", [1, 7, 64, 100_000])

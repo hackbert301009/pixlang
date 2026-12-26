@@ -4,6 +4,7 @@ import sys
 
 import numpy as np
 import pytest
+from helpers import same_bits
 from hypothesis import given
 from hypothesis import strategies as st
 from strategies import IMAGE_DTYPES, edge_image, property_settings
@@ -38,7 +39,7 @@ def assert_same_numbers(actual, expected):
         got = actual[name]
         assert type(got) is type(want), name
         if isinstance(want, float):
-            assert np.float64(got).tobytes() == np.float64(want).tobytes(), name
+            assert same_bits(np.float64(got), np.float64(want)), name
         else:
             assert got == want, name
 

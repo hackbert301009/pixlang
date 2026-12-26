@@ -75,3 +75,22 @@ def reference_match(img, n):
     if color.ndim == 2:
         color = np.stack([color] * 3, axis=-1)
     return color
+
+
+def same_bits(actual, expected):
+    """True when two arrays or scalars hold the same bits, except that every NaN equals every other.
+
+    Which sign bit a NaN gets depends on the SIMD path and the alignment of the array in older
+    NumPy releases, so the same computation can print different NaN bytes from one run to the next.
+    The sign and payload of a NaN carry no meaning, everything else must match to the last bit.
+    """
+    a, b = np.asarray(actual), np.asarray(expected)
+    if a.shape != b.shape or a.dtype != b.dtype:
+        return False
+    if a.dtype.kind in "fc":
+        nan_a, nan_b = np.isnan(a), np.isnan(b)
+        if not np.array_equal(nan_a, nan_b):
+            return False
+        keep = ~nan_a
+        return a[keep].tobytes() == b[keep].tobytes()
+    return a.tobytes() == b.tobytes()
