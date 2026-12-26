@@ -42,6 +42,7 @@ from pixlang.commands import registry as pxl_registry
 from pixlang.commands.confine import PathGuard, is_within
 from pixlang.commands.registry import CommandInfo, CommandRegistry, split_param_docs
 from pixlang.executor.capture import CapturingExecutor
+from pixlang.executor.profile import Profiler
 from pixlang.linter import Linter
 from pixlang.parser import parse as pxl_parse
 from pixlang.parser.ast_nodes import (
@@ -878,7 +879,8 @@ def _add_run_routes(app: Flask, st: _EditorState) -> None:
         executor = CapturingExecutor(
             registry=reg, verbose=False, plugin_loader=loader,
             pipeline_path=pipeline_path, path_guard=guard, cancel=cancel,
-            array_limits=EDITOR_LIMITS)
+            array_limits=EDITOR_LIMITS,
+            profiler=Profiler() if data.get("profile") is True else None)
 
         stdout_buf = io.StringIO()
         outcome: dict[str, Any] = {}

@@ -257,6 +257,9 @@
             <button class="tab" role="tab" id="tab-timing" data-bottom="timing" aria-selected="false" aria-controls="bp-timing">Timing</button>
           </div>
           <span class="tabs-spacer"></span>
+          <button class="toggle sm" id="btn-profile" role="switch" aria-checked="false" aria-label="Measure memory" title="Measure the image size and memory peak of each line on the next run" hidden>
+            <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+          </button>
           <button class="icon-btn sm" id="btn-clear-output" aria-label="Clear output" title="Clear output"><svg class="icon icon-sm"><use href="#i-trash"/></svg></button>
           <button class="icon-btn sm" id="btn-toggle-bottom" aria-label="Collapse panel" title="Collapse panel"><svg class="icon icon-sm"><use href="#i-chevron-down"/></svg></button>
         </div>
@@ -348,12 +351,14 @@
   </footer>
 
   <!-- ── Mobile tab bar ─────────────────────────────────────────────────── -->
-  <nav class="mobile-tabs" aria-label="Views" role="tablist">
-    <button role="tab" data-view="files" aria-selected="false"><svg class="icon"><use href="#i-files"/></svg><span>Files</span></button>
-    <button role="tab" data-view="code" aria-selected="true"><svg class="icon"><use href="#i-code"/></svg><span>Code</span></button>
-    <button role="tab" data-view="preview" aria-selected="false"><svg class="icon"><use href="#i-eye"/></svg><span>Preview</span></button>
-    <button role="tab" data-view="flow" aria-selected="false"><svg class="icon"><use href="#i-flow"/></svg><span>Flow</span></button>
-    <button role="tab" data-view="problems" aria-selected="false"><svg class="icon"><use href="#i-list"/></svg><span>Problems</span><span class="badge dot" id="badge-mobile" hidden></span></button>
+  <nav class="mobile-tabs" aria-label="Views">
+    <div class="mobile-tablist" role="tablist" aria-label="Switch view">
+      <button role="tab" data-view="files" aria-selected="false"><svg class="icon"><use href="#i-files"/></svg><span>Files</span></button>
+      <button role="tab" data-view="code" aria-selected="true"><svg class="icon"><use href="#i-code"/></svg><span>Code</span></button>
+      <button role="tab" data-view="preview" aria-selected="false"><svg class="icon"><use href="#i-eye"/></svg><span>Preview</span></button>
+      <button role="tab" data-view="flow" aria-selected="false"><svg class="icon"><use href="#i-flow"/></svg><span>Flow</span></button>
+      <button role="tab" data-view="problems" aria-selected="false"><svg class="icon"><use href="#i-list"/></svg><span>Problems</span><span class="badge dot" id="badge-mobile" hidden></span></button>
+    </div>
   </nav>
 </div>
 

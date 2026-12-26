@@ -55,7 +55,7 @@ SAVE "output/result.png"
 | **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 21 rules, `pixlang lint`, integrated into watch mode |
+| **Linter** | 22 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
 | **87 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
@@ -390,14 +390,14 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX001 | ERROR | Pipeline does not start with LOAD (`LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` and a call of a user `FUNC` are accepted too) |
 | PX002 | WARNING | No SAVE — output never written |
 | PX003 | WARNING | FIND_CONTOURS without a draw command |
-| PX004 | ERROR | OVERLAY references undefined CHECKPOINT |
+| PX004 | ERROR / WARNING | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that is not created yet (error); a warning when it is created on only some paths (one `IF` branch, a loop that may run zero times) |
 | PX005 | ERROR / WARNING | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it); a warning when it is set on only some paths (one `IF` branch, a loop that may run zero times or stop early) |
 | PX006 | INFO | Identical consecutive commands |
 | PX007 | WARNING | RESIZE after filtering step |
 | PX008 | ERROR / WARNING | `REPEAT` with a negative or non-integer count (error) or a count of 0 (warning, the body never runs) |
 | PX009 | INFO | Empty pipeline (PX002 is reported for it as well) |
 | PX010 | INFO | THRESHOLD on an image that may still be colour |
-| PX011 | ERROR | Unknown command name |
+| PX011 | ERROR | Unknown command name, or an unknown function in an expression (reported by the linker with a file, by PX011 without one) |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
 | PX014 | WARNING | Same `MEASURE` name twice on one path (in one block, or again inside a nested block / `ROI`) |
@@ -408,6 +408,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX019 | WARNING | Statement after `BREAK` / `CONTINUE` / `RETURN` (or after an `IF` whose every arm leaves) that no path reaches |
 | PX020 | WARNING | `WHILE` whose condition nothing in the body can change, with no `BREAK` / `RETURN` (it runs into the iteration limit) |
 | PX021 | ERROR | `CROP`, `ROI` or another axis-aligned command inside a `FRAME` rotated by a constant angle |
+| PX022 | WARNING | A `FUNC` reads a global that is only `SET` after its call (a call between top-level statements; calls inside blocks are not judged) |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 
@@ -422,7 +423,7 @@ pixlang/
 ├── commands/       registry (arity, type coercion, usage) + built-in OpenCV handlers
 ├── executor/       linked-program runner: frames, buffers/pointers, loops, functions
 ├── plugins/        three-tier discovery loader
-├── linter/         21-rule static analyser (plus PX000 for a crashed rule)
+├── linter/         22-rule static analyser (plus PX000 for a crashed rule)
 ├── watcher/        polling file-change detector
 ├── batch/          LOAD_GLOB / SAVE_EACH / BatchRunner
 ├── testing/        pixlang test: dataset runner, golden images, reports

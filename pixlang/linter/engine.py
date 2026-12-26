@@ -10,6 +10,7 @@ Built-in rules:
   PX002  WARNING — SAVE / SAVE_EACH missing (output never written)
   PX003  WARNING — FIND_CONTOURS not followed by a draw command
   PX004  ERROR   — OVERLAY / BLEND / COMPARE use a checkpoint not created yet
+         WARNING — checkpoint created on only some paths (one IF branch, a loop that may not run)
   PX005  ERROR   — variable used before it is defined (order-aware)
          WARNING — variable defined on only some paths (one IF branch, a loop that may not run)
   PX006  INFO    — repeated identical command (possible copy-paste)
@@ -38,6 +39,7 @@ Built-in rules:
   PX020  WARNING — a WHILE whose condition nothing in its body can change
   PX021  ERROR   — a command that cuts an axis-aligned region (CROP, ROI, ...)
                    inside a FRAME that is rotated by a constant angle
+  PX022  WARNING — a FUNC reads a global that is only SET after its call (straight-line calls)
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
@@ -54,6 +56,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.frames import Frame
+from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
@@ -253,6 +256,76 @@ def _arg_text(arg: Any) -> str:
     return expr_source(arg)
 
 
+def _calls_in(stmt: Any, ctx) -> List[Any]:
+    """The FUNC calls a single statement makes, as nodes carrying the callee's name."""
+    calls = []
+    if isinstance(stmt, Command) and stmt.name in ctx.funcs:
+        calls.append(stmt)
+    for value in statement_exprs(stmt):
+        calls.extend(n for n in walk_expr(value) if isinstance(n, Call) and n.func in ctx.funcs)
+    return calls
+
+
+def _call_name(call: Any) -> str:
+    return call.name if isinstance(call, Command) else call.func
+
+
+def _global_reads(ctx, name: str, seen: tuple = ()) -> Dict[str, int]:
+    """Variables FUNC *name* (and the FUNCs it calls) read without having a local of that name."""
+    fn = ctx.funcs[name]
+    local = set(fn.params) | _defs_in(fn.body, ctx.registry) | {"ITER", "ITER1"}
+    reads: Dict[str, int] = {}
+    for stmt in walk_statements(fn.body):
+        for ref in _var_refs(stmt):
+            if ref.var_name not in local:
+                reads.setdefault(ref.var_name, ref.line)
+        for call in _calls_in(stmt, ctx):
+            callee = _call_name(call)
+            if callee not in seen and callee != name:
+                for var, line in _global_reads(ctx, callee, seen + (name,)).items():
+                    reads.setdefault(var, line)
+    return reads
+
+
+@_rule
+def rule_px022_func_reads_global_set_later(ctx, flat, registry):
+    """PX022 — a FUNC reads a global that no statement before its call defines.
+
+    FUNC bodies are checked against every global of the file, so the read passes PX005 and
+    fails when the call runs. Only calls between top-level statements are judged: inside a
+    block it depends on the path whether the global exists by then.
+    """
+    if ctx.unresolved_include:
+        return []
+    diags: List[Diagnostic] = []
+    patterns: List[re.Pattern[str]] = []
+    for cmd in _flatten(ctx.main_body):
+        patterns.extend(_declared_variables(cmd, registry)[1])
+    defined = set(ctx.config_vars)
+    reported: Set[tuple] = set()
+    body = ctx.main_body
+    for i, stmt in enumerate(body):
+        later = _defs_in(body[i + 1:], registry)
+        straight = not any(True for _ in iter_child_bodies(stmt))
+        for call in _calls_in(stmt, ctx) if straight else []:
+            fname = _call_name(call)
+            for var, line in _global_reads(ctx, fname).items():
+                if var in defined or var not in later or (fname, var) in reported \
+                        or any(p.fullmatch(var) for p in patterns):
+                    continue
+                reported.add((fname, var))
+                diags.append(_diag(
+                    "PX022", Severity.WARNING,
+                    f"FUNC {fname} reads ${var} (line {line}), but ${var} is only set after "
+                    f"this call, so the call stops with an undefined variable. SET ${var} "
+                    "before the call, or pass it as a parameter.", call))
+        defined |= _defs_in([stmt], registry)
+        for node in walk_statements([stmt]):
+            for call in _calls_in(node, ctx):
+                defined |= ctx.func_effects(_call_name(call), registry)[1]
+    return diags
+
+
 class Linter:
     """
     Run all registered rules over a Pipeline AST.
@@ -392,34 +465,6 @@ def rule_px003_contours_draw(ctx, flat, registry):
     return diags
 
 
-@_rule
-def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
-    """PX004 — OVERLAY / BLEND / COMPARE need an existing checkpoint/buffer."""
-    diags = []
-    created: Set[str] = set()
-    for stmt in _walk_main(ctx):
-        if isinstance(stmt, (BufStmt, AllocStmt)):
-            created.add(stmt.name)
-            continue
-        if not isinstance(stmt, Command):
-            continue
-        first = _first_argument(stmt, registry)
-        if stmt.name == "CHECKPOINT":
-            created.add("default" if first is _ABSENT else _arg_text(first))
-        elif stmt.name in ("OVERLAY", "BLEND", "COMPARE"):
-            if first is not _ABSENT and not isinstance(first, (str, BareIdent)):
-                continue                      # computed name: cannot check
-            name = "default" if first is _ABSENT else _arg_text(first)
-            if name not in created:
-                diags.append(_diag(
-                    "PX004", Severity.ERROR,
-                    f"{stmt.name} references checkpoint '{name}' which has not been "
-                    "created yet.", stmt))
-            if stmt.name == "COMPARE":
-                created.add("diff")
-    return diags
-
-
 def _template_pattern(name: str) -> re.Pattern[str]:
     parts = re.split(r"\{\w+\}", name)
     return re.compile(r"\w+".join(re.escape(p) for p in parts))
@@ -444,6 +489,21 @@ def _declared_variables(cmd: Command, registry) -> tuple:
         {key: _literal_name(value) for key, value in cmd.named.items()})
     exact = [n for n in names if "{" not in n]
     return exact, [_template_pattern(n) for n in names if "{" in n]
+
+
+def _buffer_names(stmt: Any, registry) -> tuple:
+    """``(names, dynamic)`` of the buffers and checkpoints a statement creates.
+
+    ``dynamic`` is true when a name is only known as a pattern (``CHECKPOINT $n``).
+    """
+    if isinstance(stmt, (BufStmt, AllocStmt)):
+        return [stmt.name], False
+    if not isinstance(stmt, Command) or registry is None or stmt.name not in registry:
+        return [], False
+    _, slots = registry.get_info(stmt.name).written_names(
+        [_literal_name(a) for a in stmt.args],
+        {key: _literal_name(value) for key, value in stmt.named.items()})
+    return [n for n in slots if "{" not in n], any("{" in n for n in slots)
 
 
 def _declared_buffers(stmts: List[Any], registry) -> Set[str]:
@@ -561,6 +621,10 @@ def _runs_at_least_once(stmt: Any) -> bool:
 
 _LOOPS = (RepeatBlock, WhileBlock, ForBlock)
 
+# Buffers and checkpoints share the flow state with variables under a key no variable name can have.
+_BUFFER = "buffer:"
+BUFFER_READERS = ("OVERLAY", "BLEND", "COMPARE")
+
 
 class _DefinitionFlow:
     """Follows which variables exist along the paths of a body, in program order.
@@ -631,8 +695,11 @@ class _DefinitionFlow:
             reaching.append(state)
         return _join(reaching)
 
+    def _carried(self, body: List[Any]) -> Set[str]:
+        return _defs_in(body, self.registry)
+
     def _loop(self, stmt: Any, state: _Defs) -> Optional[_Defs]:
-        carried = _defs_in(stmt.body, self.registry)
+        carried = self._carried(stmt.body)
         if self.checking:
             if isinstance(stmt, WhileBlock):
                 self.carried.append(carried)
@@ -671,6 +738,8 @@ class _DefinitionFlow:
 
     def _note_writes(self, stmt: Any, state: _Defs) -> None:
         under = frozenset(self.under)
+        for name in _buffer_names(stmt, self.registry)[0]:
+            state.write(_BUFFER + name, under)
         if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
             if not self.only_command_results:
                 state.write(stmt.var_name, under)
@@ -718,6 +787,54 @@ class _DefinitionFlow:
                     "PX005", Severity.ERROR,
                     f"Variable '${name}' is used but never defined with SET{self.hint(name)}.",
                     ref))
+
+
+class _BufferFlow(_DefinitionFlow):
+    """The same path analysis for checkpoints and buffers read by OVERLAY, BLEND and COMPARE."""
+
+    def _carried(self, body: List[Any]) -> Set[str]:
+        return {_BUFFER + name for stmt in walk_statements(body)
+                for name in _buffer_names(stmt, self.registry)[0]}
+
+    def _check_reads(self, stmt: Any, state: _Defs) -> None:
+        if not isinstance(stmt, Command) or stmt.name not in BUFFER_READERS:
+            return
+        first = _first_argument(stmt, self.registry)
+        if first is not _ABSENT and not isinstance(first, (str, BareIdent)):
+            return                            # computed name: cannot check
+        name = "default" if first is _ABSENT else _arg_text(first)
+        key = _BUFFER + name
+        if key in state.sure:
+            return
+        if key in state.some:
+            guards = state.guards.get(key, frozenset())
+            if (guards and guards <= set(self.under)) or name in self.reported:
+                return
+            self.reported.add(name)
+            self.emit(_diag(
+                "PX004", Severity.WARNING,
+                f"{stmt.name} uses checkpoint '{name}' which may not exist here: it is only "
+                "created on some paths (one branch of an IF, or a loop that can run zero "
+                "times or stop early). Create it before the IF or loop, or in every branch.",
+                stmt))
+        elif self.under and any(key in names for names in self.carried):
+            return                            # a guarded read of what an earlier pass created
+        else:
+            self.emit(_diag(
+                "PX004", Severity.ERROR,
+                f"{stmt.name} references checkpoint '{name}' which has not been "
+                "created yet.", stmt))
+
+
+@_rule
+def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
+    """PX004 — OVERLAY / BLEND / COMPARE need a checkpoint that exists on every path."""
+    if ctx.unresolved_include or any(
+            _buffer_names(s, registry)[1] for s in walk_statements(ctx.main)):
+        return []                             # a name only known at run time may be any of them
+    diags: List[Diagnostic] = []
+    _BufferFlow(ctx, registry, [], diags.append).run(ctx.main_body, _Defs())
+    return diags
 
 
 @_rule
@@ -869,12 +986,33 @@ def rule_px010_threshold_before_gray(ctx, flat, registry):
     return diags
 
 
+def _unknown_functions(ctx) -> List[Diagnostic]:
+    diags = []
+    for stmt in walk_statements(ctx.main):
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if not isinstance(node, Call) or node.func in BUILTIN_FUNCTIONS \
+                        or node.func in ctx.funcs or node.func in ctx.imported \
+                        or "." in node.func:          # a module alias needs the linker
+                    continue
+                close = difflib.get_close_matches(
+                    node.func, list(BUILTIN_FUNCTIONS) + list(ctx.funcs), n=3, cutoff=0.6)
+                hint = f" Did you mean: {', '.join(close)}?" if close else ""
+                diags.append(_diag("PX011", Severity.ERROR,
+                                   f"Unknown function '{node.func}'.{hint}", node))
+    return diags
+
+
 @_rule
 def rule_px011_unknown_commands(ctx, flat, registry):
-    """PX011 — command name is neither a FUNC nor a registered command."""
+    """PX011 — command name is neither a FUNC nor a registered command.
+
+    Also a function called in an expression that is neither a builtin, a FUNC nor an imported
+    name. With a path the linker reports that (LNK010); without one nothing else would.
+    """
+    diags = _unknown_functions(ctx) if ctx.path is None and not ctx.unresolved_include else []
     if registry is None:
-        return []
-    diags = []
+        return diags
     cmds = list(flat)
     for fn in ctx.funcs.values():
         cmds.extend(_flatten(fn.body))

@@ -905,14 +905,14 @@ PixLang's rules:
 | PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` or a call of a user `FUNC` |
 | PX002 | warning | no `SAVE` / `SAVE_EACH` |
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
-| PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
+| PX004 | error / warning | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet (error), or that is created on only some paths: one `IF` branch, a loop that may run zero times (warning) |
 | PX005 | error / warning | a variable is used before anything defines it, or is set on only some paths (see below) |
 | PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
 | PX008 | error / warning | `REPEAT` with a negative or non-integer count / `REPEAT 0` |
 | PX009 | info | empty pipeline (PX002 is reported for it as well) |
 | PX010 | info | `THRESHOLD` on an image that may still be colour (a `LOAD` cannot be known to be gray, so this is a hint; anything that makes the image gray ends it) |
-| PX011 | error | unknown command |
+| PX011 | error | unknown command; also an unknown function in an expression when the linter runs without a file (with a file the linker reports it as LNK010) |
 | PX012 | warning | a bare word becomes a string but looks like a defined variable |
 | PX013 | warning | a `SET` value is a bare image property or command name |
 | PX014 | warning | the same `MEASURE` name twice on one path: in one block, or again inside a loop, `IF` or `ROI` below an earlier one (sibling branches are fine) |
@@ -923,6 +923,7 @@ PixLang's rules:
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
 | PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0, also in a `FUNC` of the same file called from there; a variable angle and imported `FUNC`s are not checked (section 4) |
+| PX022 | warning | a `FUNC` (or one it calls) reads a global that no statement before the call defines but a later one does, so the call fails at run time; only calls between top-level statements are judged, a definition that may come first (in a block, in a loop) means no warning |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.

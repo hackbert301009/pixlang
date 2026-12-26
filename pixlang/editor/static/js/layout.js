@@ -193,6 +193,7 @@ export function showBottom(name) {
     t.tabIndex = on ? 0 : -1;
   }
   for (const v of $$(".bp-view")) v.hidden = v.id !== "bp-" + name;
+  $("#btn-profile").hidden = name !== "timing";
   if (app().dataset.bottom === "collapsed") toggleBottom(false);
   store.set("bottomTab", name);
 }

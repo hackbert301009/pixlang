@@ -136,3 +136,25 @@ def test_debugging_can_be_started_and_stepped_from_the_menu_on_a_phone(phone):
     phone.click("#btn-menu")
     phone.get_by_role("menuitem", name="Stop debugging").click()
     phone.wait_for_selector("#app[data-debug=stopped]")
+
+
+def test_phone_bottom_bar_is_a_navigation_landmark_holding_the_tab_list(phone):
+    landmark = phone.get_by_role("navigation", name="Views")
+    assert landmark.count() == 1
+    tablist = landmark.get_by_role("tablist")
+    assert tablist.count() == 1
+    tabs = tablist.get_by_role("tab")
+    assert [t.strip() for t in tabs.all_inner_texts()] == ["Files", "Code", "Preview", "Flow", "Problems"]
+    assert tabs.nth(1).get_attribute("aria-selected") == "true"
+
+
+def test_phone_bottom_bar_arrow_keys_move_between_views(phone):
+    phone.focus(".mobile-tablist [data-view=code]")
+    phone.keyboard.press("ArrowRight")
+    assert phone.evaluate("document.activeElement.dataset.view") == "preview"
+    assert phone.get_attribute("#app", "data-view") == "preview"
+    phone.keyboard.press("End")
+    assert phone.get_attribute("#app", "data-view") == "problems"
+    phone.keyboard.press("Home")
+    assert phone.get_attribute("#app", "data-view") == "files"
+    assert phone.get_attribute(".mobile-tablist [data-view=files]", "aria-selected") == "true"
