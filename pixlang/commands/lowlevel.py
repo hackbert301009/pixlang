@@ -736,9 +736,14 @@ def _register_analysis(r: CommandRegistry):
         color, _a = split_alpha(img)
         vals = color.astype(np.float64)
         v = _ctx.setdefault("vars", {})
-        v[f"{prefix}_mean"] = float(vals.mean())
-        v[f"{prefix}_std"] = float(vals.std())
+        mean = vals.mean()
+        v[f"{prefix}_mean"] = float(mean)
         mn, mx = vals.min(), vals.max()
+        # The steps of np.std, done in the one float64 copy: np.std would make a second array for the
+        # deviations. Summing the squares whole (not in chunks) keeps its pairwise rounding.
+        vals -= mean
+        np.multiply(vals, vals, out=vals)
+        v[f"{prefix}_std"] = float(np.sqrt(vals.sum() / vals.size))
         is_int = np.issubdtype(img.dtype, np.integer)
         v[f"{prefix}_min"] = int(mn) if is_int else float(mn)
         v[f"{prefix}_max"] = int(mx) if is_int else float(mx)
