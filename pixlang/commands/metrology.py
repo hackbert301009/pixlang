@@ -20,7 +20,7 @@ import numpy as np
 
 from pixlang.memory import make_slot_entry
 
-from .blobs import foreground
+from .blobs import foreground_mask
 from .builtin import CATEGORIES, _command, _ensure_gray_raw
 from .cancel import check_cancel
 from .errors import CommandError
@@ -182,7 +182,7 @@ def _largest_blob(cmd: str, image: Any):
     """Contour and pixel-edge corner hull of the largest connected foreground (nonzero) blob."""
     require_image(cmd, image)
     img, _ = unwrap(image)
-    mask = foreground(cmd, img).astype(np.uint8)
+    mask = foreground_mask(cmd, img)
     count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count < 2:
         raise CommandError(cmd, "No foreground (nonzero) pixels in the image. Apply THRESHOLD "

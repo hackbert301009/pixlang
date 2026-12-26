@@ -18,6 +18,7 @@ from pixlang.commands.confine import is_within
 from pixlang.commands.image import to_display, unwrap
 from pixlang.commands.limits import ArrayLimits
 from pixlang.executor.capture import CapturingExecutor
+from pixlang.executor.profile import profile_dict
 from pixlang.executor.reports import report_dict
 from pixlang.executor.results import RunReport, verdict_of
 from pixlang.parser.errors import PixAssertionError
@@ -319,7 +320,7 @@ def build_run_payload(*, run_id: str, executor: CapturingExecutor, code: str,
             if e and "already registered" not in str(e):
                 plugin_errors.append(f"{m.name}: {e}")
 
-    return {
+    payload = {
         "run_id": run_id,
         "ok": err is None,
         **_inspection(executor, err, exc, root),
@@ -337,3 +338,6 @@ def build_run_payload(*, run_id: str, executor: CapturingExecutor, code: str,
         "file": (pipeline_path.resolve().relative_to(root.resolve()).as_posix()
                  if pipeline_path is not None and is_within(pipeline_path, root) else None),
     }
+    if executor.profiler is not None:
+        payload["profile"] = profile_dict(executor.profiler.snapshot())
+    return payload
