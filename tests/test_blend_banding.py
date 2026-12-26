@@ -7,6 +7,7 @@ from unittest import mock
 import cv2
 import numpy as np
 import pytest
+from helpers import reference_match
 from hypothesis import given
 from strategies import blend_cases, edge_image, property_settings
 
@@ -20,15 +21,6 @@ MODES = builtin.BLEND_MODES
 
 # NaN and infinity in the images are the point; the warnings they raise are the same for both sides.
 pytestmark = pytest.mark.filterwarnings("ignore::RuntimeWarning")
-
-
-def reference_match(img, n):
-    if img.ndim == 3 and img.shape[2] == n or n == 1 and img.ndim == 2:
-        return img
-    color, alpha = split_alpha(img)
-    if color.ndim == 2:
-        color = np.stack([color] * 3, axis=-1)
-    return color
 
 
 def reference_operands(current, layer):

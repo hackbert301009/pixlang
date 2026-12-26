@@ -65,3 +65,13 @@ def odd_named_file(folder: Path, raw_name: bytes = b"bad\xff.png") -> Path:
     except OSError:
         pytest.skip("the filesystem does not accept non-UTF-8 file names")
     return path
+
+
+def reference_match(img, n):
+    """Channel matching of gray, BGR and BGRA images as the mixing commands did it before they were banded."""
+    if img.ndim == 3 and img.shape[2] == n or n == 1 and img.ndim == 2:
+        return img
+    color = img[:, :, :3] if img.ndim == 3 else img
+    if color.ndim == 2:
+        color = np.stack([color] * 3, axis=-1)
+    return color

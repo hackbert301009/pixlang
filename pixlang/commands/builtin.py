@@ -1073,18 +1073,7 @@ def _register_reports(r: CommandRegistry):
         saved_img, _ = _get_buffer(_ctx, checkpoint_name, "COMPARE", label="checkpoint")
         current_img, _ = unwrap(image)
 
-        a = to_float01(_match_channels(split_alpha(current_img)[0], 3))
-        b = to_float01(_match_channels(split_alpha(saved_img)[0], 3))
-        if b.shape[:2] != a.shape[:2]:
-            b = cv2.resize(b, (a.shape[1], a.shape[0]))
-
-        diff_f = np.abs(a - b)
-        mse = float(np.mean(diff_f ** 2))
-        psnr = 100.0 if mse < 1e-12 else 10 * np.log10(1.0 / mse)
-        mad = float(np.mean(diff_f)) * 255.0
-
-        diff = cast(np.clip(diff_f * 4 * 255, 0, 255), np.uint8)
-        diff_gray = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
+        psnr, mad, diff_gray = _compare_images(current_img, saved_img, _ctx)
         _ctx["checkpoints"]["diff"] = (diff_gray, {})
 
         print(_boxed(f"COMPARE vs '{checkpoint_name}'", [
@@ -1094,6 +1083,45 @@ def _register_reports(r: CommandRegistry):
         ]))
 
         return image  # passthrough
+
+
+def _compare_images(current: np.ndarray, saved: np.ndarray, ctx) -> Tuple[float, float, np.ndarray]:
+    """PSNR, mean absolute difference (0-255 scale) and the 4x amplified gray difference image.
+
+    The difference is built in row bands, but its float32 array is whole: np.mean sums with a
+    pairwise tree that depends on where the array starts and ends, so summing bands separately
+    would round differently. The float copies of both inputs and the temporaries a whole-image
+    evaluation needs are what banding saves.
+    """
+    current_color = _match_channels(split_alpha(current)[0], 3)
+    saved_color = _match_channels(split_alpha(saved)[0], 3)
+    height, width = current_color.shape[:2]
+    resized = saved_color.shape[:2] != current_color.shape[:2]
+    diff_f_bytes = current_color.size * 4
+    check_live("COMPARE", diff_f_bytes * (2 if resized else 1) + height * width, (current, saved))
+
+    current_scale = value_max(current_color)
+    if resized:
+        saved_float = cv2.resize(to_float01(saved_color), (width, height))
+        saved_scale = None
+    else:
+        saved_scale = value_max(saved_color)
+
+    diff_f = np.empty(current_color.shape, dtype=np.float32)
+    diff_gray = np.empty((height, width), dtype=np.uint8)
+    for first, end in _row_bands(current_color.shape):
+        check_cancel(ctx)
+        a = to_float01(current_color[first:end], current_scale)
+        b = saved_float[first:end] if resized else to_float01(saved_color[first:end], saved_scale)
+        band = np.abs(a - b)
+        diff_f[first:end] = band
+        diff = cast(np.clip(band * 4 * 255, 0, 255), np.uint8)
+        diff_gray[first:end] = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
+    mad = float(np.mean(diff_f)) * 255.0
+    np.multiply(diff_f, diff_f, out=diff_f)
+    mse = float(np.mean(diff_f))
+    psnr = 100.0 if mse < 1e-12 else 10 * np.log10(1.0 / mse)
+    return psnr, mad, diff_gray
 
 
 def _boxed(title: str, lines: list) -> str:
