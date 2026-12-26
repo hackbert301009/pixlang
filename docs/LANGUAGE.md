@@ -831,20 +831,28 @@ What the numbers say, measured on synthetic 8 to 64 Mpx PNG and JPEG images
 | `LOAD` alone | 0.53 s | 206 MiB |
 | `LOAD`, `GRAYSCALE`, `BLUR 5`, `THRESHOLD 128`, `SAVE` | 0.80 s | 207 MiB |
 | `LOAD`, `GRAYSCALE`, `THRESHOLD_OTSU`, `DILATE`, `ERODE`, `BLOBS` | 0.96 s | 218 MiB |
-| `LOAD`, `CHECKPOINT`, `GRAYSCALE`, `BLUR`, `INVERT`, `BLEND` | 1.9 s | 1814 MiB |
+| `LOAD`, `CHECKPOINT`, `GRAYSCALE`, `BLUR`, `INVERT`, `BLEND` | 0.8 s | 256 MiB |
 
 - The decode is about 85 % of the time of a typical pipeline, and it is also the
   memory peak: adding `GRAYSCALE`, `BLUR` and `THRESHOLD` to a `LOAD` of a 64 Mpx
   colour PNG left the process peak at 535 MiB, the same as `LOAD` alone.
   Single-image commands that filter or convert need one to three times the
   image beside it for as long as they run.
-- The commands that need much more are `BLEND`, `OVERLAY` and `COMPARE` (float
-  copies of both images, about 28 times a colour image's size: 1.6 GiB for 20 Mpx;
-  5.7 GiB for a 64 Mpx colour image, which the 2048 MiB budget above does not see
-  because it counts arrays a run keeps, not a command's inner temporaries),
-  `STATS` (a float64 copy and a deviation array, 16 times the image), `DITHER`
-  and `BLOBS` (a 32-bit label image: 4 bytes per pixel).
-  Prefer them on a `RESIZE`d or `CROP`ped image when the full size is not needed.
+- `BLEND`, `OVERLAY` and `COMPARE` work on bands of rows, so they no longer copy both
+  images to float. Beside the inputs, `BLEND` and `OVERLAY` need one more image
+  (their result: 3 times a colour image's size in all, 61 MiB beyond the inputs for 20 Mpx,
+  150 MiB for 50 Mpx; they were 28 times, 1.6 GiB and 4 GiB, and take less than half the time).
+  `COMPARE` needs about 4.5 times beyond the inputs (255 MiB for 20 Mpx), because the float32
+  difference stays whole: a mean over bands would round differently from the mean over the
+  array, and results must not change. A layer of another size is resampled whole first, which
+  adds a float32 copy of the result's size. Results are bit for bit what they were.
+- `STATS` holds one float64 copy of the image (8 times a colour image's size, 458 MiB for 20 Mpx;
+  it was 16 times) for the same reason: the standard deviation is summed over the whole copy.
+  A command's inner temporaries are not part of the live-buffer budget above; the result
+  arrays of `BLEND`, `OVERLAY` and `COMPARE` are, and are checked before they are allocated.
+- The commands that still need much more are `DITHER` (about 1.8 GiB for 20 Mpx) and `BLOBS`
+  (a 32-bit label image: 4 bytes per pixel). They are a real follow-up.
+  Prefer those on a `RESIZE`d or `CROP`ped image when the full size is not needed.
 
 Two ideas from the issue "Lazy image loading & memory profiling" were examined
 and **not** implemented, because the measurements show no gain that survives
