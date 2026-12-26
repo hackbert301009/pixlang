@@ -33,6 +33,7 @@ from typing import Any, Optional, Tuple
 import cv2
 import numpy as np
 
+from .cancel import check_cancel
 from .errors import CommandError
 from .image import (
     cast,
@@ -680,12 +681,10 @@ def _register_composition(r: CommandRegistry):
             raise RuntimeError("[OVERLAY] No executor context available.")
         saved_img, saved_meta = _get_buffer(_ctx, name, "OVERLAY", label="checkpoint named")
         current_img, current_meta = unwrap(image)
-        a, b, base_alpha, like = _blend_operands(current_img, saved_img)
-        al = float(alpha)
-        out = from_float01(al * b + (1.0 - al) * a, like)
+        out = _blend_banded("OVERLAY", current_img, saved_img, _blend_normal, float(alpha), _ctx)
         merged = dict(saved_meta)
         merged.update(current_meta)
-        return wrap(merge_alpha(out, base_alpha), merged)
+        return wrap(out, merged)
 
 
 BLEND_MODES = ("normal", "difference", "multiply", "screen", "add", "lighten", "darken")
@@ -807,26 +806,90 @@ def _match_channels(img: np.ndarray, n: int) -> np.ndarray:
     return np.dstack([color, alpha])
 
 
-def _blend_operands(current: np.ndarray, layer: np.ndarray):
-    """Prepare two images for blending.
+# Float32 values per row band of a blend or comparison: 1 MiB per array, so the temporaries of one
+# band stay in cache and the whole-image float copies (28 times a colour image) never exist.
+BAND_ELEMENTS = 1 << 18
 
-    Returns (a, b, base_alpha, like): float [0,1] colour planes of the current
-    image (a) and the layer (b, resized/channel-matched), the current alpha
-    channel (or None) and the current colour array (for dtype restoration).
+
+def _row_bands(shape):
+    """(first, end) rows of consecutive bands of at most BAND_ELEMENTS values; one row at least."""
+    per_row = max(1, math.prod(shape[1:]))
+    rows = max(1, BAND_ELEMENTS // per_row)
+    for first in range(0, shape[0], rows):
+        yield first, min(shape[0], first + rows)
+
+
+def _blend_banded(cmd: str, current: np.ndarray, layer: np.ndarray, formula, alpha: float, ctx) -> np.ndarray:
+    """Blend *layer* onto *current* with ``formula(a, b, alpha)`` over float [0,1] bands of rows.
+
+    Every pixel goes through the same float32 steps as a whole-image evaluation, so the result is
+    the same bit for bit; only the temporaries are bounded. The layer is resampled as a whole when
+    its size differs, because resampling mixes neighbouring rows.
     """
     base_color, base_alpha = split_alpha(current)
     layer_color, _ = split_alpha(layer)
     n = 3 if (_channels(base_color) >= 3 or _channels(layer_color) >= 3) else 1
     base_color = _match_channels(base_color, n)
     layer_color = _match_channels(layer_color, n)
-    if layer_color.shape[:2] != base_color.shape[:2]:
-        layer_color = cv2.resize(to_float01(layer_color),
-                                 (base_color.shape[1], base_color.shape[0]),
-                                 interpolation=cv2.INTER_LINEAR)
-        b = layer_color
+    height, width = base_color.shape[:2]
+    out_shape = base_color.shape if base_alpha is None else (height, width, 4)
+    out_bytes = math.prod(out_shape) * base_color.dtype.itemsize
+    resized = layer_color.shape[:2] != base_color.shape[:2]
+    resampled_bytes = math.prod((height, width, *layer_color.shape[2:])) * 4 if resized else 0
+    check_live(cmd, out_bytes + resampled_bytes, (current, layer))
+
+    # Float images are scaled by their largest value, so the scale is read from the whole image.
+    base_scale = value_max(base_color)
+    if resized:
+        layer_float = cv2.resize(to_float01(layer_color), (width, height), interpolation=cv2.INTER_LINEAR)
+        layer_scale = None
     else:
-        b = to_float01(layer_color)
-    return to_float01(base_color), b, base_alpha, base_color
+        layer_scale = value_max(layer_color)
+
+    out = np.empty(out_shape, dtype=base_color.dtype)
+    colour_out = out if base_alpha is None else out[:, :, :3]
+    for first, end in _row_bands(base_color.shape):
+        check_cancel(ctx)
+        a = to_float01(base_color[first:end], base_scale)
+        b = layer_float[first:end] if resized else to_float01(layer_color[first:end], layer_scale)
+        colour_out[first:end] = from_float01(formula(a, b, alpha), base_color, base_scale)
+    if base_alpha is not None:
+        out[:, :, 3] = base_alpha
+    return out
+
+
+def _blend_normal(a, b, al):
+    return al * b + (1.0 - al) * a
+
+
+def _blend_difference(a, b, al):
+    return np.abs(a - b)
+
+
+def _blend_multiply(a, b, al):
+    return al * (a * b) + (1.0 - al) * a
+
+
+def _blend_screen(a, b, al):
+    return al * (1.0 - (1.0 - a) * (1.0 - b)) + (1.0 - al) * a
+
+
+def _blend_add(a, b, al):
+    return np.clip(a + al * b, 0, 1)
+
+
+def _blend_lighten(a, b, al):
+    return al * np.maximum(a, b) + (1.0 - al) * a
+
+
+def _blend_darken(a, b, al):
+    return al * np.minimum(a, b) + (1.0 - al) * a
+
+
+_BLEND_FORMULAS = {
+    "normal": _blend_normal, "difference": _blend_difference, "multiply": _blend_multiply,
+    "screen": _blend_screen, "add": _blend_add, "lighten": _blend_lighten, "darken": _blend_darken,
+}
 
 
 def _color_canvas(img: np.ndarray) -> np.ndarray:
@@ -1113,29 +1176,10 @@ def _register_blend(r: CommandRegistry):
             raise RuntimeError("[BLEND] Requires executor context.")
         saved_img, _ = _get_buffer(_ctx, checkpoint_name, "BLEND", label="checkpoint")
         current_img, current_meta = unwrap(image)
-        a, b, base_alpha, like = _blend_operands(current_img, saved_img)
-        al = float(alpha)
-
-        mode = mode.lower()
-        if mode == "normal":
-            result_f = al * b + (1.0 - al) * a
-        elif mode == "difference":
-            result_f = np.abs(a - b)
-        elif mode == "multiply":
-            result_f = al * (a * b) + (1.0 - al) * a
-        elif mode == "screen":
-            result_f = 1.0 - (1.0 - a) * (1.0 - b)
-            result_f = al * result_f + (1.0 - al) * a
-        elif mode == "add":
-            result_f = np.clip(a + al * b, 0, 1)
-        elif mode == "lighten":
-            result_f = al * np.maximum(a, b) + (1.0 - al) * a
-        elif mode == "darken":
-            result_f = al * np.minimum(a, b) + (1.0 - al) * a
-        else:
-            raise CommandError("BLEND", f"Unknown mode '{mode}'. Valid: {', '.join(BLEND_MODES)}")
-
-        out = merge_alpha(from_float01(result_f, like), base_alpha)
+        formula = _BLEND_FORMULAS.get(mode.lower())
+        if formula is None:
+            raise CommandError("BLEND", f"Unknown mode '{mode.lower()}'. Valid: {', '.join(BLEND_MODES)}")
+        out = _blend_banded("BLEND", current_img, saved_img, formula, float(alpha), _ctx)
         return wrap(out, current_meta)
 
 

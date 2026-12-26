@@ -3,6 +3,7 @@ import dataclasses
 import math
 import operator
 
+import numpy as np
 from hypothesis import HealthCheck, settings
 from hypothesis import strategies as st
 
@@ -252,3 +253,55 @@ def evaluate(tree):
             break
         left = right
     return result
+
+
+IMAGE_DTYPES = ("uint8", "uint16", "int16", "int32", "float32", "float64", "bool")
+EDGE_FLOATS = (0.0, 1.0, 0.5, 255.0, -1.0, 1e-30, 3e38, float("nan"), float("inf"), float("-inf"))
+
+
+def edge_image(rng, dtype, shape, edges=True):
+    """Random image of *dtype* mixing full-range values with the ones that break saturating casts.
+
+    Integer images get 0 and the type's maximum, float images also NaN, infinities, values
+    above 1 (the 0 to 255 convention) and negatives.
+    """
+    dtype = np.dtype(dtype)
+    if dtype == np.bool_:
+        return rng.integers(0, 2, shape).astype(bool)
+    if np.issubdtype(dtype, np.integer):
+        info = np.iinfo(dtype)
+        image = rng.integers(0, info.max, shape, dtype=dtype, endpoint=True)
+        pool = np.array([0, info.max, info.max - 1, 1], dtype=dtype)
+    else:
+        scale = rng.choice([1.0, 255.0])
+        image = (rng.random(shape) * scale).astype(dtype)
+        pool = np.array(EDGE_FLOATS, dtype=dtype)
+    if edges and image.size:
+        flat = image.reshape(-1)
+        picks = rng.integers(0, flat.size, max(1, flat.size // 8))
+        flat[picks] = rng.choice(pool, picks.size)
+    return image
+
+
+@st.composite
+def blend_cases(draw, same_size=None):
+    """(current, saved, alpha) for the commands that mix two images; shapes, depths and sizes vary.
+
+    The layer is another size about one time in four, which takes the resize path.
+    """
+    rng = np.random.default_rng(draw(st.integers(0, 2**32 - 1)))
+    height = draw(st.integers(1, 9))
+    width = draw(st.integers(1, 9))
+    channels = draw(st.sampled_from([None, 3, 4]))
+    layer_channels = draw(st.sampled_from([None, 3, 4]))
+    resized = draw(st.booleans() if same_size is None else st.just(not same_size))
+    layer_height = draw(st.integers(1, 9)) if resized else height
+    layer_width = draw(st.integers(1, 9)) if resized else width
+
+    def shape(h, w, c):
+        return (h, w) if c is None else (h, w, c)
+
+    current = edge_image(rng, draw(st.sampled_from(IMAGE_DTYPES)), shape(height, width, channels))
+    saved = edge_image(rng, draw(st.sampled_from(IMAGE_DTYPES)), shape(layer_height, layer_width, layer_channels))
+    alpha = draw(st.sampled_from([0.0, 0.25, 0.5, 1.0, 0.3333333, 1.5, -0.5]))
+    return current, saved, alpha
