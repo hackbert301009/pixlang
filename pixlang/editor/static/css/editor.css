@@ -288,6 +288,9 @@ kbd {
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .toggle:hover { background: var(--bg-3); color: var(--text-1); }
+/* Without a label in the tab strip; the bottom panel is only about 420 px wide beside the sidebar and the preview. */
+.toggle.sm { height: 24px; padding: 0 2px; font-size: var(--fs-12); }
+.toggle[hidden] { display: none; }
 .switch { position: relative; width: 26px; height: 16px; border-radius: 99px; background: var(--bg-4); border: 1px solid var(--border-3); transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .switch .knob { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--text-2); transition: transform var(--dur) var(--ease), background var(--dur) var(--ease); }
 .toggle[aria-checked="true"] { color: var(--text-1); }
@@ -536,7 +539,14 @@ body.resizing.row { cursor: row-resize !important; }
   width: 100%; height: 24px; padding: 0 var(--sp-1); border-radius: var(--r-1); text-align: left;
   font: 400 var(--fs-12)/1 var(--font-mono); color: var(--text-2);
 }
+/* The two extra columns must fit the narrowest bottom panel (a phone's 358 px of content). */
+.timing.with-memory .trow { grid-template-columns: 34px minmax(56px, 1fr) minmax(24px, 48px) 64px 56px 64px; gap: var(--sp-2); }
+.trow .tm { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.trow-head { height: 18px; color: var(--text-3); font-size: var(--fs-11); }
+.timing-note { padding: 0 0 var(--sp-2); color: var(--text-3); font-size: var(--fs-12); }
 .trow:hover { background: var(--bg-3); color: var(--text-1); }
+.trow-head:hover { background: none; color: var(--text-3); }
+.trow-head .tb { visibility: hidden; }
 .trow .tl { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .trow .tn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
 .trow .tn small { color: var(--text-3); font-size: var(--fs-11); margin-left: 4px; }

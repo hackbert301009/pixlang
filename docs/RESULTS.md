@@ -187,6 +187,10 @@ charged only for the part of its peak above everything before it: `0.0` means
 OpenCV's own allocations and made a loop of 40 000 small commands 4.5 times
 slower, which would have distorted the times next to it.
 
+The editor asks for the same object with `"profile": true` in the body of `POST /api/run` (the switch in the Timing tab) and
+finds it under `profile` in the response; without the key the response has none. Because the editor server keeps running
+between runs, `peak_growth_bytes` there only counts growth beyond every earlier run's peak, so it is usually 0; `image_bytes` is exact.
+
 ### CSV
 
 One row per run (a batch has one row per input). Columns:

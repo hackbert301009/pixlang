@@ -26,7 +26,7 @@ import {
 } from "./layout.js";
 import { watchConnection } from "./connection.js";
 import {
-  api, store, $, $$, h, icon, debounce, localizeKbd, catVar, fmtMs, toast, isMac,
+  api, store, $, $$, h, icon, debounce, localizeKbd, catVar, fmtMs, fmtBytes, toast, isMac,
 } from "./util.js";
 
 const PARSE_TIMEOUT_MS = 10_000;
@@ -46,6 +46,7 @@ const S = {
   running: false,
   pending: false,
   auto: store.getBool("autoRun", false),
+  profile: store.getBool("profileRun", false),
   tree: [],
   flowScale: store.getNumber("flowScale", 1, { min: 0.5, max: 2 }),
 };
@@ -468,6 +469,14 @@ function appendOutput(nodes) {
   view.scrollTop = view.scrollHeight;
 }
 
+function memoryCells(p) {
+  const growth = p && p.peak_growth_bytes ? "+" + fmtBytes(p.peak_growth_bytes) : "—";
+  return [
+    h("span", { class: "tm", title: p && p.shape ? `${p.shape.join("×")} ${p.dtype}` : "no image" }, p && p.image_bytes ? fmtBytes(p.image_bytes) : "—"),
+    h("span", { class: "tm", title: "How far this line pushed the process's peak memory above everything before it" }, growth),
+  ];
+}
+
 function renderTiming(r = S.lastRun) {
   const host = $("#bp-timing");
   const lt = r && r.stats ? r.stats.line_times || {} : {};
@@ -477,11 +486,17 @@ function renderTiming(r = S.lastRun) {
     return;
   }
   const max = Math.max(...rows.map(r => r.ms), 0.001);
+  // Only a run that was asked for the profile has memory numbers; the switch applies to the next run.
+  const memory = S.profile && r.profile ? new Map(r.profile.lines.filter(p => p.file === null).map(p => [p.line, p])) : null;
   const byName = new Map(S.lang.commands.map(c => [c.name, c]));
-  host.replaceChildren(h("div", { class: "timing" },
+  host.replaceChildren(h("div", { class: "timing" + (memory ? " with-memory" : "") },
     h("div", { class: "timing-head" },
       h("span", null, `${r.stats.commands_executed} commands executed`),
       h("span", null, "Total ", h("strong", null, fmtMs(r.stats.total_ms)))),
+    S.profile && !memory ? h("div", { class: "timing-note" }, "Run again to measure memory.") : null,
+    memory ? h("div", { class: "trow trow-head", "aria-hidden": "true" },
+      h("span", { class: "tl" }), h("span", { class: "tn" }), h("span", { class: "tb" }),
+      h("span", { class: "tv" }, "time"), h("span", { class: "tm" }, "image"), h("span", { class: "tm" }, "peak")) : null,
     rows.map(row => h("button", {
       class: "trow", title: `Line ${row.line}: ${row.name}`,
       style: { "--rail": catVar(byName.get(row.name)?.category || "Other") },
@@ -489,7 +504,8 @@ function renderTiming(r = S.lastRun) {
     }, h("span", { class: "tl" }, "L" + row.line),
     h("span", { class: "tn" }, row.name, row.count > 1 ? h("small", null, "×" + row.count) : null),
     h("span", { class: "tb" }, h("span", { style: { width: Math.max(1, (row.ms / max) * 100) + "%" } })),
-    h("span", { class: "tv" }, fmtMs(row.ms))))));
+    h("span", { class: "tv" }, fmtMs(row.ms)),
+    ...(memory ? memoryCells(memory.get(row.line)) : [])))));
 }
 
 // ── Flow ─────────────────────────────────────────────────────────────────────
@@ -619,6 +635,7 @@ async function runPipeline({ quiet = false, auto = false } = {}) {
 
   const code = view.state.doc.toString();
   const body = { code };
+  if (S.profile) body.profile = true;
   if (S.file.kind === "workspace") body.path = S.file.path;
   if (S.file.kind === "example") body.example = S.file.example;
   const started = new Date();
@@ -812,6 +829,13 @@ function wire() {
   $("#btn-run").addEventListener("click", () => runPipeline());
   $("#btn-auto").addEventListener("click", () => setAuto(!S.auto));
   $("#btn-auto").setAttribute("aria-checked", String(S.auto));
+  $("#btn-profile").setAttribute("aria-checked", String(S.profile));
+  $("#btn-profile").addEventListener("click", () => {
+    S.profile = !S.profile;
+    store.set("profileRun", S.profile);
+    $("#btn-profile").setAttribute("aria-checked", String(S.profile));
+    renderTiming();
+  });
   $("#btn-save").addEventListener("click", () => saveFile());
   $("#btn-theme").addEventListener("click", toggleTheme);
   $("#btn-palette").addEventListener("click", () => palette.open());
