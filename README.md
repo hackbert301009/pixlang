@@ -397,7 +397,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX008 | ERROR / WARNING | `REPEAT` with a negative or non-integer count (error) or a count of 0 (warning, the body never runs) |
 | PX009 | INFO | Empty pipeline (PX002 is reported for it as well) |
 | PX010 | INFO | THRESHOLD on an image that may still be colour |
-| PX011 | ERROR | Unknown command name |
+| PX011 | ERROR | Unknown command name, or an unknown function in an expression (reported by the linker with a file, by PX011 without one) |
 | PX012 | WARNING | Bare word looks like a typo of a defined variable |
 | PX013 | WARNING | `SET` value is a bare image property or command name (stored as a string) |
 | PX014 | WARNING | Same `MEASURE` name twice on one path (in one block, or again inside a nested block / `ROI`) |

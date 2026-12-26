@@ -56,6 +56,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.frames import Frame
+from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
@@ -985,12 +986,33 @@ def rule_px010_threshold_before_gray(ctx, flat, registry):
     return diags
 
 
+def _unknown_functions(ctx) -> List[Diagnostic]:
+    diags = []
+    for stmt in walk_statements(ctx.main):
+        for value in statement_exprs(stmt):
+            for node in walk_expr(value):
+                if not isinstance(node, Call) or node.func in BUILTIN_FUNCTIONS \
+                        or node.func in ctx.funcs or node.func in ctx.imported \
+                        or "." in node.func:          # a module alias needs the linker
+                    continue
+                close = difflib.get_close_matches(
+                    node.func, list(BUILTIN_FUNCTIONS) + list(ctx.funcs), n=3, cutoff=0.6)
+                hint = f" Did you mean: {', '.join(close)}?" if close else ""
+                diags.append(_diag("PX011", Severity.ERROR,
+                                   f"Unknown function '{node.func}'.{hint}", node))
+    return diags
+
+
 @_rule
 def rule_px011_unknown_commands(ctx, flat, registry):
-    """PX011 — command name is neither a FUNC nor a registered command."""
+    """PX011 — command name is neither a FUNC nor a registered command.
+
+    Also a function called in an expression that is neither a builtin, a FUNC nor an imported
+    name. With a path the linker reports that (LNK010); without one nothing else would.
+    """
+    diags = _unknown_functions(ctx) if ctx.path is None and not ctx.unresolved_include else []
     if registry is None:
-        return []
-    diags = []
+        return diags
     cmds = list(flat)
     for fn in ctx.funcs.values():
         cmds.extend(_flatten(fn.body))
