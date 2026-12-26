@@ -1,11 +1,10 @@
 """DITHER keeps only the running error of the rows in flight; the result must stay what a whole-image buffer gave."""
-import subprocess
-import sys
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
 import pytest
-from helpers import same_bits
+from helpers import peak_growth_kib, same_bits
 from hypothesis import given
 from hypothesis import strategies as st
 from strategies import IMAGE_DTYPES, edge_image, property_settings
@@ -152,17 +151,13 @@ def test_smooth_gradient_and_flat_fields_match():
             assert np.array_equal(floyd_steinberg(image, levels), reference_floyd_steinberg(image, levels))
 
 
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="reads the peak from /proc")
 def test_peak_memory_stays_near_the_image():
     """The error buffer and the float result were 32 times a colour image; the output alone is one."""
-    script = (
-        "import numpy as np, resource\n"
+    setup = (
+        "import numpy as np\n"
         "from pixlang.commands import registry\n"
-        "rng = np.random.default_rng(0)\n"
-        "img = rng.integers(0, 256, (1500, 2000, 3), dtype=np.uint8)\n"
-        "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
-        "registry.invoke('DITHER', img, [4], {})\n"
-        "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before)\n")
-    grown_kib = int(subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
-                                   check=True).stdout)
+        "img = np.random.default_rng(0).integers(0, 256, (1500, 2000, 3), dtype=np.uint8)\n")
+    grown_kib = peak_growth_kib(setup, "registry.invoke('DITHER', img, [4], {})")
     image_kib = 1500 * 2000 * 3 // 1024
     assert grown_kib < 4 * image_kib

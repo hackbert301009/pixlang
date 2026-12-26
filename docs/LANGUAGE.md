@@ -855,8 +855,14 @@ What the numbers say, measured on synthetic 8 to 64 Mpx PNG and JPEG images
   the pixels of one anti-diagonal are in flight, so it keeps four columns of running sums per row
   instead of a float copy of the image, and rounds into the output depth as it goes. The additions to
   each pixel are in the same order as before, so the result is bit for bit the same.
-- `BLOBS` still needs a 32-bit label image (4 bytes per pixel). It is a real follow-up.
-  Prefer it on a `RESIZE`d or `CROP`ped image when the full size is not needed.
+- `BLOBS` needs the 32-bit label image (4 bytes per pixel) and the mask OpenCV labels, so about 6 times a
+  gray mask beyond the input (118 MiB for 20 Mpx, 291 MiB for 50 Mpx; it was 8 times, 155 and 339 MiB):
+  the mask is built in bands straight into bytes and freed after the labelling, and the outline of
+  each blob is traced on its bounding box only. What stays is the label image itself, OpenCV's
+  tables while it labels, and for a blob as large as the image a box-sized patch with OpenCV's
+  bordered copy of it. A mask of thousands of tiny blobs also costs OpenCV's statistics (about
+  18 bytes per label, found before the 10 000-blob limit is applied). Prefer `BLOBS` on a `RESIZE`d or
+  `CROP`ped image when the full size is not needed.
 
 Two ideas from the issue "Lazy image loading & memory profiling" were examined
 and **not** implemented, because the measurements show no gain that survives

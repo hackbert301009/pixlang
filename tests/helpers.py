@@ -94,3 +94,27 @@ def same_bits(actual, expected):
         keep = ~nan_a
         return a[keep].tobytes() == b[keep].tobytes()
     return a.tobytes() == b.tobytes()
+
+
+PEAK_SCRIPT = """
+def high_water_kib():
+    with open("/proc/self/status") as status:
+        return next(int(line.split()[1]) for line in status if line.startswith("VmHWM"))
+
+{setup}
+before = high_water_kib()
+{call}
+print(high_water_kib() - before)
+"""
+
+
+def peak_growth_kib(setup: str, call: str) -> int:
+    """How far *call* raises the resident-memory peak of a fresh process that has run *setup*.
+
+    The peak comes from /proc (VmHWM). ``ru_maxrss`` of a child also holds the size its parent had
+    when it forked, so a parent that is already large hides the growth being measured. Callers skip
+    where /proc is missing.
+    """
+    script = PEAK_SCRIPT.format(setup=setup, call=call)
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    return int(result.stdout)

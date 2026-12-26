@@ -7,7 +7,15 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from .builtin import CATEGORIES, _color, _color_canvas, _command, _ensure_gray_raw, _put_text
+from .builtin import (
+    CATEGORIES,
+    _color,
+    _color_canvas,
+    _command,
+    _ensure_gray_raw,
+    _put_text,
+    _row_bands,
+)
 from .cancel import check_cancel
 from .errors import CommandError
 from .image import require_image, unwrap, wrap
@@ -41,16 +49,29 @@ CANCEL_CHECK_EVERY = 256     # blobs between looks at the cancel event
 CATEGORIES.update({"BLOBS": "Analysis", "SORT_BLOBS": "Analysis", "DRAW_BLOBS": "Annotation"})
 
 
-def foreground(cmd: str, img: np.ndarray, polarity: str = "bright") -> np.ndarray:
-    """Boolean foreground of a binary mask; shared by every command that measures a mask."""
+def foreground_mask(cmd: str, img: np.ndarray, polarity: str = "bright") -> np.ndarray:
+    """Foreground of a binary mask as 0/1 bytes; shared by every command that measures a mask.
+
+    Built in bands of rows: the non-zero levels of a whole image would be copied for the
+    check, and a boolean mask plus its byte copy sit beside the label image otherwise.
+    """
     gray = _ensure_gray_raw(img)
-    lit = gray != 0
-    levels = gray[lit]
-    if levels.size and levels.min() != levels.max():
-        raise CommandError(
-            cmd, "the image is not a binary mask (it has more than one non-zero level). "
-                 "Apply THRESHOLD or THRESHOLD_OTSU first.")
-    return lit if polarity == "bright" else ~lit
+    mask = np.empty(gray.shape, np.uint8)
+    level = None
+    for first, end in _row_bands(gray.shape):
+        band = gray[first:end]
+        lit = band != 0
+        levels = band[lit]
+        if levels.size:
+            # a NaN differs from everything, itself included, as it does for min() != max()
+            if level is None:
+                level = levels[0]
+            if (levels != level).any():
+                raise CommandError(
+                    cmd, "the image is not a binary mask (it has more than one non-zero level). "
+                         "Apply THRESHOLD or THRESHOLD_OTSU first.")
+        mask[first:end] = lit if polarity == "bright" else ~lit
+    return mask
 
 
 def _scale(ctx: dict) -> Optional[float]:
@@ -67,7 +88,8 @@ def _scale(ctx: dict) -> Optional[float]:
 
 
 def _outline(labels: np.ndarray, x: int, y: int, w: int, h: int, label: int) -> np.ndarray:
-    patch = (labels[y:y + h, x:x + w] == label).astype(np.uint8)
+    # a boolean array is 0/1 bytes already; a copy of the patch of a large blob would sit beside the label image
+    patch = (labels[y:y + h, x:x + w] == label).view(np.uint8)
     found = cv2.findContours(patch, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(x, y))[-2]
     return max(found, key=len)
 
@@ -156,9 +178,10 @@ def register_blobs(r: CommandRegistry) -> None:
         scale = _scale(_ctx)
         img, _ = unwrap(image)
         check_array("BLOBS", img.shape[0], img.shape[1], 1, LABEL_ITEMSIZE)
-        mask = foreground("BLOBS", img, polarity).astype(np.uint8)
+        mask = foreground_mask("BLOBS", img, polarity)
         _, labels, stats, centroids = cv2.connectedComponentsWithStats(
             mask, connectivity=connectivity)
+        del mask
 
         areas = stats[1:, cv2.CC_STAT_AREA]
         keep = areas >= min_area
