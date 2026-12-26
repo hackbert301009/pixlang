@@ -220,21 +220,35 @@ def _decode_raw(data: bytes, w: int, h: int, fmt: str, order: str) -> np.ndarray
     return np.dstack([b8, g8, r8])
 
 
+# Columns of a row that hold error from the row above or from the pixel to the left at one time:
+# the pixel being processed and the three after it. A power of two, so a column's slot is a mask.
+DIFFUSION_WINDOW = 4
+
+
 def floyd_steinberg(img: np.ndarray, levels: int = 2) -> np.ndarray:
     """Floyd–Steinberg error diffusion to *levels* evenly spaced values.
 
     Vectorised along anti-diagonals: pixel (y, x) depends only on pixels with
     a smaller ``t = x + 2y``, so all pixels with the same t are processed in
     one NumPy step (≈ W + 2H steps instead of W·H).
+
+    Only the pixels of one anti-diagonal are in flight, so the running sums live in a
+    window of DIFFUSION_WINDOW columns per row instead of a float copy of the image, and
+    each result is rounded into the output depth as it is made. A pixel's sum gets
+    its additions in the same order as a whole-image buffer would give them (the pixel,
+    then the errors of its upper left, upper, left and upper right neighbours), so the
+    result is the same bit for bit.
     """
     squeeze = img.ndim == 2
     src = img[:, :, None] if squeeze else img
     h, w, c = src.shape
     top = float(value_max(src))
     step = top / (levels - 1)
-    buf = np.zeros((h + 1, w + 2, c), np.float64)
-    buf[:h, 1:w + 1] = src
-    out = np.empty((h, w, c), np.float64)
+    mask = DIFFUSION_WINDOW - 1
+    window = np.zeros((h + 1, DIFFUSION_WINDOW, c), np.float64)
+    for column in range(min(w, mask)):
+        window[:h, column] = src[:, column]
+    out = np.empty(src.shape, src.dtype)
     ys_all = np.arange(h)
     for t in range(w + 2 * (h - 1)):
         y0 = max(0, (t - w + 2) // 2)
@@ -243,15 +257,17 @@ def floyd_steinberg(img: np.ndarray, levels: int = 2) -> np.ndarray:
             continue
         ys = ys_all[y0:y1 + 1]
         xs = t - 2 * ys
-        old = buf[ys, xs + 1]
+        here, right, left = xs & mask, (xs + 1) & mask, (xs - 1) & mask
+        # the column three ahead enters the window; past the right edge it is never read
+        window[ys, left] = src[ys, np.minimum(xs + mask, w - 1)]
+        old = window[ys, here]
         new = np.clip(np.rint(old / step) * step, 0, top)
-        out[ys, xs] = new
+        out[ys, xs] = cast(new, src.dtype)
         err = old - new
-        buf[ys, xs + 2] += err * (7 / 16)
-        buf[ys + 1, xs] += err * (3 / 16)
-        buf[ys + 1, xs + 1] += err * (5 / 16)
-        buf[ys + 1, xs + 2] += err * (1 / 16)
-    out = cast(out, src.dtype)
+        window[ys, right] += err * (7 / 16)
+        window[ys + 1, left] += err * (3 / 16)
+        window[ys + 1, here] += err * (5 / 16)
+        window[ys + 1, right] += err * (1 / 16)
     return out[:, :, 0] if squeeze else out
 
 

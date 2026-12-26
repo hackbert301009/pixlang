@@ -850,9 +850,13 @@ What the numbers say, measured on synthetic 8 to 64 Mpx PNG and JPEG images
   it was 16 times) for the same reason: the standard deviation is summed over the whole copy.
   A command's inner temporaries are not part of the live-buffer budget above; the result
   arrays of `BLEND`, `OVERLAY` and `COMPARE` are, and are checked before they are allocated.
-- The commands that still need much more are `DITHER` (about 1.8 GiB for 20 Mpx) and `BLOBS`
-  (a 32-bit label image: 4 bytes per pixel). They are a real follow-up.
-  Prefer those on a `RESIZE`d or `CROP`ped image when the full size is not needed.
+- `DITHER` (error diffusion) needs the size of its result beyond the input: 1.0 times (58 MiB for a
+  20 Mpx colour image, 145 MiB for 50 Mpx; it was 32 times, 1.8 GiB and 4.5 GiB, in the same time). Only
+  the pixels of one anti-diagonal are in flight, so it keeps four columns of running sums per row
+  instead of a float copy of the image, and rounds into the output depth as it goes. The additions to
+  each pixel are in the same order as before, so the result is bit for bit the same.
+- `BLOBS` still needs a 32-bit label image (4 bytes per pixel). It is a real follow-up.
+  Prefer it on a `RESIZE`d or `CROP`ped image when the full size is not needed.
 
 Two ideas from the issue "Lazy image loading & memory profiling" were examined
 and **not** implemented, because the measurements show no gain that survives
