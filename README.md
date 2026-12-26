@@ -390,7 +390,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX001 | ERROR | Pipeline does not start with LOAD (`LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` and a call of a user `FUNC` are accepted too) |
 | PX002 | WARNING | No SAVE — output never written |
 | PX003 | WARNING | FIND_CONTOURS without a draw command |
-| PX004 | ERROR | OVERLAY references undefined CHECKPOINT |
+| PX004 | ERROR / WARNING | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that is not created yet (error); a warning when it is created on only some paths (one `IF` branch, a loop that may run zero times) |
 | PX005 | ERROR / WARNING | `$variable` used before anything defines it (`SET`, `FOR`, `MEASURE`, or a command that writes it); a warning when it is set on only some paths (one `IF` branch, a loop that may run zero times or stop early) |
 | PX006 | INFO | Identical consecutive commands |
 | PX007 | WARNING | RESIZE after filtering step |

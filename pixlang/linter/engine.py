@@ -10,6 +10,7 @@ Built-in rules:
   PX002  WARNING — SAVE / SAVE_EACH missing (output never written)
   PX003  WARNING — FIND_CONTOURS not followed by a draw command
   PX004  ERROR   — OVERLAY / BLEND / COMPARE use a checkpoint not created yet
+         WARNING — checkpoint created on only some paths (one IF branch, a loop that may not run)
   PX005  ERROR   — variable used before it is defined (order-aware)
          WARNING — variable defined on only some paths (one IF branch, a loop that may not run)
   PX006  INFO    — repeated identical command (possible copy-paste)
@@ -392,34 +393,6 @@ def rule_px003_contours_draw(ctx, flat, registry):
     return diags
 
 
-@_rule
-def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
-    """PX004 — OVERLAY / BLEND / COMPARE need an existing checkpoint/buffer."""
-    diags = []
-    created: Set[str] = set()
-    for stmt in _walk_main(ctx):
-        if isinstance(stmt, (BufStmt, AllocStmt)):
-            created.add(stmt.name)
-            continue
-        if not isinstance(stmt, Command):
-            continue
-        first = _first_argument(stmt, registry)
-        if stmt.name == "CHECKPOINT":
-            created.add("default" if first is _ABSENT else _arg_text(first))
-        elif stmt.name in ("OVERLAY", "BLEND", "COMPARE"):
-            if first is not _ABSENT and not isinstance(first, (str, BareIdent)):
-                continue                      # computed name: cannot check
-            name = "default" if first is _ABSENT else _arg_text(first)
-            if name not in created:
-                diags.append(_diag(
-                    "PX004", Severity.ERROR,
-                    f"{stmt.name} references checkpoint '{name}' which has not been "
-                    "created yet.", stmt))
-            if stmt.name == "COMPARE":
-                created.add("diff")
-    return diags
-
-
 def _template_pattern(name: str) -> re.Pattern[str]:
     parts = re.split(r"\{\w+\}", name)
     return re.compile(r"\w+".join(re.escape(p) for p in parts))
@@ -444,6 +417,21 @@ def _declared_variables(cmd: Command, registry) -> tuple:
         {key: _literal_name(value) for key, value in cmd.named.items()})
     exact = [n for n in names if "{" not in n]
     return exact, [_template_pattern(n) for n in names if "{" in n]
+
+
+def _buffer_names(stmt: Any, registry) -> tuple:
+    """``(names, dynamic)`` of the buffers and checkpoints a statement creates.
+
+    ``dynamic`` is true when a name is only known as a pattern (``CHECKPOINT $n``).
+    """
+    if isinstance(stmt, (BufStmt, AllocStmt)):
+        return [stmt.name], False
+    if not isinstance(stmt, Command) or registry is None or stmt.name not in registry:
+        return [], False
+    _, slots = registry.get_info(stmt.name).written_names(
+        [_literal_name(a) for a in stmt.args],
+        {key: _literal_name(value) for key, value in stmt.named.items()})
+    return [n for n in slots if "{" not in n], any("{" in n for n in slots)
 
 
 def _declared_buffers(stmts: List[Any], registry) -> Set[str]:
@@ -561,6 +549,10 @@ def _runs_at_least_once(stmt: Any) -> bool:
 
 _LOOPS = (RepeatBlock, WhileBlock, ForBlock)
 
+# Buffers and checkpoints share the flow state with variables under a key no variable name can have.
+_BUFFER = "buffer:"
+BUFFER_READERS = ("OVERLAY", "BLEND", "COMPARE")
+
 
 class _DefinitionFlow:
     """Follows which variables exist along the paths of a body, in program order.
@@ -631,8 +623,11 @@ class _DefinitionFlow:
             reaching.append(state)
         return _join(reaching)
 
+    def _carried(self, body: List[Any]) -> Set[str]:
+        return _defs_in(body, self.registry)
+
     def _loop(self, stmt: Any, state: _Defs) -> Optional[_Defs]:
-        carried = _defs_in(stmt.body, self.registry)
+        carried = self._carried(stmt.body)
         if self.checking:
             if isinstance(stmt, WhileBlock):
                 self.carried.append(carried)
@@ -671,6 +666,8 @@ class _DefinitionFlow:
 
     def _note_writes(self, stmt: Any, state: _Defs) -> None:
         under = frozenset(self.under)
+        for name in _buffer_names(stmt, self.registry)[0]:
+            state.write(_BUFFER + name, under)
         if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
             if not self.only_command_results:
                 state.write(stmt.var_name, under)
@@ -718,6 +715,54 @@ class _DefinitionFlow:
                     "PX005", Severity.ERROR,
                     f"Variable '${name}' is used but never defined with SET{self.hint(name)}.",
                     ref))
+
+
+class _BufferFlow(_DefinitionFlow):
+    """The same path analysis for checkpoints and buffers read by OVERLAY, BLEND and COMPARE."""
+
+    def _carried(self, body: List[Any]) -> Set[str]:
+        return {_BUFFER + name for stmt in walk_statements(body)
+                for name in _buffer_names(stmt, self.registry)[0]}
+
+    def _check_reads(self, stmt: Any, state: _Defs) -> None:
+        if not isinstance(stmt, Command) or stmt.name not in BUFFER_READERS:
+            return
+        first = _first_argument(stmt, self.registry)
+        if first is not _ABSENT and not isinstance(first, (str, BareIdent)):
+            return                            # computed name: cannot check
+        name = "default" if first is _ABSENT else _arg_text(first)
+        key = _BUFFER + name
+        if key in state.sure:
+            return
+        if key in state.some:
+            guards = state.guards.get(key, frozenset())
+            if (guards and guards <= set(self.under)) or name in self.reported:
+                return
+            self.reported.add(name)
+            self.emit(_diag(
+                "PX004", Severity.WARNING,
+                f"{stmt.name} uses checkpoint '{name}' which may not exist here: it is only "
+                "created on some paths (one branch of an IF, or a loop that can run zero "
+                "times or stop early). Create it before the IF or loop, or in every branch.",
+                stmt))
+        elif self.under and any(key in names for names in self.carried):
+            return                            # a guarded read of what an earlier pass created
+        else:
+            self.emit(_diag(
+                "PX004", Severity.ERROR,
+                f"{stmt.name} references checkpoint '{name}' which has not been "
+                "created yet.", stmt))
+
+
+@_rule
+def rule_px004_overlay_needs_checkpoint(ctx, flat, registry):
+    """PX004 — OVERLAY / BLEND / COMPARE need a checkpoint that exists on every path."""
+    if ctx.unresolved_include or any(
+            _buffer_names(s, registry)[1] for s in walk_statements(ctx.main)):
+        return []                             # a name only known at run time may be any of them
+    diags: List[Diagnostic] = []
+    _BufferFlow(ctx, registry, [], diags.append).run(ctx.main_body, _Defs())
+    return diags
 
 
 @_rule

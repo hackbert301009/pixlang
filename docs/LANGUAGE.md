@@ -895,7 +895,7 @@ PixLang's rules:
 | PX001 | error | the pipeline does not start with `LOAD`, `LOAD_GLOB`, `USE`, `ALLOC`, `INCLUDE` or a call of a user `FUNC` |
 | PX002 | warning | no `SAVE` / `SAVE_EACH` |
 | PX003 | warning | `FIND_CONTOURS` not followed by a draw command |
-| PX004 | error | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet |
+| PX004 | error / warning | `OVERLAY` / `BLEND` / `COMPARE` use a checkpoint that does not exist yet (error), or that is created on only some paths: one `IF` branch, a loop that may run zero times (warning) |
 | PX005 | error / warning | a variable is used before anything defines it, or is set on only some paths (see below) |
 | PX006 | info | the same command twice in a row in one block (not across a block boundary, not a measuring command) |
 | PX007 | warning | `RESIZE` after a filtering step |
