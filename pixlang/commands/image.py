@@ -107,15 +107,20 @@ def to_u8(img: np.ndarray) -> np.ndarray:
     raise ValueError(f"Unsupported dtype {img.dtype}")
 
 
-def to_float01(img: np.ndarray) -> np.ndarray:
-    """Return float32 values in [0, 1] according to the depth convention."""
-    return (img.astype(np.float32) / np.float32(value_max(img)))
+def to_float01(img: np.ndarray, scale: Optional[float] = None) -> np.ndarray:
+    """Return float32 values in [0, 1] according to the depth convention.
+
+    A caller that converts a picture piece by piece passes the *scale* of the
+    whole picture: a float image's scale depends on its largest value, which a
+    piece may not hold.
+    """
+    return (img.astype(np.float32) / np.float32(value_max(img) if scale is None else scale))
 
 
-def from_float01(values: np.ndarray, like: np.ndarray) -> np.ndarray:
-    """Inverse of to_float01 using *like*'s dtype/scale."""
+def from_float01(values: np.ndarray, like: np.ndarray, scale: Optional[float] = None) -> np.ndarray:
+    """Inverse of to_float01 using *like*'s dtype/scale (or the whole picture's *scale*)."""
     values = np.clip(values, 0.0, 1.0)
-    return cast(values * value_max(like), like.dtype)
+    return cast(values * (value_max(like) if scale is None else scale), like.dtype)
 
 
 def split_alpha(img: np.ndarray):

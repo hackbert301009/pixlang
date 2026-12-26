@@ -65,3 +65,32 @@ def odd_named_file(folder: Path, raw_name: bytes = b"bad\xff.png") -> Path:
     except OSError:
         pytest.skip("the filesystem does not accept non-UTF-8 file names")
     return path
+
+
+def reference_match(img, n):
+    """Channel matching of gray, BGR and BGRA images as the mixing commands did it before they were banded."""
+    if img.ndim == 3 and img.shape[2] == n or n == 1 and img.ndim == 2:
+        return img
+    color = img[:, :, :3] if img.ndim == 3 else img
+    if color.ndim == 2:
+        color = np.stack([color] * 3, axis=-1)
+    return color
+
+
+def same_bits(actual, expected):
+    """True when two arrays or scalars hold the same bits, except that every NaN equals every other.
+
+    Which sign bit a NaN gets depends on the SIMD path and the alignment of the array in older
+    NumPy releases, so the same computation can print different NaN bytes from one run to the next.
+    The sign and payload of a NaN carry no meaning, everything else must match to the last bit.
+    """
+    a, b = np.asarray(actual), np.asarray(expected)
+    if a.shape != b.shape or a.dtype != b.dtype:
+        return False
+    if a.dtype.kind in "fc":
+        nan_a, nan_b = np.isnan(a), np.isnan(b)
+        if not np.array_equal(nan_a, nan_b):
+            return False
+        keep = ~nan_a
+        return a[keep].tobytes() == b[keep].tobytes()
+    return a.tobytes() == b.tobytes()
