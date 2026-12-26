@@ -39,6 +39,7 @@ Built-in rules:
   PX020  WARNING — a WHILE whose condition nothing in its body can change
   PX021  ERROR   — a command that cuts an axis-aligned region (CROP, ROI, ...)
                    inside a FRAME that is rotated by a constant angle
+  PX022  WARNING — a FUNC reads a global that is only SET after its call (straight-line calls)
   LNKxxx         — linker diagnostics (when the pipeline path is known)
 
 Blocks (IF/ELIF/ELSE, REPEAT, WHILE, FOR, ROI, FRAME, WITH) and INCLUDEd files are
@@ -252,6 +253,76 @@ def _arg_text(arg: Any) -> str:
     if isinstance(arg, BareIdent):
         return arg.name
     return expr_source(arg)
+
+
+def _calls_in(stmt: Any, ctx) -> List[Any]:
+    """The FUNC calls a single statement makes, as nodes carrying the callee's name."""
+    calls = []
+    if isinstance(stmt, Command) and stmt.name in ctx.funcs:
+        calls.append(stmt)
+    for value in statement_exprs(stmt):
+        calls.extend(n for n in walk_expr(value) if isinstance(n, Call) and n.func in ctx.funcs)
+    return calls
+
+
+def _call_name(call: Any) -> str:
+    return call.name if isinstance(call, Command) else call.func
+
+
+def _global_reads(ctx, name: str, seen: tuple = ()) -> Dict[str, int]:
+    """Variables FUNC *name* (and the FUNCs it calls) read without having a local of that name."""
+    fn = ctx.funcs[name]
+    local = set(fn.params) | _defs_in(fn.body, ctx.registry) | {"ITER", "ITER1"}
+    reads: Dict[str, int] = {}
+    for stmt in walk_statements(fn.body):
+        for ref in _var_refs(stmt):
+            if ref.var_name not in local:
+                reads.setdefault(ref.var_name, ref.line)
+        for call in _calls_in(stmt, ctx):
+            callee = _call_name(call)
+            if callee not in seen and callee != name:
+                for var, line in _global_reads(ctx, callee, seen + (name,)).items():
+                    reads.setdefault(var, line)
+    return reads
+
+
+@_rule
+def rule_px022_func_reads_global_set_later(ctx, flat, registry):
+    """PX022 — a FUNC reads a global that no statement before its call defines.
+
+    FUNC bodies are checked against every global of the file, so the read passes PX005 and
+    fails when the call runs. Only calls between top-level statements are judged: inside a
+    block it depends on the path whether the global exists by then.
+    """
+    if ctx.unresolved_include:
+        return []
+    diags: List[Diagnostic] = []
+    patterns: List[re.Pattern[str]] = []
+    for cmd in _flatten(ctx.main_body):
+        patterns.extend(_declared_variables(cmd, registry)[1])
+    defined = set(ctx.config_vars)
+    reported: Set[tuple] = set()
+    body = ctx.main_body
+    for i, stmt in enumerate(body):
+        later = _defs_in(body[i + 1:], registry)
+        straight = not any(True for _ in iter_child_bodies(stmt))
+        for call in _calls_in(stmt, ctx) if straight else []:
+            fname = _call_name(call)
+            for var, line in _global_reads(ctx, fname).items():
+                if var in defined or var not in later or (fname, var) in reported \
+                        or any(p.fullmatch(var) for p in patterns):
+                    continue
+                reported.add((fname, var))
+                diags.append(_diag(
+                    "PX022", Severity.WARNING,
+                    f"FUNC {fname} reads ${var} (line {line}), but ${var} is only set after "
+                    f"this call, so the call stops with an undefined variable. SET ${var} "
+                    "before the call, or pass it as a parameter.", call))
+        defined |= _defs_in([stmt], registry)
+        for node in walk_statements([stmt]):
+            for call in _calls_in(node, ctx):
+                defined |= ctx.func_effects(_call_name(call), registry)[1]
+    return diags
 
 
 class Linter:

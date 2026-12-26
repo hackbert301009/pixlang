@@ -913,6 +913,7 @@ PixLang's rules:
 | PX019 | warning | a statement after `BREAK` / `CONTINUE` / `RETURN`, or after an `IF` / `ELSE` whose every arm leaves, which no path reaches |
 | PX020 | warning | a `WHILE` whose condition (variables and literals only) nothing in the body can change, and the body has no `BREAK` / `RETURN`, FUNC call or function call |
 | PX021 | error | `CROP`, `ROI` or another command that takes an axis-aligned region inside a `FRAME` whose angle is a constant other than 0, also in a `FUNC` of the same file called from there; a variable angle and imported `FUNC`s are not checked (section 4) |
+| PX022 | warning | a `FUNC` (or one it calls) reads a global that no statement before the call defines but a later one does, so the call fails at run time; only calls between top-level statements are judged, a definition that may come first (in a block, in a loop) means no warning |
 
 The linker adds its own LNK codes (see `pixlang/linter/engine.py` for the
 details of each rule). Blocks and included files are analysed.

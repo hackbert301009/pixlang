@@ -55,7 +55,7 @@ SAVE "output/result.png"
 | **FRAME** | `FRAME $tpl_x $tpl_y … END` — positions inside are relative to a found feature; results stay in image coordinates — see [docs/LANGUAGE.md](docs/LANGUAGE.md#frame) |
 | **Batch** | `LOAD_GLOB` + `SAVE_EACH` — multi-file runs with template filenames |
 | **Plugins** | Entry-points (auto), local `.plugins.py` / directory (opt-in via `--trust-plugins`) |
-| **Linter** | 21 rules, `pixlang lint`, integrated into watch mode |
+| **Linter** | 22 rules, `pixlang lint`, integrated into watch mode |
 | **Watch** | `pixlang watch` — file-change polling with auto-rerun, prints the results and verdict of every run |
 | **Config** | `pixlang.toml` — project-level variables, defaults, lint overrides |
 | **87 commands** | I/O · Geometry · Color · Threshold · Filter · Morphology · Analysis · Annotation · Composition · Metrology · ML · Depth · Bitwise · LUT · Channels · Raw/embedded |
@@ -408,6 +408,7 @@ PixLang searches for `pixlang.toml` in the pipeline directory and parent directo
 | PX019 | WARNING | Statement after `BREAK` / `CONTINUE` / `RETURN` (or after an `IF` whose every arm leaves) that no path reaches |
 | PX020 | WARNING | `WHILE` whose condition nothing in the body can change, with no `BREAK` / `RETURN` (it runs into the iteration limit) |
 | PX021 | ERROR | `CROP`, `ROI` or another axis-aligned command inside a `FRAME` rotated by a constant angle |
+| PX022 | WARNING | A `FUNC` reads a global that is only `SET` after its call (a call between top-level statements; calls inside blocks are not judged) |
 
 Rule crashes are reported as `PX000`; ignore rules with `[lint] ignore = [...]`.
 
@@ -422,7 +423,7 @@ pixlang/
 ├── commands/       registry (arity, type coercion, usage) + built-in OpenCV handlers
 ├── executor/       linked-program runner: frames, buffers/pointers, loops, functions
 ├── plugins/        three-tier discovery loader
-├── linter/         21-rule static analyser (plus PX000 for a crashed rule)
+├── linter/         22-rule static analyser (plus PX000 for a crashed rule)
 ├── watcher/        polling file-change detector
 ├── batch/          LOAD_GLOB / SAVE_EACH / BatchRunner
 ├── testing/        pixlang test: dataset runner, golden images, reports
