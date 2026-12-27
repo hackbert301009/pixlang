@@ -146,6 +146,6 @@ def test_frame_is_drawn_in_the_flow_diagram(chromium, serve_editor):
     page = open_editor(chromium, serve_editor({"p.pxl": CODE}), "p.pxl")
     page.wait_for_selector(".fb-frame")
     texts = page.locator(".flow-pane svg text").all_text_contents()
-    assert "FRAME10 20" in texts and "END" in texts and "ROI_RESET" in texts
+    assert "FRAME 10 20" in texts and "END" in texts and "ROI_RESET" in texts
     assert page.script_errors == []
     page.close()

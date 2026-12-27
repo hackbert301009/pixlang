@@ -719,6 +719,7 @@ button.check-row:hover { background: var(--bg-3); }
 .fn .fn-rail { fill: var(--rail, var(--text-3)); }
 .fn .fn-name { font: 500 12px var(--font-mono); fill: var(--text-1); }
 .fn .fn-args { font: 400 12px var(--font-mono); fill: var(--text-3); }
+.fn .fn-gap { font: 400 10px var(--font-mono); }
 .fn .fn-time { font: 500 10px var(--font-ui); fill: var(--text-3); font-variant-numeric: tabular-nums; }
 .fn .fn-status { fill: var(--success); }
 .fn.skipped { opacity: .45; }

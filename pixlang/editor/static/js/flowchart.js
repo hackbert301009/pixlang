@@ -272,9 +272,12 @@ function drawNode(ctx, it, cx, y, w, o = {}) {
 
   const status = isErr ? "error" : (run && run.done ? (visited ? "ran" : "not executed") : "");
   const tip = [`Line ${it.line}`, `${name}${args ? " " + args : ""}`, it.category, timeText, status].filter(Boolean).join(" · ");
+  // Speech-input users say the words they see, so the name opens with the visible text, in its order.
+  const label = [[name, args, timeText].filter(Boolean).join(" "), it.category, status, `line ${it.line}`]
+    .filter(Boolean).join(", ");
   const g = svg("g", {
     class: cls, tabindex: 0, role: "treeitem",
-    "aria-label": tip, "data-line": it.line,
+    "aria-label": label, "data-line": it.line,
     "aria-expanded": o.toggle ? String(o.chevron === "down") : null,
     style: `--rail:${catVar(it.category)}`,
   });
@@ -290,9 +293,11 @@ function drawNode(ctx, it, cx, y, w, o = {}) {
   }
   const t = svg("text", { x: tx, y: y + 19.5 });
   t.append(svg("tspan", { class: "fn-name" }, nm));
-  if (ar) t.append(svg("tspan", { class: "fn-args", dx: 6 }, ar));
+  // A real space between name and arguments: without one the visible text reads "BLUR3" to assistive tech.
+  if (ar) t.append(svg("tspan", { class: "fn-gap" }, " "), svg("tspan", { class: "fn-args" }, ar));
   g.append(t);
-  if (timeText) g.append(svg("text", { class: "fn-time", x: x + w - 10, y: y + 19, "text-anchor": "end" }, timeText));
+  // Separate <text> elements join without a gap in the visible text assistive tech reads, unlike the label.
+  if (timeText) g.append(" ", svg("text", { class: "fn-time", x: x + w - 10, y: y + 19, "text-anchor": "end" }, timeText));
   if (run && run.done && (visited || isErr) && !timeText) {
     g.append(svg("circle", { class: "fn-status", cx: x + w - 12, cy: y + NODE_H / 2, r: 3 }));
   }
