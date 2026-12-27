@@ -61,12 +61,6 @@ def accessible_name(locator):
     return squash(plain.group(1).replace('\\"', '"'))
 
 
-def shown_at_start(visible, name):
-    """A node too narrow for its text shows an ellipsis; the name keeps the full words."""
-    pattern = ".*?".join(re.escape(part) for part in visible.split("…"))
-    return re.match(pattern, name) is not None
-
-
 def assert_names_start_with_visible_text(locator, minimum):
     count = locator.count()
     assert count >= minimum
@@ -74,7 +68,7 @@ def assert_names_start_with_visible_text(locator, minimum):
         item = locator.nth(i)
         visible = squash(item.evaluate(VISIBLE_TEXT))
         name = accessible_name(item)
-        assert visible and shown_at_start(visible, name), f"{name!r} does not start with {visible!r}"
+        assert visible and name.startswith(visible), f"{name!r} does not start with {visible!r}"
 
 
 @pytest.fixture(params=["dark", "light"])

@@ -273,8 +273,10 @@ function drawNode(ctx, it, cx, y, w, o = {}) {
   const status = isErr ? "error" : (run && run.done ? (visited ? "ran" : "not executed") : "");
   const tip = [`Line ${it.line}`, `${name}${args ? " " + args : ""}`, it.category, timeText, status].filter(Boolean).join(" · ");
   // Speech-input users say the words they see, so the name opens with the visible text, in its order.
-  const label = [[name, args, timeText].filter(Boolean).join(" "), it.category, status, `line ${it.line}`]
-    .filter(Boolean).join(", ");
+  // A node too narrow for its text shows "THRESHOLD 1…"; that exact text still comes first, then the full words.
+  const shown = [nm, ar, timeText].filter(Boolean).join(" ");
+  const full = nm === name && ar === args ? "" : [name, args].filter(Boolean).join(" ");
+  const label = [shown, full, it.category, status, `line ${it.line}`].filter(Boolean).join(", ");
   const g = svg("g", {
     class: cls, tabindex: 0, role: "treeitem",
     "aria-label": label, "data-line": it.line,
