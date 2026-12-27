@@ -443,12 +443,13 @@ function renderProblems() {
     return h("button", {
       class: `problem ${sev}` + (p.source === "run" ? " runtime" : ""),
       onclick: () => { if (p.line) { if (window.innerWidth < 640) setView("code"); goToLine(p.line, p.col); } },
-      // The severity is only an icon, so it follows the visible text instead of leading the name.
-      "aria-label": `${[`${p.message} ${code}`, loc].filter(Boolean).join(" ")}, ${sev}`,
     }, icon(ic, "icon-sm"),
     h("span", { class: "problem-msg" }, p.message, h("span", { class: "text-gap" }, " "), h("span", { class: "problem-code" }, code)),
     " ",
-    h("span", { class: "problem-loc" }, loc));
+    h("span", { class: "problem-loc" }, loc),
+    // The severity is only an icon, so it follows the visible text instead of leading the name. The
+    // content names the button: with an aria-label axe stops matching it once the message is long.
+    h("span", { class: "sr-only" }, `, ${sev}`));
   }));
 }
 
