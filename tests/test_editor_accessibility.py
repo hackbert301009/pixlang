@@ -158,3 +158,12 @@ def test_phone_bottom_bar_arrow_keys_move_between_views(phone):
     phone.keyboard.press("Home")
     assert phone.get_attribute("#app", "data-view") == "files"
     assert phone.get_attribute(".mobile-tablist [data-view=files]", "aria-selected") == "true"
+
+
+def test_menu_sits_inside_a_landmark(page):
+    assert page.evaluate("!!document.querySelector('header[role=banner] #app-menu')")
+
+
+def test_source_editor_declares_its_focusability(page):
+    # axe does not count contenteditable as focusable and flags the scroller of a long document.
+    assert page.get_attribute(".cm-content", "tabindex") == "0"

@@ -100,7 +100,8 @@ function createEditor(doc) {
         runtimeErrorField,
         flashField,
         placeholder("# Start typing a PixLang pipeline — try LOAD, then press Ctrl/⌘+Space"),
-        EditorView.contentAttributes.of({ "aria-label": "PixLang source code" }),
+        // axe cannot see that a contenteditable is focusable, and flags the scroller whenever the document is taller than the pane.
+        EditorView.contentAttributes.of({ "aria-label": "PixLang source code", tabindex: "0" }),
         EditorView.updateListener.of(onEditorUpdate),
       ],
     }),
