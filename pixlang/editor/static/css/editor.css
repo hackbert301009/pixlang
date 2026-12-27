@@ -525,6 +525,8 @@ body.resizing.row { cursor: row-resize !important; }
 .text-gap { font-size: 0; }
 .problem-code { color: var(--text-3); font: 500 var(--fs-11)/1 var(--font-mono); margin-left: 6px; }
 .problem-loc { color: var(--text-3); font: 400 var(--fs-12)/1.6 var(--font-mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* --text-3 on the red tint of a run error is 4.3:1. */
+[data-theme="light"] .problem.runtime .problem-code, [data-theme="light"] .problem.runtime .problem-loc { color: var(--text-2); }
 .bp-empty { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4); color: var(--text-3); font-size: var(--fs-12); }
 .bp-empty .icon { color: var(--success); }
 
@@ -813,6 +815,7 @@ button.check-row:hover { background: var(--bg-3); }
 .pl-item .pl-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-item .pl-title mark { background: none; color: var(--accent-text); font-weight: 600; }
 .pl-item .pl-sub { color: var(--text-3); font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+[data-theme="light"] .palette-input kbd, [data-theme="light"] .pl-kbd kbd { color: var(--text-2); }
 .pl-item .pl-kbd { margin-left: auto; display: inline-flex; gap: 3px; flex: none; }
 .pl-item[aria-selected="true"] { background: var(--accent-soft); }
 .pl-item[aria-selected="true"] .icon { color: var(--accent-text); }
@@ -1071,6 +1074,8 @@ button.check-row:hover { background: var(--bg-3); }
   background: color-mix(in srgb, var(--kc) 14%, transparent);
 }
 .dbg-chip.k-number, .dbg-chip.k-bool { --kc: var(--syn-number); }
+/* The orange on its own 14% tint is 4.0:1; only the text is darkened, the tint stays. */
+[data-theme="light"] .dbg-chip.k-number, [data-theme="light"] .dbg-chip.k-bool { color: color-mix(in srgb, var(--kc) 82%, #000); }
 .dbg-chip.k-string { --kc: var(--syn-string); }
 .dbg-chip.k-buffer { --kc: var(--syn-command); }
 .dbg-chip.k-pointer { --kc: var(--syn-pointer); }
