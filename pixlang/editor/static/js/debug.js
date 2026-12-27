@@ -813,7 +813,6 @@ export function createDebugger(deps) {
     }
     host.replaceChildren(h("div", { class: "dbg-bufs" }, list.map((b) => h("button", {
       class: "dbg-buf" + (b.changed ? " changed" : ""), title: `${b.name} · ${b.value}${b.changed ? " · changed" : ""}`,
-      "aria-label": `${b.name}, ${b.value}${b.changed ? ", changed" : ""}`,
       onclick: () => { if (b.key) { deps.preview.showStep(b.key); } },
     },
     b.thumb_url ? h("img", { src: b.thumb_url, alt: "", loading: "lazy", draggable: "false" })

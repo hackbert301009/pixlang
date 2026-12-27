@@ -100,7 +100,8 @@ function createEditor(doc) {
         runtimeErrorField,
         flashField,
         placeholder("# Start typing a PixLang pipeline — try LOAD, then press Ctrl/⌘+Space"),
-        EditorView.contentAttributes.of({ "aria-label": "PixLang source code" }),
+        // axe cannot see that a contenteditable is focusable, and flags the scroller whenever the document is taller than the pane.
+        EditorView.contentAttributes.of({ "aria-label": "PixLang source code", tabindex: "0" }),
         EditorView.updateListener.of(onEditorUpdate),
       ],
     }),
@@ -423,7 +424,7 @@ function renderProblems() {
   $(".diag-warn").classList.toggle("has", warns > 0);
   $("#btn-diag").classList.toggle("ok", errs === 0);
   $(".diag-err use").setAttribute("href", errs ? "#i-x-circle" : "#i-check-circle");
-  $("#btn-diag").setAttribute("aria-label", `${errs} errors, ${warns} warnings`);
+  $("#btn-diag").setAttribute("aria-label", `${errs} ${warns} problems: ${errs} errors, ${warns} warnings`);
   const badge = $("#badge-problems");
   badge.textContent = probs.length;
   badge.className = "badge" + (errs ? " err" : warns ? " warn" : "");
@@ -438,13 +439,17 @@ function renderProblems() {
     const sev = p.severity || "error";
     const ic = sev === "error" ? "x-circle" : sev === "warning" ? "alert" : "info";
     const loc = p.line ? `Ln ${p.line}${p.col ? ", Col " + p.col : ""}` : "";
+    const code = p.source === "run" ? (p.kindLabel || "runtime") : p.code;
     return h("button", {
       class: `problem ${sev}` + (p.source === "run" ? " runtime" : ""),
       onclick: () => { if (p.line) { if (window.innerWidth < 640) setView("code"); goToLine(p.line, p.col); } },
-      "aria-label": `${sev}: ${p.message} ${loc}`,
     }, icon(ic, "icon-sm"),
-    h("span", { class: "problem-msg" }, p.message, h("span", { class: "problem-code" }, p.source === "run" ? (p.kindLabel || "runtime") : p.code)),
-    h("span", { class: "problem-loc" }, loc));
+    h("span", { class: "problem-msg" }, p.message, h("span", { class: "text-gap" }, " "), h("span", { class: "problem-code" }, code)),
+    " ",
+    h("span", { class: "problem-loc" }, loc),
+    // The severity is only an icon, so it follows the visible text instead of leading the name. The
+    // content names the button: with an aria-label axe stops matching it once the message is long.
+    h("span", { class: "sr-only" }, `, ${sev}`));
   }));
 }
 
