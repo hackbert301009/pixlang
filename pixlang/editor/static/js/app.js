@@ -423,7 +423,7 @@ function renderProblems() {
   $(".diag-warn").classList.toggle("has", warns > 0);
   $("#btn-diag").classList.toggle("ok", errs === 0);
   $(".diag-err use").setAttribute("href", errs ? "#i-x-circle" : "#i-check-circle");
-  $("#btn-diag").setAttribute("aria-label", `${errs} errors, ${warns} warnings`);
+  $("#btn-diag").setAttribute("aria-label", `${errs} ${warns} problems: ${errs} errors, ${warns} warnings`);
   const badge = $("#badge-problems");
   badge.textContent = probs.length;
   badge.className = "badge" + (errs ? " err" : warns ? " warn" : "");
@@ -438,12 +438,15 @@ function renderProblems() {
     const sev = p.severity || "error";
     const ic = sev === "error" ? "x-circle" : sev === "warning" ? "alert" : "info";
     const loc = p.line ? `Ln ${p.line}${p.col ? ", Col " + p.col : ""}` : "";
+    const code = p.source === "run" ? (p.kindLabel || "runtime") : p.code;
     return h("button", {
       class: `problem ${sev}` + (p.source === "run" ? " runtime" : ""),
       onclick: () => { if (p.line) { if (window.innerWidth < 640) setView("code"); goToLine(p.line, p.col); } },
-      "aria-label": `${sev}: ${p.message} ${loc}`,
+      // The severity is only an icon, so it follows the visible text instead of leading the name.
+      "aria-label": `${[`${p.message} ${code}`, loc].filter(Boolean).join(" ")}, ${sev}`,
     }, icon(ic, "icon-sm"),
-    h("span", { class: "problem-msg" }, p.message, h("span", { class: "problem-code" }, p.source === "run" ? (p.kindLabel || "runtime") : p.code)),
+    h("span", { class: "problem-msg" }, p.message, h("span", { class: "text-gap" }, " "), h("span", { class: "problem-code" }, code)),
+    " ",
     h("span", { class: "problem-loc" }, loc));
   }));
 }

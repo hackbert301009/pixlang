@@ -69,10 +69,11 @@ function checkRow(c, jump) {
     icon(c.passed ? "check-circle" : "x-circle", "icon-sm"),
     h("span", { class: "check-body" }, body),
     h("span", { class: "res-line" }, where(c)),
+    h("span", { class: "sr-only" }, `, ${state}`),
   ];
-  if (c.file) return h("li", { class: `check ${state}`, "aria-label": `${state}: ${c.text}` }, h("div", { class: "check-row" }, row));
+  if (c.file) return h("li", { class: `check ${state}` }, h("div", { class: "check-row" }, row));
   return h("li", { class: `check ${state}` },
-    h("button", { class: "check-row", onclick: () => jump(c.line), "aria-label": `${state}: ${c.text}. Go to line ${c.line}` }, row));
+    h("button", { class: "check-row", onclick: () => jump(c.line) }, row));
 }
 
 function empty(text) {

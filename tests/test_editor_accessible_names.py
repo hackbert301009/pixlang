@@ -35,6 +35,7 @@ VISIBLE_TEXT = """el => {
   return parts.join(' ');
 }"""
 
+SNAPSHOT_TRIES = 30
 PLAIN = re.compile(r'^- \w+ "((?:[^"\\]|\\.)*)"(?::.*)?$')
 QUOTED = re.compile(r"^- '\w+ \"(.*)\"'(?::.*)?$")
 
@@ -44,7 +45,14 @@ def squash(text):
 
 
 def accessible_name(locator):
-    line = locator.aria_snapshot().strip().splitlines()[0]
+    snapshot = ""
+    for _ in range(SNAPSHOT_TRIES):
+        # The flow chart redraws once more after a run; a node caught mid-redraw has no snapshot yet.
+        snapshot = locator.aria_snapshot().strip()
+        if snapshot:
+            break
+        locator.page.wait_for_timeout(100)
+    line = snapshot.splitlines()[0]
     quoted = QUOTED.match(line)
     if quoted:
         return squash(quoted.group(1).replace("''", "'"))
@@ -89,4 +97,32 @@ def test_a_flow_node_name_adds_category_and_status_after_the_text(page):
     name = accessible_name(blur)
     assert name.startswith("BLUR 3")
     assert re.search(r"filter", name, re.I) and "ran" in name and "line 4" in name.lower()
+
+
+def test_problem_rows_are_named_by_their_visible_text_first(page):
+    page.click("#tab-problems")
+    assert_names_start_with_visible_text(page.locator("#bp-problems .problem"), 3)
+
+
+def test_every_problem_severity_is_covered(page):
+    page.click("#tab-problems")
+    severities = {c for row in page.locator("#bp-problems .problem").all()
+                  for c in ("error", "warning", "info", "runtime") if c in (row.get_attribute("class") or "")}
+    assert severities >= {"error", "info", "runtime"}
+
+
+def test_a_problem_row_still_reports_its_severity(page):
+    page.click("#tab-problems")
+    row = page.locator("#bp-problems .problem.info").first
+    assert "info" in accessible_name(row)
+
+
+def test_check_rows_are_named_by_their_visible_text_first(page):
+    page.click("#tab-results")
+    assert_names_start_with_visible_text(page.locator("#bp-results .check-row"), 2)
+
+
+def test_problem_counter_reports_both_counts_in_its_name(page):
+    name = accessible_name(page.locator("#btn-diag"))
+    assert re.search(r"\d+ errors?", name) and re.search(r"\d+ warnings?", name)
 

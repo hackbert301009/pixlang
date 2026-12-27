@@ -521,6 +521,8 @@ body.resizing.row { cursor: row-resize !important; }
 .problem.info .icon { color: var(--info); }
 .problem.runtime { background: var(--danger-soft); border-left-color: var(--danger); }
 .problem-msg { font-size: var(--fs-13); line-height: 1.45; overflow-wrap: anywhere; }
+/* A real space for assistive tech between inline pieces; the chip's margin keeps the visible gap. */
+.text-gap { font-size: 0; }
 .problem-code { color: var(--text-3); font: 500 var(--fs-11)/1 var(--font-mono); margin-left: 6px; }
 .problem-loc { color: var(--text-3); font: 400 var(--fs-12)/1.6 var(--font-mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bp-empty { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4); color: var(--text-3); font-size: var(--fs-12); }
