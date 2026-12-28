@@ -43,6 +43,10 @@ Format: [Semantic Versioning](https://semver.org)
 ### Fixed
 - **The wheel and sdist now contain the editor's static files and the examples.** An installed `pixlang editor` answered 500 on `/`; it now serves its page, and `pixlang editor` stops with a clear message when its files are missing.
 - `pixlang commands | head -1` no longer prints `Unexpected BrokenPipeError`; a closed pipe ends the command quietly with exit status 141.
+- **Pipeline files are read and written as UTF-8 on every platform.** `pixlang run`, `lint`, `validate`, `test`, `watch` and `pixlang new` used the platform's default encoding, so on Windows a `.pxl` file with a non-ASCII comment was misread and `pixlang new` wrote a `pixlang.toml` that could not be parsed. `EXPORT_C_ARRAY` writes UTF-8 too.
+- **A closed stdout ends quietly whatever the platform and the amount of output.** Output that fit the buffer was only flushed at exit, where macOS printed `Exception ignored ... BrokenPipeError`; Windows reports a closed pipe as `EINVAL`, which was shown as `Unexpected OSError`.
+- **The editor refuses Windows path spellings that act before its folder check.** A network path (`\\server\share`, which makes resolving it contact the server), a device name (`con.png`, `COM1`), an alternate data stream (`a.png:x`) and a name ending in a dot or space are refused in command paths, file names and debugger ids on Windows. Nothing changes on other platforms. The editor also hides the workspace folder in error text on Windows, where it stayed visible because paths in messages carry doubled backslashes.
+- **A folder that cannot be created for an output names the path and the cause** (`[SAVE] Cannot create the folder for 'C:\data\tmp\new.png' (...)`), with the forward-slash hint of the other path errors, instead of a bare operating-system message.
 - Install hints are quoted (`pip install "flask>=3.0"` no longer writes a file called `=3.0`) and no longer point at a PyPI release that does not exist.
 
 ### Added
