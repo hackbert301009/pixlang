@@ -169,7 +169,7 @@ def read_image_size(path: str) -> Optional[Tuple[int, int]]:
                 return w, abs(h)
             if head[:2] == b"\xff\xd8":
                 return _jpeg_size(head + f.read(_JPEG_HEADER_SCAN_BYTES))
-    except (OSError, struct.error):
+    except (OSError, ValueError, struct.error):   # ValueError: a NUL in the name
         pass
     return None
 
