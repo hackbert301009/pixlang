@@ -165,5 +165,7 @@ def peak_growth_kib(setup: str, call: str) -> int:
         import pytest
         pytest.skip("Windows has neither /proc nor getrusage")
     script = PEAK_SCRIPT.format(setup=setup, call=call)
-    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")      # COMPARE prints box-drawing characters
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                            check=True, env=env, encoding="utf-8")
     return int(result.stdout.split()[-1])      # a command may print before the number
