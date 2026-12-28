@@ -62,7 +62,8 @@ def test_a_template_field_with_a_format_spec_is_not_an_alternate_stream(on_windo
     guard.resolve("out/{stem}_{index1:03d}.png", "template")
 
 
-def test_without_windows_a_colon_or_a_device_name_is_an_ordinary_file_name(tmp_path):
+def test_without_windows_a_colon_or_a_device_name_is_an_ordinary_file_name(tmp_path, monkeypatch):
+    monkeypatch.setattr(confine_module, "_on_windows", lambda: False)
     assert confine("con.png", [tmp_path], "write", base=tmp_path) == (tmp_path / "con.png").resolve()
     assert confine("a:b.png", [tmp_path], "write", base=tmp_path).name == "a:b.png"
 
