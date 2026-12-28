@@ -5,6 +5,8 @@ device name opens the device; ``name:stream`` reaches an alternate stream; a nam
 or a space is another file. The spellings are checked as written, on every platform (the check
 only runs on Windows in the product; the tests make it run here).
 """
+import sys
+
 import pytest
 
 from pixlang.commands import confine as confine_module
@@ -65,7 +67,8 @@ def test_a_template_field_with_a_format_spec_is_not_an_alternate_stream(on_windo
 def test_without_windows_a_colon_or_a_device_name_is_an_ordinary_file_name(tmp_path, monkeypatch):
     monkeypatch.setattr(confine_module, "_on_windows", lambda: False)
     assert confine("con.png", [tmp_path], "write", base=tmp_path) == (tmp_path / "con.png").resolve()
-    assert confine("a:b.png", [tmp_path], "write", base=tmp_path).name == "a:b.png"
+    if sys.platform != "win32":     # pathlib on Windows itself reads 'a:b.png' as a path on drive A
+        assert confine("a:b.png", [tmp_path], "write", base=tmp_path).name == "a:b.png"
 
 
 def test_a_workspace_on_a_network_share_still_works(on_windows, tmp_path, monkeypatch):
