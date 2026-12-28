@@ -596,7 +596,7 @@ class TestLoops:
         main = tmp_path / "m.pxl"
         main.write_text("WHILE true\nEND\n")
         with pytest.raises(PixRuntimeError, match="exceeded 25 iterations"):
-            Executor(registry=default_registry, pipeline_path=main).run(parse(main.read_text()))
+            Executor(registry=default_registry, pipeline_path=main).run(parse(main.read_text(encoding="utf-8")))
 
     def test_for_inclusive(self):
         assert run("SET s 0\nFOR i = 1 TO 5\nSET s $s + $i\nEND").context["vars"]["s"] == 15

@@ -365,7 +365,7 @@ class TestWorkspaceEndpoint:
         monkeypatch.setattr(_srv, "WORKSPACE_FILE", tmp_path / "ws.json")
         ws = {"code": "BLUR 5\n", "x": 42}
         client.post("/api/workspace/save", json={"workspace": ws})
-        raw = (tmp_path / "ws.json").read_text()
+        raw = (tmp_path / "ws.json").read_text(encoding="utf-8")
         parsed = json.loads(raw)
         assert parsed["code"] == ws["code"]
 

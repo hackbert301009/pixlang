@@ -36,7 +36,7 @@ def test_a_huge_measurement_still_gives_a_verdict_and_reports(tmp_path, capsys):
     assert code in (0, 2)             # a verdict or an error, never a traceback with exit 1
     out = capsys.readouterr()
     assert "Traceback" not in out.out + out.err
-    assert json.loads((tmp_path / "r.json").read_text())["verdict"] in ("PASS", "ERROR")
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["verdict"] in ("PASS", "ERROR")
     assert (tmp_path / "r.csv").exists()
 
 
@@ -57,7 +57,7 @@ def test_a_python_error_inside_a_command_is_an_error_verdict_with_a_report(tmp_p
         name="BROKEN", fn=broken, source="test", accepts_ctx=True))
     code = run_cli(tmp_path, "BROKEN\n", "--report", str(tmp_path / "r.json"))
     assert code == 2
-    doc = json.loads((tmp_path / "r.json").read_text())
+    doc = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert doc["verdict"] == "ERROR" and "division in a plugin" in doc["error"]
 
 

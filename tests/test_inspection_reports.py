@@ -38,14 +38,14 @@ def test_files_are_written_by_extension_into_new_folders(lenient, tmp_path):
     paths = write_dataset_reports([str(target / "r.json"), str(target / "r.csv"),
                                    str(target / "r.txt")], lenient)
     assert [p.name for p in paths] == ["r.json", "r.csv", "r.txt"]
-    assert json.loads(paths[0].read_text())["summary"]["false_accepts"] == 1
-    assert "FALSE ACCEPT" in paths[2].read_text() and "\033[" not in paths[2].read_text()
+    assert json.loads(paths[0].read_text(encoding="utf-8"))["summary"]["false_accepts"] == 1
+    assert "FALSE ACCEPT" in paths[2].read_text(encoding="utf-8") and "\033[" not in paths[2].read_text(encoding="utf-8")
     assert not list(target.glob(".*.tmp"))
 
 
 def test_csv_has_one_row_per_image_with_measure_columns(lenient, tmp_path):
     (path,) = write_dataset_reports([str(tmp_path / "r.csv")], lenient)
-    rows = list(csv.reader(path.read_text().splitlines()))
+    rows = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
     assert rows[0] == ["input", "expected", "verdict", "outcome", "matched",
                        "complete", "width_px", "mismatches"]
     assert rows[1][:5] == ["pass/bar_00_w60.png", "PASS", "PASS", "true_accept", "true"]
@@ -58,7 +58,7 @@ def test_measure_named_like_a_fixed_column_is_prefixed(tmp_path):
     pipeline = write_pipeline(tmp_path, "LOAD $input\nMEASURE verdict 1\n")
     result = run_dataset(pipeline, bars)
     (path,) = write_dataset_reports([str(tmp_path / "r.csv")], result)
-    assert "measure_verdict" in path.read_text().splitlines()[0]
+    assert "measure_verdict" in path.read_text(encoding="utf-8").splitlines()[0]
 
 
 def test_non_finite_measures_become_null_in_json(tmp_path):
@@ -87,4 +87,4 @@ def test_a_mismatch_text_that_looks_like_a_formula_is_quoted_in_the_csv(lenient,
         rows = list(csv.reader(handle))
     assert rows[1][-1] == '\'=HYPERLINK("http://x")'
     (raw,) = write_dataset_reports([str(tmp_path / "r.json")], replace(lenient, images=tuple(images)))
-    assert json.loads(raw.read_text())["images"][0]["mismatches"][0]["message"] == '=HYPERLINK("http://x")'
+    assert json.loads(raw.read_text(encoding="utf-8"))["images"][0]["mismatches"][0]["message"] == '=HYPERLINK("http://x")'

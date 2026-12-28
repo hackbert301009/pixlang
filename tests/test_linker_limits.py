@@ -82,4 +82,4 @@ def test_a_run_refuses_an_oversized_include(tmp_path):
     main = tmp_path / "main.pxl"
     main.write_text('SET a 1\nINCLUDE "big.pxl"\n')
     with pytest.raises(RuntimeError, match="MiB for one linked file"):
-        Executor(registry, pipeline_path=main).run(parse(main.read_text()))
+        Executor(registry, pipeline_path=main).run(parse(main.read_text(encoding="utf-8")))

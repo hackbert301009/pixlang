@@ -53,7 +53,7 @@ def test_hash_is_eight_hex_digits_of_the_resolved_path(tree):
     expected = {hashlib.sha256(str((tree / "in" / d / "x.png").resolve()).encode()).hexdigest()[:8]
                 + ".json" for d in "ab"}
     assert {p.name for p in (tree / "rep").iterdir()} == expected
-    assert json.loads(next((tree / "rep").iterdir()).read_text())["verdict"] == "PASS"
+    assert json.loads(next((tree / "rep").iterdir()).read_text(encoding="utf-8"))["verdict"] == "PASS"
 
 
 def test_save_each_collision_is_refused_before_running(tree, capsys):
@@ -78,4 +78,4 @@ def test_a_collision_through_a_variable_is_caught_while_running(tree):
 
 def test_one_shared_report_file_without_fields_is_still_allowed(tree):
     assert batch(tree, PIPELINE, "--report", "rep.json") == 0
-    assert len(json.loads(Path("rep.json").read_text())) == 2
+    assert len(json.loads(Path("rep.json").read_text(encoding="utf-8"))) == 2

@@ -152,7 +152,7 @@ class TestFunctions:
             SET r down(0)
         """)
         with pytest.raises(PixRuntimeError) as info:
-            run(main.read_text(), path=main)
+            run(main.read_text(encoding="utf-8"), path=main)
         e = info.value
         assert "maximum call depth (256)" in str(e)
         assert len(e.trace) > 200
@@ -167,7 +167,7 @@ class TestFunctions:
             SET r bad(1)
         """)
         with pytest.raises(PixRuntimeError) as info:
-            run(main.read_text(), path=main)
+            run(main.read_text(encoding="utf-8"), path=main)
         e = info.value
         assert e.line == 2 and "division by zero" in str(e)
         assert "call stack" in str(e) and "in bad" in str(e)
@@ -236,7 +236,7 @@ class TestModules:
             SET y clamp(300, 0, 255)
             SHARPEN_TWICE $lib_k
         """)
-        ex = run(main.read_text(), reg=probe_reg, path=main)
+        ex = run(main.read_text(encoding="utf-8"), reg=probe_reg, path=main)
         assert ex.context["vars"]["y"] == 255
         assert probe_reg.log == [("sharpen", 3)]
 
@@ -247,21 +247,21 @@ class TestModules:
             SET y f.clamp(-3, 0, 9)
             f.SHARPEN_TWICE 5
         """)
-        ex = run(main.read_text(), reg=probe_reg, path=main)
+        ex = run(main.read_text(encoding="utf-8"), reg=probe_reg, path=main)
         assert ex.context["vars"]["y"] == 0
         assert probe_reg.log == [("sharpen", 5)]
 
     def test_default_alias_is_stem(self, tmp_path, probe_reg):
         write(tmp_path, "filters.pxl", LIB)
         main = write(tmp_path, "main.pxl", 'IMPORT "filters.pxl"\nSET y filters.clamp(5, 0, 1)\n')
-        assert run(main.read_text(), reg=probe_reg, path=main).context["vars"]["y"] == 1
+        assert run(main.read_text(encoding="utf-8"), reg=probe_reg, path=main).context["vars"]["y"] == 1
 
     def test_import_relative_to_importing_file(self, tmp_path, probe_reg):
         write(tmp_path, "lib/inner.pxl", "EXPORT FUNC two()\nRETURN 2\nENDFUNC\n")
         write(tmp_path, "lib/outer.pxl", 'FROM "inner.pxl" IMPORT two\n'
                                          "EXPORT FUNC four()\nRETURN two() * 2\nENDFUNC\n")
         main = write(tmp_path, "main.pxl", 'FROM "lib/outer.pxl" IMPORT four\nSET r four()\n')
-        assert run(main.read_text(), reg=probe_reg, path=main).context["vars"]["r"] == 4
+        assert run(main.read_text(encoding="utf-8"), reg=probe_reg, path=main).context["vars"]["r"] == 4
 
     def test_module_functions_resolve_in_their_module(self, tmp_path, probe_reg):
         # helper() exists in both files; each module's code sees its own
@@ -270,14 +270,14 @@ class TestModules:
         main = write(tmp_path, "main.pxl", 'FROM "m.pxl" IMPORT api\n'
                                           "FUNC helper()\nRETURN 2\nENDFUNC\n"
                                           "SET a api()\nSET b helper()\n")
-        v = run(main.read_text(), reg=probe_reg, path=main).context["vars"]
+        v = run(main.read_text(encoding="utf-8"), reg=probe_reg, path=main).context["vars"]
         assert (v["a"], v["b"]) == (1, 2)
 
     def test_search_paths(self, tmp_path, probe_reg):
         write(tmp_path, "shared/util.pxl", "EXPORT FUNC one()\nRETURN 1\nENDFUNC\n")
         write(tmp_path, "proj/pixlang.toml", '[link]\nsearch_paths = ["../shared"]\n')
         main = write(tmp_path, "proj/main.pxl", 'FROM "util.pxl" IMPORT one\nSET r one()\n')
-        assert run(main.read_text(), reg=probe_reg, path=main).context["vars"]["r"] == 1
+        assert run(main.read_text(encoding="utf-8"), reg=probe_reg, path=main).context["vars"]["r"] == 1
         prog = link(main, registry=probe_reg)
         assert any(k.endswith("util.pxl") for k in prog.units)
 
@@ -439,7 +439,7 @@ class TestLinkedProgram:
     def test_runtime_include_registers_funcs(self, tmp_path, probe_reg):
         write(tmp_path, "defs.pxl", "FUNC HELLO(x)\nPROBE \"hi\" $x\nENDFUNC\n")
         main = write(tmp_path, "main.pxl", 'INCLUDE "defs.pxl"\nHELLO 4\n')
-        run(main.read_text(), reg=probe_reg, path=main)
+        run(main.read_text(encoding="utf-8"), reg=probe_reg, path=main)
         assert probe_reg.log == [("hi", 4)]
 
     def test_legacy_run_body_entry_point(self, probe_reg):

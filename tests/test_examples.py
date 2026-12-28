@@ -25,7 +25,7 @@ def _from_repo_root(monkeypatch):
 def test_example_runs(path):
     out = EXAMPLE_DIR / "out" / f"{path.stem}.png"
     out.unlink(missing_ok=True)
-    Executor(registry=registry, pipeline_path=path).run(parse(path.read_text(), filename=str(path)))
+    Executor(registry=registry, pipeline_path=path).run(parse(path.read_text(encoding="utf-8"), filename=str(path)))
     assert out.exists()
     out.unlink()
 

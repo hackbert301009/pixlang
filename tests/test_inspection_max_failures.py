@@ -75,16 +75,16 @@ def test_reports_carry_the_incomplete_state(tmp_path, bars, lenient, capsys):
     csv_path = tmp_path / "out" / "r.csv"
     assert invoke(lenient, "--dataset", bars, "--max-failures", "2", "--report", report,
                   "--report", text, "--report", csv_path) == 1
-    data = json.loads(report.read_text())
+    data = json.loads(report.read_text(encoding="utf-8"))
     assert data["summary"]["not_run"] == 2 and data["summary"]["complete"] is False
     assert len(data["images"]) == 7
-    assert "INCOMPLETE" in text.read_text()
+    assert "INCOMPLETE" in text.read_text(encoding="utf-8")
 
 
 def test_a_complete_run_says_so_in_json(bars, tmp_path, capsys):
     report = tmp_path / "r.json"
     assert invoke(BAR_PIPELINE, "--dataset", bars, "--report", report) == 0
-    data = json.loads(report.read_text())
+    data = json.loads(report.read_text(encoding="utf-8"))
     assert data["summary"]["complete"] is True and data["summary"]["not_run"] == 0
 
 
@@ -97,7 +97,7 @@ def test_the_csv_report_marks_every_row_of_a_cut_short_run(tmp_path, bars, lenie
     import csv
     report = tmp_path / "r.csv"
     assert invoke(lenient, "--dataset", bars, "--max-failures", 2, "--report", report) == 1
-    rows = list(csv.DictReader(report.read_text().splitlines()))
+    rows = list(csv.DictReader(report.read_text(encoding="utf-8").splitlines()))
     assert len(rows) == 7 and {row["complete"] for row in rows} == {"false"}
 
 
@@ -105,5 +105,5 @@ def test_the_csv_report_of_a_full_run_says_complete(tmp_path, bars):
     import csv
     report = tmp_path / "r.csv"
     assert invoke(BAR_PIPELINE, "--dataset", bars, "--report", report) == 0
-    rows = list(csv.DictReader(report.read_text().splitlines()))
+    rows = list(csv.DictReader(report.read_text(encoding="utf-8").splitlines()))
     assert {row["complete"] for row in rows} == {"true"}

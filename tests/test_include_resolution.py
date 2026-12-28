@@ -29,13 +29,13 @@ class TestIncludeResolution:
         (tmp_path / "b.pxl").write_text('INCLUDE "a.pxl"\n')
         main = tmp_path / "a.pxl"
         with pytest.raises(PixRuntimeError, match=r"a\.pxl → b\.pxl → a\.pxl"):
-            run(main.read_text(), path=main)
+            run(main.read_text(encoding="utf-8"), path=main)
 
     def test_include_self_cycle(self, tmp_path):
         main = tmp_path / "self.pxl"
         main.write_text('INCLUDE "self.pxl"\n')
         with pytest.raises(PixRuntimeError, match="cycle"):
-            run(main.read_text(), path=main)
+            run(main.read_text(encoding="utf-8"), path=main)
 
     def test_nested_include_relative_to_including_file(self, tmp_path, img_file):
         calls = []
@@ -57,12 +57,12 @@ class TestIncludeResolution:
         (tmp_path / "leaf.pxl").write_text("GRAYSCALE\n")
         main = tmp_path / "main.pxl"
         main.write_text(f'LOAD "{pxl_path(img_file)}"\nINCLUDE "sub/middle.pxl"\n')
-        run(main.read_text(), reg=reg, path=main)
+        run(main.read_text(encoding="utf-8"), reg=reg, path=main)
         assert calls == [1]
 
     def test_include_without_cycle_twice_ok(self, tmp_path, img_file):
         (tmp_path / "step.pxl").write_text("SET n $n + 1\n")
         main = tmp_path / "main.pxl"
         main.write_text('SET n 0\nINCLUDE "step.pxl"\nINCLUDE "step.pxl"\n')
-        ex = run(main.read_text(), path=main)
+        ex = run(main.read_text(encoding="utf-8"), path=main)
         assert ex.context["vars"]["n"] == 2

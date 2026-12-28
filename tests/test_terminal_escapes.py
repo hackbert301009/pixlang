@@ -47,7 +47,7 @@ def test_the_run_summary_escapes_measures_messages_and_units(tmp_path, capsys):
     out = capsys.readouterr().out
     assert no_raw_escape(out.replace("\x1b[9", "").replace("\x1b[0", "").replace("\x1b[1", ""))
     assert "\\x1b]52;c;Zm9v\\x07" in out
-    doc = json.loads((tmp_path / "r.json").read_text())
+    doc = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert doc["results"][0]["value"] == OSC52                  # files keep the raw value
     assert doc["checks"][0]["message"].startswith("bad " + CLEAR)
 

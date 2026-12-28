@@ -87,7 +87,7 @@ def test_plugin_file_tracked_and_loader_reused(tmp_path, reg):
     assert w.run_once() is True
     assert w.run_once() is True          # second run: no ConflictError
     assert plug in w.watched_files
-    bump(plug, plug.read_text().replace("MYCMD", "MYCMD2"))
+    bump(plug, plug.read_text(encoding="utf-8").replace("MYCMD", "MYCMD2"))
     assert w._changed()
     pxl.write_text(f'LOAD "{pxl_path(tmp_path / "i.png")}"\nMYCMD2\n')
     assert w.run_once() is True

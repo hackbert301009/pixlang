@@ -22,7 +22,7 @@ def test_distinct_outputs_and_no_dry_run(tmp_path, monkeypatch):
     # A plain SAVE would be executed by a dry run; it must only appear 3 times
     # (once per file), and SAVE_EACH must see each file's own pixels.
     pxl.write_text('LOAD_GLOB "in/*.png"\nSAVE_EACH "out/{stem}_{index1}.png"\n')
-    res = BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl).run()
+    res = BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl).run()
     assert res == {"total": 3, "ok": 3, "failed": 0, "files": res["files"]}
     vals = sorted(int(cv2.imread(str(p), 0)[0, 0]) for p in (tmp_path / "out").glob("*.png"))
     assert vals == [10, 20, 30]
@@ -33,7 +33,7 @@ def test_discovery_does_not_execute(tmp_path):
     _images(tmp_path)
     pxl = tmp_path / "p.pxl"
     pxl.write_text('SAVE "should_not_exist.png"\nLOAD_GLOB "*.png"\n')
-    runner = BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl)
+    runner = BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl)
     assert len(runner.discover()) == 3
     assert not (tmp_path / "should_not_exist.png").exists()
 
@@ -43,7 +43,7 @@ def test_variables_applied_and_usable_in_pattern_and_template(tmp_path, monkeypa
     _images(tmp_path / "frames")
     pxl = tmp_path / "p.pxl"
     pxl.write_text('LOAD_GLOB $src\nSAVE_EACH "o/{stem}_{tag}.png"\n')
-    runner = BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl,
+    runner = BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl,
                          variables={"src": "frames/*.png", "tag": "x"})
     assert runner.run()["ok"] == 3
     assert (tmp_path / "o" / "f0_x.png").exists()
@@ -100,7 +100,7 @@ def test_plugin_loader_passed_to_each_run(tmp_path):
 
     pxl = tmp_path / "p.pxl"
     pxl.write_text('LOAD_GLOB "*.png"\n')
-    BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl,
+    BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl,
                 plugin_loader=Loader()).run()
     assert Loader.calls == 2
 
@@ -109,7 +109,7 @@ def test_failures_counted(tmp_path):
     _images(tmp_path, 2)
     pxl = tmp_path / "p.pxl"
     pxl.write_text('LOAD_GLOB "*.png"\nCROP 100 100 5 5\n')
-    res = BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl).run()
+    res = BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl).run()
     assert res["failed"] == 2 and "overlap" in res["files"][0]["error"]
 
 
@@ -117,4 +117,4 @@ def test_no_match_raises(tmp_path):
     pxl = tmp_path / "p.pxl"
     pxl.write_text('LOAD_GLOB "*.nothing"\n')
     with pytest.raises(FileNotFoundError, match="matched no files"):
-        BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl).run()
+        BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl).run()

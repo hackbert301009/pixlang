@@ -101,21 +101,21 @@ def test_report_files_are_chosen_by_extension_and_repeatable(workdir):
     write(workdir, INSPECT.format(expected=99))
     assert invoke("run", "p.pxl", "--report", "out/r.json", "--report", "out/r.csv",
                   "--report", "out/r.txt") == 1
-    data = json.loads((workdir / "out" / "r.json").read_text())
+    data = json.loads((workdir / "out" / "r.json").read_text(encoding="utf-8"))
     assert data["verdict"] == "FAIL" and data["pipeline"].endswith("p.pxl")
     assert data["results"][0]["name"] == "w" and data["results"][0]["value"] == 30
     assert [c["passed"] for c in data["checks"]] == [False, True]
-    with (workdir / "out" / "r.csv").open() as f:
+    with (workdir / "out" / "r.csv").open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
     assert rows[0] == ["input", "verdict", "checks_evaluated", "w", "failed_checks", "error"]
     assert rows[1][1:4] == ["FAIL", "2", "30"]
-    assert "Verdict: FAIL" in (workdir / "out" / "r.txt").read_text()
+    assert "Verdict: FAIL" in (workdir / "out" / "r.txt").read_text(encoding="utf-8")
 
 
 def test_report_is_written_for_an_error_run(workdir):
     write(workdir, 'LOAD "missing.png"\n')
     assert invoke("run", "p.pxl", "--report", "r.json") == 2
-    data = json.loads((workdir / "r.json").read_text())
+    data = json.loads((workdir / "r.json").read_text(encoding="utf-8"))
     assert data["verdict"] == "ERROR" and "missing.png" in data["error"]
 
 
@@ -186,7 +186,7 @@ def test_batch_error_wins_over_fail_and_never_stops_the_batch(batch_dir, capsys)
 def test_batch_csv_aggregates_one_row_per_input(batch_dir):
     write(batch_dir, BATCH)
     invoke("batch", "p.pxl", "--report", "rep.csv")
-    with (batch_dir / "rep.csv").open() as f:
+    with (batch_dir / "rep.csv").open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
     assert rows[0] == ["input", "verdict", "checks_evaluated", "w", "failed_checks", "error"]
     assert [(r[1], r[3]) for r in rows[1:]] == [("PASS", "4"), ("FAIL", "5"), ("PASS", "4")]
@@ -198,13 +198,13 @@ def test_batch_report_templates_write_one_file_per_input(batch_dir):
     invoke("batch", "p.pxl", "--report", "reps/{stem}.json")
     names = sorted(p.name for p in (batch_dir / "reps").iterdir())
     assert names == ["a.json", "b.json", "c.json"]
-    assert json.loads((batch_dir / "reps" / "b.json").read_text())["verdict"] == "FAIL"
+    assert json.loads((batch_dir / "reps" / "b.json").read_text(encoding="utf-8"))["verdict"] == "FAIL"
 
 
 def test_batch_json_without_template_lists_every_run(batch_dir):
     write(batch_dir, BATCH)
     invoke("batch", "p.pxl", "--report", "rep.json")
-    runs = json.loads((batch_dir / "rep.json").read_text())
+    runs = json.loads((batch_dir / "rep.json").read_text(encoding="utf-8"))
     assert [r["verdict"] for r in runs] == ["PASS", "FAIL", "PASS"]
     assert all(r["input"].endswith(".png") for r in runs)
 

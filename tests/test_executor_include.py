@@ -44,7 +44,7 @@ class TestExecutorInclude:
         main.write_text(f'LOAD "{pxl_path(tmp_path)}/img.jpg"\nINCLUDE "sub.pxl"\n')
 
         ex = Executor(registry=reg, pipeline_path=main)
-        ex.run(parse(main.read_text()))
+        ex.run(parse(main.read_text(encoding="utf-8")))
         assert executed
 
     def test_include_shares_context(self, tmp_path, reg):
@@ -68,7 +68,7 @@ class TestExecutorInclude:
         )
 
         ex = Executor(registry=reg, pipeline_path=main)
-        ex.run(parse(main.read_text()))
+        ex.run(parse(main.read_text(encoding="utf-8")))
         assert seen_vars == [42]
 
     def test_include_missing_file_raises(self, tmp_path, reg):
@@ -79,7 +79,7 @@ class TestExecutorInclude:
 
         ex = Executor(registry=reg, pipeline_path=main)
         with pytest.raises(RuntimeError, match="File not found"):
-            ex.run(parse(main.read_text()))
+            ex.run(parse(main.read_text(encoding="utf-8")))
 
     def test_include_nested_two_levels(self, tmp_path, reg):
         """INCLUDE inside an INCLUDEd file works (two levels deep)."""
@@ -102,5 +102,5 @@ class TestExecutorInclude:
         main.write_text(f'LOAD "{pxl_path(tmp_path)}/img.jpg"\nINCLUDE "middle.pxl"\n')
 
         ex = Executor(registry=reg, pipeline_path=main)
-        ex.run(parse(main.read_text()))
+        ex.run(parse(main.read_text(encoding="utf-8")))
         assert len(calls) == 1

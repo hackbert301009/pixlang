@@ -21,7 +21,7 @@ class TestControlFlowExamples:
     def test_control_flow_pipeline(self):
         """Full control_flow.pxl pipeline runs without error."""
         from pixlang.commands import registry
-        src = Path("examples/control_flow.pxl").read_text()
+        src = Path("examples/control_flow.pxl").read_text(encoding="utf-8")
         pipeline = parse(src)
         ex = Executor(registry=registry)
         ex.run(pipeline)
@@ -31,7 +31,7 @@ class TestControlFlowExamples:
     def test_pyramid_pipeline(self):
         """pyramid.pxl runs and creates all three level outputs."""
         from pixlang.commands import registry
-        src = Path("examples/pyramid.pxl").read_text()
+        src = Path("examples/pyramid.pxl").read_text(encoding="utf-8")
         pipeline = parse(src)
         ex = Executor(registry=registry)
         ex.run(pipeline)
@@ -56,7 +56,7 @@ class TestRoiAssertIncludeExamples:
 
     def test_roi_assert_pipeline(self):
         from pixlang.commands import registry
-        src = Path("examples/roi_assert.pxl").read_text()
+        src = Path("examples/roi_assert.pxl").read_text(encoding="utf-8")
         ex = Executor(registry=registry,
                       pipeline_path=Path("examples/roi_assert.pxl"))
         ex.run(parse(src))
@@ -66,7 +66,7 @@ class TestRoiAssertIncludeExamples:
 
     def test_include_demo_pipeline(self):
         from pixlang.commands import registry
-        src = Path("examples/include_demo.pxl").read_text()
+        src = Path("examples/include_demo.pxl").read_text(encoding="utf-8")
         ex = Executor(registry=registry,
                       pipeline_path=Path("examples/include_demo.pxl"))
         ex.run(parse(src))
@@ -76,7 +76,7 @@ class TestRoiAssertIncludeExamples:
 
     def test_blend_modes_pipeline(self):
         from pixlang.commands import registry
-        src = Path("examples/blend_modes.pxl").read_text()
+        src = Path("examples/blend_modes.pxl").read_text(encoding="utf-8")
         ex = Executor(registry=registry,
                       pipeline_path=Path("examples/blend_modes.pxl"))
         ex.run(parse(src))

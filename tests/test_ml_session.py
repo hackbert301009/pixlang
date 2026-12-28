@@ -69,7 +69,7 @@ def test_a_batch_loads_the_model_once_for_all_its_images(tmp_path, model, sessio
         cv2.imwrite(str(tmp_path / f"f{i}.png"), image())
     pxl = tmp_path / "p.pxl"
     pxl.write_text(f'LOAD_GLOB "{pxl_path(tmp_path)}/f*.png"\nINFER "{pxl_path(model)}"\nASSERT detection_count == 1\n')
-    summary = BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl).run()
+    summary = BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl).run()
     assert summary["ok"] == 3
     assert len(sessions) == 1
 

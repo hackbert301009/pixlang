@@ -33,7 +33,7 @@ class TestLinterEdgeCases:
         (tmp_path / "load.pxl").write_text('LOAD "a.png"\n')
         main = tmp_path / "m.pxl"
         main.write_text('INCLUDE "load.pxl"\nGRAYSCALE\nSAVE "o.png"\n')
-        d = self.lint(main.read_text(), path=main)
+        d = self.lint(main.read_text(encoding="utf-8"), path=main)
         assert "PX001" not in self.codes(d)
         d2 = self.lint('INCLUDE "unknown.pxl"\nGRAYSCALE\nSAVE "o.png"')
         assert "PX001" not in self.codes(d2)
@@ -42,7 +42,7 @@ class TestLinterEdgeCases:
         (tmp_path / "proc.pxl").write_text("GRAYSCALE\n")
         main = tmp_path / "m.pxl"
         main.write_text('INCLUDE "proc.pxl"\nSAVE "o.png"\n')
-        assert "PX001" in self.codes(self.lint(main.read_text(), path=main))
+        assert "PX001" in self.codes(self.lint(main.read_text(encoding="utf-8"), path=main))
 
     def test_px005_order_aware(self):
         d = self.lint('LOAD "a.png"\nBLUR $k\nSET k 3\nSAVE "o.png"')
@@ -53,14 +53,14 @@ class TestLinterEdgeCases:
         (tmp_path / "pixlang.toml").write_text("[variables]\nk = 5\n")
         main = tmp_path / "m.pxl"
         main.write_text('LOAD "a.png"\nBLUR $k\nSAVE "o.png"\n')
-        assert "PX005" not in self.codes(self.lint(main.read_text(), path=main))
-        assert "PX005" in self.codes(self.lint(main.read_text()))
+        assert "PX005" not in self.codes(self.lint(main.read_text(encoding="utf-8"), path=main))
+        assert "PX005" in self.codes(self.lint(main.read_text(encoding="utf-8")))
 
     def test_px005_included_definitions(self, tmp_path):
         (tmp_path / "vars.pxl").write_text("SET k 3\n")
         main = tmp_path / "m.pxl"
         main.write_text('INCLUDE "vars.pxl"\nLOAD "a.png"\nBLUR $k\nSAVE "o.png"\n')
-        assert "PX005" not in self.codes(self.lint(main.read_text(), path=main))
+        assert "PX005" not in self.codes(self.lint(main.read_text(encoding="utf-8"), path=main))
 
     def test_px005_loop_vars(self):
         src = ('LOAD "a.png"\nREPEAT 2 AS i\nBLUR $i\nBLUR $ITER\nEND\n'
@@ -97,8 +97,8 @@ class TestLinterEdgeCases:
         (tmp_path / "pixlang.toml").write_text('[lint]\nignore = ["PX002"]\n')
         main = tmp_path / "m.pxl"
         main.write_text('LOAD "a.png"\nGRAYSCALE\n')
-        assert "PX002" not in self.codes(self.lint(main.read_text(), path=main))
-        assert "PX002" not in self.codes(self.lint(main.read_text(), ignore=["PX002"]))
+        assert "PX002" not in self.codes(self.lint(main.read_text(encoding="utf-8"), path=main))
+        assert "PX002" not in self.codes(self.lint(main.read_text(encoding="utf-8"), ignore=["PX002"]))
 
     def test_px012_typo_warning(self):
         d = self.lint('SET width 640\nLOAD "a.png"\nRESIZE widht 480\nSAVE "o.png"')
@@ -114,5 +114,5 @@ class TestLinterEdgeCases:
 
     def test_statement_alias_unique(self):
         import pixlang.parser.ast_nodes as an
-        src = Path(an.__file__).read_text()
+        src = Path(an.__file__).read_text(encoding="utf-8")
         assert src.count("Statement = Union") == 1
