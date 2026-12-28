@@ -721,7 +721,7 @@ def _register_raw(r: CommandRegistry):
             f"#endif /* {guard} */",
             "",
         ])
-        _ensure_parent(path, "EXPORT_C_ARRAY").write_text(text)
+        _ensure_parent(path, "EXPORT_C_ARRAY").write_text(text, encoding="utf-8")
         return image
 
 

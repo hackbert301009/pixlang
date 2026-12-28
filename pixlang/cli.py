@@ -592,7 +592,7 @@ def _parse_for_json(path: Path):
     from pixlang import parse
     from pixlang.linter.engine import Diagnostic, Severity
     try:
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
     except OSError as e:
         _error(f"Cannot read {path}: {e}", 1)
     try:
@@ -861,10 +861,10 @@ Edit `pipeline.plugins.py`. It is loaded because `pixlang.toml` sets
 `[plugins] trust_local = true`.
 """
 
-    (root / "pipeline.pxl").write_text(pipeline_content)
-    (root / "pipeline.plugins.py").write_text(plugin_content)
-    (root / "pixlang.toml").write_text(toml_content)
-    (root / "README.md").write_text(readme_content)
+    (root / "pipeline.pxl").write_text(pipeline_content, encoding="utf-8")
+    (root / "pipeline.plugins.py").write_text(plugin_content, encoding="utf-8")
+    (root / "pixlang.toml").write_text(toml_content, encoding="utf-8")
+    (root / "README.md").write_text(readme_content, encoding="utf-8")
 
     print(f"  {S.green}✓{S.reset}  Project '{name}' created at {S.cyan}./{slug}/{S.reset}\n")
     print(f"  {S.dim}Structure:{S.reset}")
@@ -963,7 +963,7 @@ def _parse_or_die(path: Path, code: int = 1):
     from pixlang.parser.errors import PixSyntaxError
     from pixlang.watcher.engine import format_syntax_error
     try:
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
     except OSError as e:
         _error(f"Cannot read {path}: {e}", code)
     try:
