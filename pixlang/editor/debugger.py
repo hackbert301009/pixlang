@@ -50,7 +50,7 @@ from typing import Any, Callable
 import numpy as np
 
 from pixlang import memory
-from pixlang.commands.confine import PathGuard, is_within
+from pixlang.commands.confine import PathConfinementError, PathGuard, is_within, refuse_windows_path
 from pixlang.commands.image import to_display
 from pixlang.commands.limits import enforce
 from pixlang.display import clip, int_text, short_repr
@@ -135,6 +135,10 @@ class FileIds:
         rel = rel.strip()
         index = next((i for i in range(len(self.roots)) if self._prefix(i) == prefix), None)
         if index is None or not rel or "\0" in rel or rel.startswith("/") or "\\" in rel:
+            return None
+        try:
+            refuse_windows_path(rel)
+        except PathConfinementError:
             return None
         path = (self.roots[index] / rel).resolve()
         if not is_within(path, self.roots[index]) or path.suffix.lower() != ".pxl":
