@@ -48,6 +48,9 @@ def run_isolated(code: str, *args: str, timeout: float = 60.0, memory_mb: int = 
     env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
     preexec = None
     if memory_mb:
+        if sys.platform == "win32":
+            import pytest
+            pytest.skip("an address-space limit needs setrlimit, which Windows does not have")
         def preexec():
             import resource
             limit = memory_mb * 1024 * 1024
