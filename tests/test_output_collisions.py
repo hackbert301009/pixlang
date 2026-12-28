@@ -34,7 +34,7 @@ PIPELINE = 'LOAD_GLOB "in/*/x.png"\nCHECK 1 == 1\n'
 def test_report_template_that_merges_two_inputs_is_refused_before_running(tree, capsys):
     assert batch(tree, PIPELINE, "--report", "rep/{stem}.json") == 2
     err = capsys.readouterr().err
-    assert "rep/x.json" in err and "x.png" in err and "{parent}" in err
+    assert str(Path("rep") / "x.json") in err and "x.png" in err and "{parent}" in err
     assert not (tree / "rep").exists()
 
 
@@ -60,7 +60,7 @@ def test_save_each_collision_is_refused_before_running(tree, capsys):
     source = PIPELINE + 'SAVE_EACH "out/{stem}.png"\n'
     assert batch(tree, source) == 2
     err = capsys.readouterr().err
-    assert "SAVE_EACH" in err and "out/x.png" in err
+    assert "SAVE_EACH" in err and str(Path("out") / "x.png") in err
     assert not (tree / "out").exists()
 
 

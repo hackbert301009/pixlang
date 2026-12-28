@@ -1,5 +1,6 @@
 // Run by tests/test_editor_client_state.py: the editor's storage helper and API wrapper.
 import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
 
 const memory = new Map();
 globalThis.localStorage = {
@@ -13,7 +14,7 @@ globalThis.document = {
   documentElement: { classList: { contains: () => false } },
 };
 
-const { store, api, ApiError, onConnection } = await import(process.argv[2]);
+const { store, api, ApiError, onConnection } = await import(pathToFileURL(process.argv[2]).href);
 
 const GARBAGE = ["5", "-5", "{}", "[]", "null", '"text"', "true", "[1,{},null]",
   '{"a":1}', "not json at all", "1e999", '{"__proto__":{"x":1}}'];

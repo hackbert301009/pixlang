@@ -67,7 +67,7 @@ def test_the_entry_file_has_the_same_limit(tmp_path):
 
 def test_a_file_just_under_the_limit_links(tmp_path):
     lib = tmp_path / "lib.pxl"
-    lib.write_text(LEAF + "#" * (MAX_LINKED_FILE_BYTES - len(LEAF) - 1))
+    lib.write_bytes((LEAF + "#" * (MAX_LINKED_FILE_BYTES - len(LEAF) - 1)).encode())  # no CRLF growth
     main = tmp_path / "main.pxl"
     main.write_text('IMPORT "lib.pxl" AS l\n')
     assert not Linker().link(main, raise_on_error=False).errors

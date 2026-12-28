@@ -390,7 +390,7 @@ class TestLinkerDiagnostics:
 
     def test_object_unit_metadata(self, tmp_path):
         import hashlib
-        write(tmp_path, "lib.pxl", LIB)
+        (tmp_path / "lib.pxl").write_bytes(LIB.encode())     # exact bytes: no CRLF from text mode
         main = write(tmp_path, "m.pxl", 'FROM "lib.pxl" IMPORT clamp\nSET r clamp(1, 0, 2)\nPROBE 1\n')
         prog = link(main, registry=None)
         lib = next(u for k, u in prog.units.items() if k.endswith("lib.pxl"))
