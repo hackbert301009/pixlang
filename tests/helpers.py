@@ -82,6 +82,30 @@ def odd_named_file(folder: Path, raw_name: bytes = b"bad\xff.png") -> Path:
     return path
 
 
+def write_named(path: Path, data: bytes) -> None:
+    """Write *data* to a file whose name may be hostile, or skip where the filesystem refuses the name.
+
+    Windows rejects some control characters in names that POSIX filesystems accept.
+    """
+    import pytest
+    try:
+        path.write_bytes(data)
+    except OSError:
+        pytest.skip("the filesystem does not accept this file name")
+
+
+def symlink(target, link, directory: bool = False) -> None:
+    """``os.symlink(target, link)``, or skip the test where this account may not make links.
+
+    Windows allows it only to administrators or with developer mode on.
+    """
+    import pytest
+    try:
+        os.symlink(target, link, target_is_directory=directory)
+    except (OSError, NotImplementedError):
+        pytest.skip("this account cannot create symbolic links")
+
+
 def reference_match(img, n):
     """Channel matching of gray, BGR and BGRA images as the mixing commands did it before they were banded."""
     if img.ndim == 3 and img.shape[2] == n or n == 1 and img.ndim == 2:

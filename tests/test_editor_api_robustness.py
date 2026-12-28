@@ -6,6 +6,7 @@ import io
 import os
 
 import pytest
+from helpers import symlink
 
 pytest.importorskip("flask")
 
@@ -35,19 +36,19 @@ class TestFilesListing:
         outside = tmp_path / "elsewhere.pxl"
         outside.write_text("LOAD x\n")
         (ws / "mine.pxl").write_text("LOAD y\n")
-        os.symlink(outside, ws / "leak.pxl")
+        symlink(outside, ws / "leak.pxl")
         r = client.get("/api/files")
         assert r.status_code == 200
         assert [f["path"] for f in r.get_json()["files"]] == ["mine.pxl"]
 
     def test_symlink_inside_the_workspace_is_listed(self, client, ws):
         (ws / "real.pxl").write_text("LOAD y\n")
-        os.symlink(ws / "real.pxl", ws / "alias.pxl")
+        symlink(ws / "real.pxl", ws / "alias.pxl")
         names = [f["path"] for f in client.get("/api/files").get_json()["files"]]
         assert names == ["alias.pxl", "real.pxl"]
 
     def test_dangling_symlink_is_skipped(self, client, ws):
-        os.symlink(ws / "gone.pxl", ws / "dangling.pxl")
+        symlink(ws / "gone.pxl", ws / "dangling.pxl")
         assert client.get("/api/files").get_json()["files"] == []
 
 

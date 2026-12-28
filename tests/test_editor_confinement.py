@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("flask")
 
-from helpers import pxl_path
+from helpers import pxl_path, symlink
 
 from pixlang.commands import registry as global_registry  # noqa: E402
 from pixlang.commands.confine import PATH_PARAM_NAMES, PathConfinementError, confine  # noqa: E402
@@ -77,7 +77,7 @@ class TestWritesStayInside:
 
     def test_symlinked_directory_is_followed_before_checking(self, client, dirs):
         ws, outside = dirs
-        os.symlink(outside, ws / "link")
+        symlink(outside, ws / "link", directory=True)
         res = run(client, 'LOAD "in.png"\nSAVE "link/x.png"')
         assert not res["ok"]
         assert not (outside / "x.png").exists()
@@ -120,14 +120,14 @@ class TestReadsStayInside:
 
     def test_symlinked_file_pointing_out(self, client, dirs):
         ws, outside = dirs
-        os.symlink(outside / "secret.png", ws / "s.png")
+        symlink(outside / "secret.png", ws / "s.png")
         res = run(client, 'LOAD "s.png"')
         assert not res["ok"]
         assert OUTSIDE_MSG in res["error"]
 
     def test_glob_matches_that_are_symlinks_out_are_dropped(self, client, dirs):
         ws, outside = dirs
-        os.symlink(outside / "secret.png", ws / "aa.png")
+        symlink(outside / "secret.png", ws / "aa.png")
         res = run(client, 'LOAD_GLOB "*.png"')
         assert res["ok"], res["error"]
         assert res["stats"]["commands_executed"] == 1

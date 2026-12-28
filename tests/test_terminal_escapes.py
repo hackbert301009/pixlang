@@ -6,6 +6,7 @@ from dataclasses import replace
 import cv2
 import numpy as np
 import pytest
+from helpers import write_named
 
 from pixlang import cli
 from pixlang.display import escape_controls, escape_name, short_repr
@@ -103,7 +104,7 @@ def hostile_dataset(tmp_path):
     data = make_bars(tmp_path / "d", good=(60,), bad=())
     source = next((data / "pass").iterdir())
     for name in HOSTILE_NAMES:
-        (data / "pass" / name).write_bytes(source.read_bytes())
+        write_named(data / "pass" / name, source.read_bytes())
     return data
 
 

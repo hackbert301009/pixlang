@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+from helpers import write_named
 from inspection_data import BAR_PIPELINE, LENIENT_PIPELINE, ROOT, make_bars, write_pipeline
 
 from pixlang import cli
@@ -92,7 +93,7 @@ def test_file_names_are_shown_with_control_characters_written_out(tmp_path):
     data = make_bars(tmp_path / "d")
     source = next((data / "pass").iterdir())
     hostile = data / "pass" / "a\x1b[2J\rb.png"
-    hostile.write_bytes(source.read_bytes())
+    write_named(hostile, source.read_bytes())
     for live in (False, True):
         out = io.StringIO()
         progress = Progress(out, live=live, every=1, columns=120)

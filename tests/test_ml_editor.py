@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import onnx_builders as models
 import pytest
-from helpers import pxl_path
+from helpers import pxl_path, symlink
 
 pytest.importorskip("flask")
 
@@ -75,6 +75,6 @@ def test_a_model_or_labels_file_outside_the_workspace_is_refused(client, dirs, s
 
 def test_a_symlinked_model_pointing_out_is_refused(client, dirs):
     ws, outside = dirs
-    os.symlink(outside / "m.onnx", ws / "link.onnx")
+    symlink(outside / "m.onnx", ws / "link.onnx")
     res = run(client, 'LOAD "in.png"\nINFER "link.onnx"')
     assert not res["ok"] and OUTSIDE_MSG in res["error"]
