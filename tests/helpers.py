@@ -57,9 +57,10 @@ def run_isolated(code: str, *args: str, timeout: float = 60.0, memory_mb: int = 
     env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
     preexec = None
     if memory_mb:
-        if sys.platform == "win32":
+        if sys.platform != "linux":
             import pytest
-            pytest.skip("an address-space limit needs setrlimit, which Windows does not have")
+            pytest.skip("an address-space limit needs RLIMIT_AS: Windows has no setrlimit "
+                        "and macOS refuses the limit")
         def preexec():
             import resource
             limit = memory_mb * 1024 * 1024
@@ -71,6 +72,8 @@ def run_isolated(code: str, *args: str, timeout: float = 60.0, memory_mb: int = 
 def odd_named_file(folder: Path, raw_name: bytes = b"bad\xff.png") -> Path:
     """A file whose name is not valid UTF-8, or skip the test where the filesystem refuses it."""
     import pytest
+    if sys.platform == "win32":
+        pytest.skip("Windows file names are UTF-16, so a name that is not valid UTF-8 cannot exist")
     path = Path(os.fsdecode(os.fsencode(folder) + b"/" + raw_name))
     try:
         path.write_bytes(b"")
@@ -109,9 +112,15 @@ def same_bits(actual, expected):
 
 
 PEAK_SCRIPT = """
+import sys
 def high_water_kib():
-    with open("/proc/self/status") as status:
-        return next(int(line.split()[1]) for line in status if line.startswith("VmHWM"))
+    try:
+        with open("/proc/self/status") as status:
+            return next(int(line.split()[1]) for line in status if line.startswith("VmHWM"))
+    except FileNotFoundError:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return peak // 1024 if sys.platform == "darwin" else peak      # macOS counts bytes, Linux KiB
 
 {setup}
 before = high_water_kib()
@@ -123,10 +132,14 @@ print(high_water_kib() - before)
 def peak_growth_kib(setup: str, call: str) -> int:
     """How far *call* raises the resident-memory peak of a fresh process that has run *setup*.
 
-    The peak comes from /proc (VmHWM). ``ru_maxrss`` of a child also holds the size its parent had
-    when it forked, so a parent that is already large hides the growth being measured. Callers skip
-    where /proc is missing.
+    The peak comes from /proc (VmHWM) where there is one, else from ``ru_maxrss``, which macOS
+    reports in bytes. ``ru_maxrss`` of a child also holds the size its parent had when it forked,
+    so a parent that is already large hides the growth being measured; only the difference after
+    *setup* is used. Skips where the platform has neither (Windows).
     """
+    if sys.platform == "win32":
+        import pytest
+        pytest.skip("Windows has neither /proc nor getrusage")
     script = PEAK_SCRIPT.format(setup=setup, call=call)
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
-    return int(result.stdout)
+    return int(result.stdout.split()[-1])      # a command may print before the number

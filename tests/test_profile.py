@@ -1,12 +1,15 @@
 """Per-command timing and memory of a run: the collector, its table and the executor hook."""
+from types import SimpleNamespace
+
 import cv2
 import numpy as np
 import pytest
 from helpers import pxl_path
 
 from pixlang.commands import registry
+from pixlang.executor import profile as profile_module
 from pixlang.executor.engine import Executor
-from pixlang.executor.profile import MIB, Profiler, format_table, profile_dict
+from pixlang.executor.profile import MIB, Profiler, format_table, peak_rss_bytes, profile_dict
 from pixlang.parser import parse
 
 PIXELS = np.zeros((10, 20, 3), np.uint8)
@@ -16,6 +19,26 @@ def fake_peak(*values):
     """A peak-RSS probe that returns *values* in turn, then the last one for good."""
     queue = list(values)
     return lambda: queue.pop(0) if len(queue) > 1 else queue[0]
+
+
+def pretend_getrusage(monkeypatch, platform, ru_maxrss):
+    probe = SimpleNamespace(RUSAGE_SELF=0, getrusage=lambda who: SimpleNamespace(ru_maxrss=ru_maxrss))
+    monkeypatch.setattr(profile_module, "resource", probe)
+    monkeypatch.setattr(profile_module.sys, "platform", platform)
+
+
+@pytest.mark.parametrize("platform,reported,expected", [
+    ("linux", 2048, 2048 * 1024),            # KiB
+    ("darwin", 2048 * 1024, 2048 * 1024),    # bytes
+])
+def test_the_peak_is_in_bytes_whatever_unit_the_platform_reports(monkeypatch, platform, reported, expected):
+    pretend_getrusage(monkeypatch, platform, reported)
+    assert peak_rss_bytes() == expected
+
+
+def test_there_is_no_peak_without_getrusage(monkeypatch):
+    monkeypatch.setattr(profile_module, "resource", None)
+    assert peak_rss_bytes() is None
 
 
 def record(profiler, line, name, ms, image=PIXELS, file=None):

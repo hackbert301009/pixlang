@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 import pytest
-from helpers import same_bits
+from helpers import peak_growth_kib, same_bits
 from hypothesis import given
 from hypothesis import strategies as st
 from strategies import IMAGE_DTYPES, edge_image, property_settings
@@ -68,13 +68,9 @@ def test_the_image_is_not_modified():
 
 def test_peak_memory_is_one_float_copy():
     """A float64 copy and a deviation array cost 16 times an 8-bit image's samples; one copy is 8."""
-    script = (
-        "import numpy as np, resource\n"
+    setup = (
+        "import numpy as np\n"
         "from pixlang.commands import registry\n"
-        "img = np.random.default_rng(0).integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n"
-        "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
-        "registry.invoke('STATS', img, ['s'], {'vars': {}})\n"
-        "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before)\n")
-    grown_kib = int(subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
-                                   check=True).stdout.split()[-1])
+        "img = np.random.default_rng(0).integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n")
+    grown_kib = peak_growth_kib(setup, "registry.invoke('STATS', img, ['s'], {'vars': {}})")
     assert grown_kib < 10 * (2000 * 2500 * 3 // 1024)

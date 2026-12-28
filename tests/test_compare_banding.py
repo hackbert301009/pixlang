@@ -9,7 +9,7 @@ from unittest import mock
 import cv2
 import numpy as np
 import pytest
-from helpers import reference_match, same_bits
+from helpers import peak_growth_kib, reference_match, same_bits
 from hypothesis import given
 from strategies import blend_cases, edge_image, property_settings
 
@@ -126,15 +126,11 @@ def test_peak_memory_is_a_few_times_the_image():
     The bound is 6 times and not the 4.5 times measured on current NumPy: Python 3.9 with the oldest
     supported NumPy peaks near 5.1 times, and anything under 6 is still four times better than before.
     """
-    script = (
-        "import numpy as np, resource\n"
+    setup = (
+        "import numpy as np\n"
         "from pixlang.commands import registry\n"
         "rng = np.random.default_rng(0)\n"
         "cur = rng.integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n"
-        "sav = rng.integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n"
-        "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
-        "registry.invoke('COMPARE', cur, ['a'], {'checkpoints': {'a': (sav, {})}})\n"
-        "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before)\n")
-    stdout = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True).stdout
-    grown_kib = int(stdout.split()[-1])
+        "sav = rng.integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n")
+    grown_kib = peak_growth_kib(setup, "registry.invoke('COMPARE', cur, ['a'], {'checkpoints': {'a': (sav, {})}})")
     assert grown_kib < 6 * (2000 * 2500 * 3 // 1024)
