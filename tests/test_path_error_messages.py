@@ -7,13 +7,18 @@ from pixlang.commands.errors import CommandError
 from pixlang.commands.image import write_image
 
 
+def shown(path):
+    """The path as an error message quotes it: a repr, so Windows backslashes are doubled."""
+    return repr(str(path))
+
+
 def test_load_names_the_absolute_path_and_the_current_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(FileNotFoundError) as info:
         registry.invoke("LOAD", None, ["x.png"], {})
     message = str(info.value)
-    assert str(tmp_path / "x.png") in message
-    assert "current directory" in message and str(tmp_path) in message
+    assert shown(tmp_path / "x.png") in message
+    assert "current directory" in message and shown(tmp_path) in message
 
 
 def test_load_of_an_absolute_path_does_not_repeat_the_directory(tmp_path):
@@ -34,7 +39,7 @@ def test_find_template_names_the_absolute_path(tmp_path, monkeypatch):
     image = np.zeros((20, 20), np.uint8)
     with pytest.raises(FileNotFoundError) as info:
         registry.invoke("FIND_TEMPLATE", image, ["tpl.png"], {"vars": {}})
-    assert str(tmp_path / "tpl.png") in str(info.value)
+    assert shown(tmp_path / "tpl.png") in str(info.value)
 
 
 def test_infer_names_the_absolute_model_path(tmp_path, monkeypatch):
@@ -42,7 +47,7 @@ def test_infer_names_the_absolute_model_path(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(CommandError) as info:
         registry.invoke("INFER", np.zeros((8, 8, 3), np.uint8), ["m.onnx"], {"vars": {}})
-    assert str(tmp_path / "m.onnx") in str(info.value)
+    assert shown(tmp_path / "m.onnx") in str(info.value)
 
 
 def test_save_failure_names_the_absolute_path(tmp_path, monkeypatch):
@@ -50,7 +55,7 @@ def test_save_failure_names_the_absolute_path(tmp_path, monkeypatch):
     (tmp_path / "taken.png").mkdir()
     with pytest.raises(OSError) as info:
         write_image("SAVE", "taken.png", np.zeros((4, 4), np.uint8))
-    assert str(tmp_path / "taken.png") in str(info.value)
+    assert shown(tmp_path / "taken.png") in str(info.value)
 
 
 def test_save_with_an_unknown_extension_lists_the_supported_ones(tmp_path):

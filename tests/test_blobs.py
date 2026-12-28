@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.commands.limits import ArrayLimits, enforce
@@ -538,6 +539,6 @@ class TestEditorListing:
 def test_count_parts_example_reports_five_parts(tmp_path):
     path = Path(__file__).resolve().parent.parent / "examples" / "v05" / "count_parts.pxl"
     source = path.read_text().replace("examples/v05/out/count_parts.png",
-                                      str(tmp_path / "count_parts.png"))
+                                      pxl_path(tmp_path / "count_parts.png"))
     ex = run(source, pipeline_path=path)
     assert ex.context["vars"]["blobs_n"] == 5

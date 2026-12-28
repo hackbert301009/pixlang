@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor.engine import Executor
@@ -129,7 +130,7 @@ class TestExecutor:
         return ex, profiler.snapshot()
 
     def test_each_registry_command_is_recorded_by_line(self, source):
-        _, profile = self.run(f'LOAD "{source}"\nREPEAT 3\nBLUR 3\nEND\nGRAYSCALE')
+        _, profile = self.run(f'LOAD "{pxl_path(source)}"\nREPEAT 3\nBLUR 3\nEND\nGRAYSCALE')
         rows = {r.line: (r.command, r.calls, r.shape) for r in profile.lines}
         assert rows == {1: ("LOAD", 1, (16, 24, 3)), 3: ("BLUR", 3, (16, 24, 3)),
                         5: ("GRAYSCALE", 1, (16, 24))}
@@ -138,11 +139,11 @@ class TestExecutor:
     def test_it_is_off_by_default(self, source):
         ex = Executor(registry)
         assert ex.profiler is None
-        ex.run(parse(f'LOAD "{source}"'))
+        ex.run(parse(f'LOAD "{pxl_path(source)}"'))
         assert ex.report().profile is None
 
     def test_the_report_carries_the_profile_when_there_is_one(self, source):
-        ex, profile = self.run(f'LOAD "{source}"')
+        ex, profile = self.run(f'LOAD "{pxl_path(source)}"')
         assert ex.report().profile == profile
 
     def test_a_failing_command_is_not_recorded(self):
@@ -154,7 +155,7 @@ class TestExecutor:
 
     def test_commands_of_the_entry_file_carry_no_file_name(self, source, tmp_path):
         entry = tmp_path / "main.pxl"
-        code = f'LOAD "{source}"\nBLUR 3'
+        code = f'LOAD "{pxl_path(source)}"\nBLUR 3'
         entry.write_text(code)
         profiler = Profiler(peak_rss=fake_peak(0))
         ex = Executor(registry, profiler=profiler, pipeline_path=entry)

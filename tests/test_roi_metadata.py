@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
@@ -23,7 +24,7 @@ def image_path(tmp_path):
 
 def run(image_path, body, *, tail=""):
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{image_path}"\n{body}\n{tail}'))
+    ex.run(parse(f'LOAD "{pxl_path(image_path)}"\n{body}\n{tail}'))
     return ex
 
 

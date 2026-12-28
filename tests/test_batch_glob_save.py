@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 import pytest
-from helpers import bgr
+from helpers import bgr, pxl_path
 
 from pixlang.batch import register_batch_commands
 from pixlang.commands.builtin import register_all
@@ -141,7 +141,7 @@ class TestBatch:
         img = tmp_path / "i.jpg"
         cv2.imwrite(str(img), np.zeros((30, 30, 3), dtype=np.uint8))
         pxl = tmp_path / "p.pxl"
-        pxl.write_text(f'LOAD "{img}"\nGRAYSCALE\nSAVE "{tmp_path}/o.png"\n')
+        pxl.write_text(f'LOAD "{pxl_path(img)}"\nGRAYSCALE\nSAVE "{pxl_path(tmp_path)}/o.png"\n')
         pipeline = parse(pxl.read_text())
         runner   = BatchRunner(pipeline, reg, pipeline_path=pxl)
         results  = runner.run()

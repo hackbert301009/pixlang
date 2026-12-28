@@ -2,6 +2,7 @@
 import os
 
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands.builtin import register_all
 from pixlang.commands.registry import CommandRegistry
@@ -26,9 +27,9 @@ class TestWatcher:
 
         pxl = tmp_path / "pipe.pxl"
         pxl.write_text(
-            f'LOAD "{img_path}"\n'
+            f'LOAD "{pxl_path(img_path)}"\n'
             f'GRAYSCALE\n'
-            f'SAVE "{tmp_path / "out.png"}"\n'
+            f'SAVE "{pxl_path(tmp_path / "out.png")}"\n'
         )
         w = Watcher(pxl, reg, verbose=False, lint=True)
         assert w.run_once() is True
@@ -75,14 +76,14 @@ class TestWatcher:
         cv2.imwrite(str(img_path), np.zeros((20, 20, 3), dtype=np.uint8))
 
         pxl = tmp_path / "watch.pxl"
-        pxl.write_text(f'LOAD "{img_path}"\nSAVE "{tmp_path}/o.png"\n')
+        pxl.write_text(f'LOAD "{pxl_path(img_path)}"\nSAVE "{pxl_path(tmp_path)}/o.png"\n')
 
         w = Watcher(pxl, reg, lint=False)
         w.run_once()                        # first run, snapshots mtime
 
         assert not w._changed()             # no change yet
 
-        pxl.write_text(f'LOAD "{img_path}"\nGRAYSCALE\nSAVE "{tmp_path}/o.png"\n')
+        pxl.write_text(f'LOAD "{pxl_path(img_path)}"\nGRAYSCALE\nSAVE "{pxl_path(tmp_path)}/o.png"\n')
         os.utime(pxl, None)                 # force mtime bump
 
         assert w._changed()                 # now changed
@@ -96,7 +97,7 @@ class TestWatcher:
         img = tmp_path / "i.jpg"
         cv2.imwrite(str(img), np.zeros((20,20,3), dtype=np.uint8))
         pxl = tmp_path / "p.pxl"
-        pxl.write_text(f'LOAD "{img}"\nSAVE "{tmp_path}/o.png"\n')
+        pxl.write_text(f'LOAD "{pxl_path(img)}"\nSAVE "{pxl_path(tmp_path)}/o.png"\n')
 
         w = Watcher(pxl, reg, lint=False)
         w.run_once()

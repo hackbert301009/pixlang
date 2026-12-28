@@ -12,6 +12,8 @@ import pytest
 
 pytest.importorskip("flask")
 
+from helpers import pxl_path
+
 from pixlang.commands import registry as global_registry  # noqa: E402
 from pixlang.commands.confine import PATH_PARAM_NAMES, PathConfinementError, confine  # noqa: E402
 from pixlang.commands.registry import CommandRegistry  # noqa: E402
@@ -67,7 +69,7 @@ class TestWritesStayInside:
     def test_rejected_and_nothing_written(self, client, dirs, stmt):
         ws, outside = dirs
         before = tree(outside)
-        res = run(client, 'LOAD "in.png"\n' + stmt.format(out=outside))
+        res = run(client, 'LOAD "in.png"\n' + stmt.format(out=pxl_path(outside)))
         assert not res["ok"]
         assert OUTSIDE_MSG in res["error"]
         assert res["error_info"]["line"] == 2
@@ -82,7 +84,7 @@ class TestWritesStayInside:
 
     def test_save_each_template_is_checked_after_formatting(self, client, dirs):
         ws, outside = dirs
-        res = run(client, f'SET d "{outside}"\nLOAD_GLOB "*.png"\nSAVE_EACH "{{d}}/{{stem}}_o.png"')
+        res = run(client, f'SET d "{pxl_path(outside)}"\nLOAD_GLOB "*.png"\nSAVE_EACH "{{d}}/{{stem}}_o.png"')
         assert not res["ok"]
         assert OUTSIDE_MSG in res["error"]
         assert not list(outside.glob("*_o.png"))
@@ -112,7 +114,7 @@ class TestReadsStayInside:
     ])
     def test_rejected(self, client, dirs, stmt):
         ws, outside = dirs
-        res = run(client, stmt.format(out=outside))
+        res = run(client, stmt.format(out=pxl_path(outside)))
         assert not res["ok"]
         assert OUTSIDE_MSG in res["error"]
 
@@ -132,12 +134,12 @@ class TestReadsStayInside:
         assert res["image"]["width"] == 30
 
     def test_bundled_examples_are_readable(self, client):
-        res = run(client, f'LOAD "{EXAMPLES / "sample.jpg"}"\nPRINT_INFO')
+        res = run(client, f'LOAD "{pxl_path(EXAMPLES / "sample.jpg")}"\nPRINT_INFO')
         assert res["ok"], res["error"]
 
     def test_bundled_examples_are_not_writable(self, client):
         target = EXAMPLES / "zz_nope.png"
-        res = run(client, f'LOAD "{EXAMPLES / "sample.jpg"}"\nSAVE "{target}"')
+        res = run(client, f'LOAD "{pxl_path(EXAMPLES / "sample.jpg")}"\nSAVE "{pxl_path(target)}"')
         assert not res["ok"]
         assert not target.exists()
 
@@ -254,7 +256,7 @@ class TestEveryPathParameterIsDeclared:
         app = create_app(ws, token=TOKEN, registry=reg, plugins=False)
         with app.test_client() as c:
             c.environ_base["HTTP_X_PIXLANG_TOKEN"] = TOKEN
-            res = run(c, f'DUMP "{outside}/p.txt"')
+            res = run(c, f'DUMP "{pxl_path(outside)}/p.txt"')
         assert not res["ok"]
         assert "paths=" in res["error"]
         assert not (outside / "p.txt").exists()
@@ -271,7 +273,7 @@ class TestEveryPathParameterIsDeclared:
         app = create_app(ws, token=TOKEN, registry=reg, plugins=False)
         with app.test_client() as c:
             c.environ_base["HTTP_X_PIXLANG_TOKEN"] = TOKEN
-            bad = run(c, f'DUMP "{outside}/p.txt"')
+            bad = run(c, f'DUMP "{pxl_path(outside)}/p.txt"')
             good = run(c, 'DUMP "p.txt"')
         assert not bad["ok"]
         assert OUTSIDE_MSG in bad["error"]
@@ -289,7 +291,7 @@ class TestLinkerRoots:
     def test_import_outside_is_rejected(self, client, dirs, stmt):
         ws, outside = dirs
         (outside / "lib.pxl").write_text("EXPORT FUNC f()\n  RETURN 1\nENDFUNC\n")
-        res = run(client, stmt.format(out=outside) + '\nLOAD "in.png"', path="m.pxl")
+        res = run(client, stmt.format(out=pxl_path(outside)) + '\nLOAD "in.png"', path="m.pxl")
         assert not res["ok"]
         assert OUTSIDE_MSG in res["error"]
 

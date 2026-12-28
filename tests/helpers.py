@@ -15,6 +15,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_IMAGE = (REPO_ROOT / "examples" / "sample.jpg").as_posix()
 
 
+def pxl_path(path) -> str:
+    """*path* as a pipeline string literal can hold it.
+
+    A Windows temporary path has backslashes, which the string escapes read as a tab, a newline
+    or a carriage return; forward slashes name the same file on every platform.
+    """
+    return Path(path).as_posix()
+
+
 def bgr(h: int, w: int, seed: int = 0) -> np.ndarray:
     """Seeded random 3-channel uint8 image; the size is always explicit."""
     return np.random.default_rng(seed).integers(0, 256, (h, w, 3), dtype=np.uint8)

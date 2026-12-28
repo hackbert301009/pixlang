@@ -6,6 +6,8 @@ import time
 import pytest
 
 pytest.importorskip("flask")
+from helpers import pxl_path
+
 from pixlang.editor.server import create_app  # noqa: E402
 
 TOKEN = "test-token-123"
@@ -101,7 +103,7 @@ class TestSecurity:
     def test_include_outside_workspace_does_not_leak(self, client, tmp_path):
         secret = tmp_path / "secret.pxl"
         secret.write_text("TOPSECRET_VALUE here\n")
-        r = client.post("/api/run", json={"code": f'INCLUDE "{secret}"\n'})
+        r = client.post("/api/run", json={"code": f'INCLUDE "{pxl_path(secret)}"\n'})
         d = r.get_json()
         assert d["error"]
         assert "TOPSECRET" not in r.get_data(as_text=True)

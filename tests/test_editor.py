@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 flask = pytest.importorskip("flask")
 
@@ -91,7 +92,7 @@ class TestRunEndpoint:
 
     def test_valid_pipeline_returns_image_b64(self, client, tmp_path):
         img_path = _make_image(tmp_path)
-        code = f'LOAD "{img_path}"\nGRAYSCALE\n'
+        code = f'LOAD "{pxl_path(img_path)}"\nGRAYSCALE\n'
         r = client.post("/api/run", json={"code": code, "filename": "t.pxl"})
         data = r.get_json()
         assert data["error"] is None
@@ -101,7 +102,7 @@ class TestRunEndpoint:
 
     def test_valid_pipeline_stats_structure(self, client, tmp_path):
         img_path = _make_image(tmp_path)
-        code = f'LOAD "{img_path}"\nGRAYSCALE\n'
+        code = f'LOAD "{pxl_path(img_path)}"\nGRAYSCALE\n'
         r = client.post("/api/run", json={"code": code, "filename": "t.pxl"})
         stats = r.get_json()["stats"]
         assert "commands_executed" in stats
@@ -111,14 +112,14 @@ class TestRunEndpoint:
 
     def test_stdout_captured(self, client, tmp_path):
         img_path = _make_image(tmp_path)
-        code = f'LOAD "{img_path}"\nPRINT_INFO\n'
+        code = f'LOAD "{pxl_path(img_path)}"\nPRINT_INFO\n'
         r = client.post("/api/run", json={"code": code, "filename": "t.pxl"})
         data = r.get_json()
         assert "shape=" in data["stdout"] or len(data["stdout"]) > 0
 
     def test_grayscale_image_encoded_as_bgr_png(self, client, tmp_path):
         img_path = _make_image(tmp_path)
-        code = f'LOAD "{img_path}"\nGRAYSCALE\n'
+        code = f'LOAD "{pxl_path(img_path)}"\nGRAYSCALE\n'
         r = client.post("/api/run", json={"code": code, "filename": "t.pxl"})
         data = r.get_json()
         assert data["image_b64"] is not None
@@ -386,7 +387,7 @@ class TestCapturingExecutor:
         from pixlang.parser import parse
         img_path = _make_image(tmp_path, shape=(20, 20, 3))
         ex = CapturingExecutor(registry=registry)
-        ex.run(parse(f'LOAD "{img_path}"\nGRAYSCALE\n'))
+        ex.run(parse(f'LOAD "{pxl_path(img_path)}"\nGRAYSCALE\n'))
         assert ex.final_image is not None
         img, _ = unwrap(ex.final_image)
         assert img.shape == (20, 20)

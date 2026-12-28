@@ -4,7 +4,7 @@ import time
 import cv2
 import numpy as np
 import pytest
-from helpers import arr, bgr, run_command
+from helpers import arr, bgr, pxl_path, run_command
 
 from pixlang.commands import registry
 from pixlang.commands.image import wrap
@@ -215,7 +215,7 @@ def test_stats_usable_in_pipeline(tmp_path):
     p = tmp_path / "a.png"
     cv2.imwrite(str(p), np.full((10, 20, 3), 50, np.uint8))
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{p}"\nSTATS img\n'))
+    ex.run(parse(f'LOAD "{pxl_path(p)}"\nSTATS img\n'))
     assert ex.context["vars"]["img_width"] == 20
 
 

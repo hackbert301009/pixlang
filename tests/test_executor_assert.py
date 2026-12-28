@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 import pytest
-from helpers import bgr, gray
+from helpers import bgr, gray, pxl_path
 
 from pixlang.batch import register_batch_commands
 from pixlang.commands.builtin import register_all
@@ -27,7 +27,7 @@ class TestExecutorAssert:
         cv2.imwrite(str(path), img)
         note = f' "{message}"' if message else ""
         ex = Executor(registry=reg)
-        ex.run(parse(f'LOAD "{path}"\nASSERT {subject} {op} {expected}{note}\n'))
+        ex.run(parse(f'LOAD "{pxl_path(path)}"\nASSERT {subject} {op} {expected}{note}\n'))
         return ex
 
     def _assert_passed(self, ex, img):
@@ -71,7 +71,7 @@ class TestExecutorAssert:
         path = tmp_path / "three.png"
         cv2.imwrite(str(path), canvas)
         ex = Executor(registry=reg)
-        ex.run(parse(f'LOAD "{path}"\nFIND_CONTOURS\nASSERT contour_count == 3\n'))
+        ex.run(parse(f'LOAD "{pxl_path(path)}"\nFIND_CONTOURS\nASSERT contour_count == 3\n'))
         assert ex.verdict is Verdict.PASS
         assert ex.results == ()
 
@@ -85,7 +85,7 @@ class TestExecutorAssert:
         path = tmp_path / "img.png"
         cv2.imwrite(str(path), bgr(100, 200))
         with pytest.raises(PixAssertionError):
-            ex.run(parse(f'LOAD "{path}"\nASSERT width == 999 "Must be 999 wide"\n'))
+            ex.run(parse(f'LOAD "{pxl_path(path)}"\nASSERT width == 999 "Must be 999 wide"\n'))
         (check,) = ex.results
         assert not check.passed and check.message == "Must be 999 wide"
         assert check.operands == (200, 999)

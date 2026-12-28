@@ -10,6 +10,7 @@ import textwrap
 
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry as default_registry
 from pixlang.executor import Executor
@@ -234,7 +235,7 @@ class TestExpressionStatements:
     def test_assert_image_subject(self, tmp_path):
         import cv2
         cv2.imwrite(str(tmp_path / "i.png"), np.zeros((20, 30, 3), np.uint8))
-        load = f'LOAD "{tmp_path / "i.png"}"\n'
+        load = f'LOAD "{pxl_path(tmp_path / "i.png")}"\n'
         node = parse("ASSERT width == 30").commands[0]
         assert isinstance(node, AssertStmt) and node.subject == "width"
         ex = Executor(registry=default_registry)

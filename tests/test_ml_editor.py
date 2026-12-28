@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 import onnx_builders as models
 import pytest
+from helpers import pxl_path
 
 pytest.importorskip("flask")
 
@@ -66,7 +67,7 @@ def test_the_variables_of_detections_to_vars_are_usable_in_the_same_run(client):
 @pytest.mark.parametrize("stmt", ['INFER "{out}/m.onnx"', 'INFER "../outside/m.onnx"',
                                   'INFER "m.onnx" 0.25 0.45 "{out}/my.names"'])
 def test_a_model_or_labels_file_outside_the_workspace_is_refused(client, dirs, stmt):
-    res = run(client, 'LOAD "in.png"\n' + stmt.format(out=dirs[1]))
+    res = run(client, 'LOAD "in.png"\n' + stmt.format(out=pxl_path(dirs[1])))
     assert not res["ok"]
     assert OUTSIDE_MSG in res["error"]
     assert res["error_info"]["line"] == 2

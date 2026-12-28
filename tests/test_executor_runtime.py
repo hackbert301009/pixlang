@@ -3,6 +3,7 @@ import textwrap
 
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry as default_registry
 from pixlang.executor import Executor
@@ -27,7 +28,7 @@ class TestRuntimeEdgeCases:
 
     def test_unknown_command_has_location(self, img_file):
         with pytest.raises(PixRuntimeError) as info:
-            run(f'LOAD "{img_file}"\n\n  FLY_TO_MOON 3')
+            run(f'LOAD "{pxl_path(img_file)}"\n\n  FLY_TO_MOON 3')
         e = info.value
         assert e.line == 3 and e.col == 3
         assert "line 3" in str(e) and "FLY_TO_MOON" in str(e)

@@ -1,6 +1,7 @@
 """INCLUDE cycles and include-relative resolution."""
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry as default_registry
 from pixlang.executor import Executor
@@ -55,7 +56,7 @@ class TestIncludeResolution:
         # a decoy leaf.pxl next to the root must NOT be picked up
         (tmp_path / "leaf.pxl").write_text("GRAYSCALE\n")
         main = tmp_path / "main.pxl"
-        main.write_text(f'LOAD "{img_file}"\nINCLUDE "sub/middle.pxl"\n')
+        main.write_text(f'LOAD "{pxl_path(img_file)}"\nINCLUDE "sub/middle.pxl"\n')
         run(main.read_text(), reg=reg, path=main)
         assert calls == [1]
 

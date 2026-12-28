@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
@@ -26,28 +27,28 @@ def run_vars(source):
 
 
 def test_contour_count_via_current_image(image_path):
-    vars_ = run_vars(f'LOAD "{image_path}"\nFIND_CONTOURS\nSET n _.contour_count\n')
+    vars_ = run_vars(f'LOAD "{pxl_path(image_path)}"\nFIND_CONTOURS\nSET n _.contour_count\n')
     assert vars_["n"] == 2
 
 
 def test_contour_count_is_zero_before_find_contours(image_path):
-    assert run_vars(f'LOAD "{image_path}"\nSET n _.contour_count\n')["n"] == 0
+    assert run_vars(f'LOAD "{pxl_path(image_path)}"\nSET n _.contour_count\n')["n"] == 0
 
 
 def test_image_extremes_via_current_image(image_path):
-    vars_ = run_vars(f'LOAD "{image_path}"\nSET lo _.min\nSET hi _.max\n')
+    vars_ = run_vars(f'LOAD "{pxl_path(image_path)}"\nSET lo _.min\nSET hi _.max\n')
     assert (vars_["lo"], vars_["hi"]) == (0, 255)
 
 
 def test_geometry_attributes_still_work(image_path):
-    vars_ = run_vars(f'LOAD "{image_path}"\nSET w _.width\nSET h _.height\n')
+    vars_ = run_vars(f'LOAD "{pxl_path(image_path)}"\nSET w _.width\nSET h _.height\n')
     assert (vars_["w"], vars_["h"]) == (60, 40)
 
 
 def test_contour_count_can_be_compared_in_an_expression(image_path):
-    run_vars(f'LOAD "{image_path}"\nFIND_CONTOURS\nASSERT _.contour_count == 2\n')
+    run_vars(f'LOAD "{pxl_path(image_path)}"\nFIND_CONTOURS\nASSERT _.contour_count == 2\n')
     with pytest.raises(PixAssertionError, match="contour_count == 3, but got 2"):
-        run_vars(f'LOAD "{image_path}"\nFIND_CONTOURS\nASSERT _.contour_count == 3\n')
+        run_vars(f'LOAD "{pxl_path(image_path)}"\nFIND_CONTOURS\nASSERT _.contour_count == 3\n')
 
 
 def test_contour_count_without_an_image_is_a_clear_error():
@@ -100,12 +101,12 @@ def test_quoted_strings_and_attribute_access_are_not_flagged():
 
 
 def test_depth_is_the_bit_depth_not_the_channel_count(image_path):
-    vars_ = run_vars(f'LOAD "{image_path}"\nSET d _.depth\nSET c _.channels\n'
+    vars_ = run_vars(f'LOAD "{pxl_path(image_path)}"\nSET d _.depth\nSET c _.channels\n'
                      f'CONVERT_DEPTH f32\nSET f _.depth\nSET c3 _.channels\n')
     assert (vars_["d"], vars_["c"], vars_["f"], vars_["c3"]) == (8, 1, 32, 1)
 
 
 def test_assert_depth_checks_bits_per_sample(image_path):
-    run_vars(f'LOAD "{image_path}"\nASSERT depth == 8\nASSERT channels == 1\n')
+    run_vars(f'LOAD "{pxl_path(image_path)}"\nASSERT depth == 8\nASSERT channels == 1\n')
     with pytest.raises(PixAssertionError, match="depth == 16, but got 8"):
-        run_vars(f'LOAD "{image_path}"\nASSERT depth == 16\n')
+        run_vars(f'LOAD "{pxl_path(image_path)}"\nASSERT depth == 16\n')

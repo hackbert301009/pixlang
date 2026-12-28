@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 import onnx_builders as models
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Executor, Verdict
@@ -24,7 +25,7 @@ def paths(tmp_path):
 def run(paths, body):
     scene, model = paths
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{scene}"\n{body.replace("MODEL", str(model))}\n'))
+    ex.run(parse(f'LOAD "{pxl_path(scene)}"\n{body.replace("MODEL", pxl_path(model))}\n'))
     return ex
 
 

@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
@@ -29,7 +30,7 @@ def image_path(tmp_path):
 
 def contour_count_after(image_path, step):
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{image_path}"\nFIND_CONTOURS\n{step}\nSET n _.contour_count\n'))
+    ex.run(parse(f'LOAD "{pxl_path(image_path)}"\nFIND_CONTOURS\n{step}\nSET n _.contour_count\n'))
     return ex.context["vars"]["n"]
 
 
@@ -44,18 +45,18 @@ def test_contours_are_dropped_after_geometry_change(image_path, step):
 
 def test_contour_count_is_zero_before_any_contour_search(image_path):
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{image_path}"\nSET n _.contour_count\nASSERT _.contour_count == 0\n'))
+    ex.run(parse(f'LOAD "{pxl_path(image_path)}"\nSET n _.contour_count\nASSERT _.contour_count == 0\n'))
     assert ex.context["vars"]["n"] == 0
 
 
 @pytest.mark.parametrize("step", GEOMETRY_COMMANDS)
 def test_component_labels_are_dropped_after_geometry_change(image_path, step):
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{image_path}"\nCONNECTED_COMPONENTS\n{step}\n'))
+    ex.run(parse(f'LOAD "{pxl_path(image_path)}"\nCONNECTED_COMPONENTS\n{step}\n'))
     assert "labels" not in ex.image and "components" not in ex.image
 
 
 def test_component_labels_survive_a_non_geometric_command(image_path):
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{image_path}"\nCONNECTED_COMPONENTS\nBLUR 3\n'))
+    ex.run(parse(f'LOAD "{pxl_path(image_path)}"\nCONNECTED_COMPONENTS\nBLUR 3\n'))
     assert ex.image["component_count"] == 1
