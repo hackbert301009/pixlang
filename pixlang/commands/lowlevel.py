@@ -39,6 +39,7 @@ from .errors import CommandError
 from .image import (
     cast,
     dtype_max,
+    make_parent_folder,
     merge_alpha,
     require_image,
     split_alpha,
@@ -152,8 +153,7 @@ def _bits(dtype) -> int:
 
 def _ensure_parent(path: str, cmd: str) -> Path:
     p = Path(path)
-    if p.parent and not p.parent.exists():
-        p.parent.mkdir(parents=True, exist_ok=True)
+    make_parent_folder(cmd, p)
     return p
 
 

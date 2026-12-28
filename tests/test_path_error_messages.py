@@ -85,3 +85,16 @@ def test_an_ordinary_missing_path_gets_no_hint(tmp_path):
     with pytest.raises(FileNotFoundError) as info:
         registry.invoke("LOAD", None, [str(tmp_path / "gone.png")], {})
     assert "forward slashes" not in str(info.value)
+
+
+def test_save_into_a_folder_that_cannot_be_made_names_the_path_and_the_cause(tmp_path):
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(OSError, match="Cannot create the folder") as info:
+        write_image("SAVE", str(tmp_path / "file" / "sub" / "x.png"), np.zeros((4, 4), np.uint8))
+    assert "forward slashes" not in str(info.value)
+
+
+def test_save_to_a_backslash_path_gets_the_hint_when_the_folder_cannot_be_made(tmp_path):
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(OSError, match="forward slashes"):
+        write_image("SAVE", str(tmp_path / "file") + "/out\tdir/x.png", np.zeros((4, 4), np.uint8))
