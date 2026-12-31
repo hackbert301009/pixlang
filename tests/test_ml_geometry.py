@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 import onnx_builders as models
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.commands.registry import GEOMETRIC_META_KEYS, translate_geometry
@@ -25,7 +26,7 @@ def paths(tmp_path):
 def run(paths, body, tail=""):
     scene, model = paths
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{scene}"\n{body.replace("MODEL", str(model))}\n{tail}'))
+    ex.run(parse(f'LOAD "{pxl_path(scene)}"\n{body.replace("MODEL", pxl_path(model))}\n{tail}'))
     return ex
 
 

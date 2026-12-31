@@ -4,7 +4,7 @@ import time
 import cv2
 import numpy as np
 import pytest
-from helpers import arr, bgr, run_command
+from helpers import arr, bgr, pxl_path, run_command
 
 from pixlang.commands import registry
 from pixlang.commands.image import wrap
@@ -191,12 +191,12 @@ def test_export_c_array(tmp_path):
     img = bgr(3, 4)
     p = tmp_path / "logo.h"
     run_command("EXPORT_C_ARRAY", img, str(p), "logo")
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8")
     assert "#define LOGO_WIDTH  4" in text and "#define LOGO_HEIGHT 3" in text
     assert '#define LOGO_FORMAT "rgb565"' in text
     assert "const uint16_t logo[12]" in text
     run_command("EXPORT_C_ARRAY", img[:, :, 0], str(tmp_path / "g.h"), "g")
-    assert "const uint8_t g[12]" in (tmp_path / "g.h").read_text()
+    assert "const uint8_t g[12]" in (tmp_path / "g.h").read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="identifier"):
         run_command("EXPORT_C_ARRAY", img, str(p), "1bad")
 
@@ -215,7 +215,7 @@ def test_stats_usable_in_pipeline(tmp_path):
     p = tmp_path / "a.png"
     cv2.imwrite(str(p), np.full((10, 20, 3), 50, np.uint8))
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{p}"\nSTATS img\n'))
+    ex.run(parse(f'LOAD "{pxl_path(p)}"\nSTATS img\n'))
     assert ex.context["vars"]["img_width"] == 20
 
 

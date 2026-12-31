@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 import pytest
-from helpers import bgr
+from helpers import bgr, pxl_path
 
 from pixlang.batch import register_batch_commands
 from pixlang.commands.builtin import register_all
@@ -25,7 +25,7 @@ def run_roi(reg, tmp_path, img, source):
     path = tmp_path / "in.png"
     cv2.imwrite(str(path), img)
     ex = Executor(registry=reg)
-    ex.run(parse(f'LOAD "{path}"\n{source}\n'))
+    ex.run(parse(f'LOAD "{pxl_path(path)}"\n{source}\n'))
     return unwrap(ex.image)[0]
 
 

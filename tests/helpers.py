@@ -15,6 +15,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_IMAGE = (REPO_ROOT / "examples" / "sample.jpg").as_posix()
 
 
+def pxl_path(path) -> str:
+    """*path* as a pipeline string literal can hold it.
+
+    A Windows temporary path has backslashes, which the string escapes read as a tab, a newline
+    or a carriage return; forward slashes name the same file on every platform.
+    """
+    return Path(path).as_posix()
+
+
 def bgr(h: int, w: int, seed: int = 0) -> np.ndarray:
     """Seeded random 3-channel uint8 image; the size is always explicit."""
     return np.random.default_rng(seed).integers(0, 256, (h, w, 3), dtype=np.uint8)
@@ -48,6 +57,10 @@ def run_isolated(code: str, *args: str, timeout: float = 60.0, memory_mb: int = 
     env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
     preexec = None
     if memory_mb:
+        if sys.platform != "linux":
+            import pytest
+            pytest.skip("an address-space limit needs RLIMIT_AS: Windows has no setrlimit "
+                        "and macOS refuses the limit")
         def preexec():
             import resource
             limit = memory_mb * 1024 * 1024
@@ -59,12 +72,38 @@ def run_isolated(code: str, *args: str, timeout: float = 60.0, memory_mb: int = 
 def odd_named_file(folder: Path, raw_name: bytes = b"bad\xff.png") -> Path:
     """A file whose name is not valid UTF-8, or skip the test where the filesystem refuses it."""
     import pytest
+    if sys.platform == "win32":
+        pytest.skip("Windows file names are UTF-16, so a name that is not valid UTF-8 cannot exist")
     path = Path(os.fsdecode(os.fsencode(folder) + b"/" + raw_name))
     try:
         path.write_bytes(b"")
     except OSError:
         pytest.skip("the filesystem does not accept non-UTF-8 file names")
     return path
+
+
+def write_named(path: Path, data: bytes) -> None:
+    """Write *data* to a file whose name may be hostile, or skip where the filesystem refuses the name.
+
+    Windows rejects some control characters in names that POSIX filesystems accept.
+    """
+    import pytest
+    try:
+        path.write_bytes(data)
+    except OSError:
+        pytest.skip("the filesystem does not accept this file name")
+
+
+def symlink(target, link, directory: bool = False) -> None:
+    """``os.symlink(target, link)``, or skip the test where this account may not make links.
+
+    Windows allows it only to administrators or with developer mode on.
+    """
+    import pytest
+    try:
+        os.symlink(target, link, target_is_directory=directory)
+    except (OSError, NotImplementedError):
+        pytest.skip("this account cannot create symbolic links")
 
 
 def reference_match(img, n):
@@ -97,9 +136,15 @@ def same_bits(actual, expected):
 
 
 PEAK_SCRIPT = """
+import sys
 def high_water_kib():
-    with open("/proc/self/status") as status:
-        return next(int(line.split()[1]) for line in status if line.startswith("VmHWM"))
+    try:
+        with open("/proc/self/status") as status:
+            return next(int(line.split()[1]) for line in status if line.startswith("VmHWM"))
+    except FileNotFoundError:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return peak // 1024 if sys.platform == "darwin" else peak      # macOS counts bytes, Linux KiB
 
 {setup}
 before = high_water_kib()
@@ -111,10 +156,16 @@ print(high_water_kib() - before)
 def peak_growth_kib(setup: str, call: str) -> int:
     """How far *call* raises the resident-memory peak of a fresh process that has run *setup*.
 
-    The peak comes from /proc (VmHWM). ``ru_maxrss`` of a child also holds the size its parent had
-    when it forked, so a parent that is already large hides the growth being measured. Callers skip
-    where /proc is missing.
+    The peak comes from /proc (VmHWM) where there is one, else from ``ru_maxrss``, which macOS
+    reports in bytes. ``ru_maxrss`` of a child also holds the size its parent had when it forked,
+    so a parent that is already large hides the growth being measured; only the difference after
+    *setup* is used. Skips where the platform has neither (Windows).
     """
+    if sys.platform == "win32":
+        import pytest
+        pytest.skip("Windows has neither /proc nor getrusage")
     script = PEAK_SCRIPT.format(setup=setup, call=call)
-    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
-    return int(result.stdout)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")      # COMPARE prints box-drawing characters
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                            check=True, env=env, encoding="utf-8")
+    return int(result.stdout.split()[-1])      # a command may print before the number

@@ -4,7 +4,8 @@ Slow checks that do not belong in the test suite. Each one imports only the publ
 (`pixlang`, `pixlang.parser`, `pixlang.linker`, `pixlang.linter`, `pixlang.executor`,
 `pixlang.commands`, `pixlang.editor.server.create_app`), prints its counters and the shortest
 example of each finding, and exits 1 when there is a finding. Run them from the repository
-root with the package installed (`pip install -e ".[dev,editor]"`).
+root with the package installed (`pip install -e ".[dev,editor]"`). They use `resource` and
+`signal.SIGALRM` for time and memory limits, so they run on Linux and macOS only, not on Windows.
 
 | Script | What it checks | Command | Runtime |
 |--------|----------------|---------|---------|

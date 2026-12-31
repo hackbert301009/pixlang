@@ -5,6 +5,7 @@ import textwrap
 
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry as default_registry
 from pixlang.executor import Executor
@@ -544,7 +545,7 @@ class TestWithAndRoi:
         import cv2
         cv2.imwrite(str(tmp_path / "w.png"), np.full((100, 100, 3), 255, dtype=np.uint8))
         ex = Executor(registry=default_registry)
-        ex.run(parse(f'LOAD "{tmp_path / "w.png"}"\nROI 0 0 50 50\nINVERT\nROI_RESET'))
+        ex.run(parse(f'LOAD "{pxl_path(tmp_path / "w.png")}"\nROI 0 0 50 50\nINVERT\nROI_RESET'))
         from pixlang.commands.image import unwrap
         out, _ = unwrap(ex.image)
         assert out[:50, :50].max() == 0 and out[50:, 50:].min() == 255
@@ -595,7 +596,7 @@ class TestLoops:
         main = tmp_path / "m.pxl"
         main.write_text("WHILE true\nEND\n")
         with pytest.raises(PixRuntimeError, match="exceeded 25 iterations"):
-            Executor(registry=default_registry, pipeline_path=main).run(parse(main.read_text()))
+            Executor(registry=default_registry, pipeline_path=main).run(parse(main.read_text(encoding="utf-8")))
 
     def test_for_inclusive(self):
         assert run("SET s 0\nFOR i = 1 TO 5\nSET s $s + $i\nEND").context["vars"]["s"] == 15

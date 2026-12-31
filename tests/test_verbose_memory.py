@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import engine
@@ -23,7 +24,7 @@ def command_lines(capsys):
 
 def test_each_command_line_shows_shape_depth_image_size_and_peak(source, capsys, monkeypatch):
     monkeypatch.setattr(engine, "peak_rss_bytes", lambda: 123 * MIB)
-    Executor(registry, verbose=True).run(parse(f'LOAD "{source}"\nGRAYSCALE'))
+    Executor(registry, verbose=True).run(parse(f'LOAD "{pxl_path(source)}"\nGRAYSCALE'))
     load, gray = command_lines(capsys)
     assert "(16, 24, 3)" in load and "uint8" in load and "1.1 KB" in load
     assert "(16, 24)" in gray and "384 B" in gray
@@ -32,7 +33,7 @@ def test_each_command_line_shows_shape_depth_image_size_and_peak(source, capsys,
 
 def test_the_peak_is_left_out_where_the_platform_gives_none(source, capsys, monkeypatch):
     monkeypatch.setattr(engine, "peak_rss_bytes", lambda: None)
-    Executor(registry, verbose=True).run(parse(f'LOAD "{source}"'))
+    Executor(registry, verbose=True).run(parse(f'LOAD "{pxl_path(source)}"'))
     (load,) = command_lines(capsys)
     assert load.rstrip().endswith(" ms")
 

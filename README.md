@@ -85,6 +85,10 @@ requirement, because the shell would otherwise treat `[` and `>` specially:
 pip install "pixlang[editor] @ git+https://github.com/hackbert301009/pixlang.git"
 ```
 
+On Windows, write paths in pipelines with forward slashes (`LOAD "C:/data/part.png"`): a single
+backslash in a string is an escape (`"C:\temp\new.png"` holds a tab and a newline). See
+[docs/LANGUAGE.md](docs/LANGUAGE.md#windows-paths).
+
 ---
 
 ## CLI Reference

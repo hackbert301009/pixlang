@@ -7,6 +7,7 @@ import numpy as np
 import onnx_builders as models
 import onnxruntime
 import pytest
+from helpers import pxl_path
 from onnx import TensorProto, helper
 
 from pixlang.batch.engine import BatchRunner
@@ -49,7 +50,7 @@ def test_the_test_runner_loads_the_model_once_for_the_whole_dataset(tmp_path, mo
         for i in range(2):
             cv2.imwrite(str(data / folder / f"s{i}.png"), image())
     pxl = tmp_path / "p.pxl"
-    pxl.write_text(f'LOAD $input\nINFER "{model}"\nCHECK detection_count == 1\n')
+    pxl.write_text(f'LOAD $input\nINFER "{pxl_path(model)}"\nCHECK detection_count == 1\n')
     result = run_dataset(pxl, data, repeat=2)
     assert result.images and not result.exit_code == 2
     assert len(sessions) == 1
@@ -58,7 +59,7 @@ def test_the_test_runner_loads_the_model_once_for_the_whole_dataset(tmp_path, mo
 def test_a_model_is_loaded_once_for_a_whole_repeat_loop(tmp_path, model, sessions):
     cv2.imwrite(str(tmp_path / "scene.png"), image())
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{tmp_path / "scene.png"}"\nREPEAT 3\n  INFER "{model}"\nEND\n'))
+    ex.run(parse(f'LOAD "{pxl_path(tmp_path / "scene.png")}"\nREPEAT 3\n  INFER "{pxl_path(model)}"\nEND\n'))
     assert len(sessions) == 1
     assert len(ex.context["stats"]["command_times"]["INFER"]) == 3
 
@@ -67,8 +68,8 @@ def test_a_batch_loads_the_model_once_for_all_its_images(tmp_path, model, sessio
     for i in range(3):
         cv2.imwrite(str(tmp_path / f"f{i}.png"), image())
     pxl = tmp_path / "p.pxl"
-    pxl.write_text(f'LOAD_GLOB "{tmp_path}/f*.png"\nINFER "{model}"\nASSERT detection_count == 1\n')
-    summary = BatchRunner(parse(pxl.read_text()), registry, pipeline_path=pxl).run()
+    pxl.write_text(f'LOAD_GLOB "{pxl_path(tmp_path)}/f*.png"\nINFER "{pxl_path(model)}"\nASSERT detection_count == 1\n')
+    summary = BatchRunner(parse(pxl.read_text(encoding="utf-8")), registry, pipeline_path=pxl).run()
     assert summary["ok"] == 3
     assert len(sessions) == 1
 
@@ -156,6 +157,6 @@ def test_a_model_with_two_inputs_is_explained(tmp_path):
 
 def test_the_pipeline_error_names_the_line_and_the_problem(tmp_path):
     cv2.imwrite(str(tmp_path / "scene.png"), image())
-    source = f'LOAD "{tmp_path / "scene.png"}"\nINFER "{tmp_path / "gone.onnx"}"\n'
+    source = f'LOAD "{pxl_path(tmp_path / "scene.png")}"\nINFER "{pxl_path(tmp_path / "gone.onnx")}"\n'
     with pytest.raises(PixRuntimeError, match=r"line 2.*\[INFER\] model file not found"):
         Executor(registry=registry).run(parse(source))

@@ -173,7 +173,7 @@ console prints the same data as a table after the summary.
 |-------|---------|
 | `total_ms` | time spent inside commands, summed (less than `duration_ms`, which also covers statements, expressions and plugin loading) |
 | `commands` | how many registry commands ran; a command inside a `FUNC` or a loop counts every time |
-| `peak_rss_bytes` | the highest resident memory the process reached, `null` where the platform has no `getrusage` (Windows) |
+| `peak_rss_bytes` | the highest resident memory the process reached, in bytes on every platform (`getrusage` counts KiB on Linux and bytes on macOS; both are converted), `null` where the platform has no `getrusage` (Windows) |
 | `lines[]` | one entry per source line that ran a command, sorted by file and line. A loop folds into its line: `calls` counts the runs, `ms` is their sum, `step` the position of the first run among all commands |
 | `lines[].shape`, `dtype`, `image_bytes` | the image after the line's last call (`null` and 0 when the command left no image) |
 | `lines[].peak_growth_bytes` | how far the calls pushed the process peak up; `null` where unknown |

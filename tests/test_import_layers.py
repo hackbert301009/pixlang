@@ -42,7 +42,7 @@ def _package(module_path: Path) -> str:
 
 def _runtime_imports(path: Path):
     """Yield the dotted names imported by *path*, skipping TYPE_CHECKING blocks."""
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     skipped = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):

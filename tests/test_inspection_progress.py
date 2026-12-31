@@ -1,18 +1,20 @@
 """Progress of `pixlang test` on stderr: live line on a terminal, plain lines in CI, never on stdout."""
 import io
 import os
-import pty
 import re
-import select
 import subprocess
 import sys
 
 import pytest
+from helpers import write_named
 from inspection_data import BAR_PIPELINE, LENIENT_PIPELINE, ROOT, make_bars, write_pipeline
 
 from pixlang import cli
 from pixlang.testing import run_dataset
 from pixlang.testing.progress import PLAIN_EVERY, Progress
+
+# A pseudo-terminal needs the pty module, which Windows does not have.
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="needs a pseudo-terminal")
 
 
 @pytest.fixture
@@ -91,7 +93,7 @@ def test_file_names_are_shown_with_control_characters_written_out(tmp_path):
     data = make_bars(tmp_path / "d")
     source = next((data / "pass").iterdir())
     hostile = data / "pass" / "a\x1b[2J\rb.png"
-    hostile.write_bytes(source.read_bytes())
+    write_named(hostile, source.read_bytes())
     for live in (False, True):
         out = io.StringIO()
         progress = Progress(out, live=live, every=1, columns=120)
@@ -127,7 +129,10 @@ def test_quiet_turns_progress_off_even_when_asked_for_it(bars, capsys):
     assert capsys.readouterr().err == ""
 
 
+@posix_only
 def test_on_a_terminal_the_progress_is_one_updating_line(tmp_path):
+    import pty
+    import select
     data = make_bars(tmp_path / "d")
     master, slave = pty.openpty()
     proc = subprocess.Popen(
@@ -163,8 +168,11 @@ def test_quiet_lists_only_the_images_that_did_not_match(tmp_path, bars, capsys):
     assert "fail/bar_00_w48.png" in out and "9 images: 5 as expected" in out
 
 
+@posix_only
 def test_live_line_fits_the_terminal_that_shows_it_not_the_redirected_stdout(tmp_path):
     import fcntl
+    import pty
+    import select
     import struct
     import termios
     columns = 40

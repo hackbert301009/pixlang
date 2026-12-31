@@ -1,5 +1,6 @@
 """Running a pipeline over a pass/ and fail/ folder: confusion counts, false accepts, exit codes."""
 import pytest
+from helpers import symlink
 from inspection_data import BAR_PIPELINE, LENIENT_PIPELINE, make_bars, write_pipeline
 
 from pixlang.executor.results import Verdict
@@ -147,7 +148,7 @@ def test_the_measures_of_a_run_are_kept(bars):
 
 def link_into(bars, target, name):
     link = bars / "pass" / name
-    link.symlink_to(target)
+    symlink(target, link)
     return link
 
 

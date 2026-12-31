@@ -39,7 +39,7 @@ from flask import Flask, Response, abort, jsonify, make_response, request
 from flask.json.provider import DefaultJSONProvider
 
 from pixlang.commands import registry as pxl_registry
-from pixlang.commands.confine import PathGuard, is_within
+from pixlang.commands.confine import PathConfinementError, PathGuard, is_within, refuse_windows_path
 from pixlang.commands.registry import CommandInfo, CommandRegistry, split_param_docs
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.executor.profile import Profiler
@@ -658,6 +658,10 @@ class _Workspace:
             return None
         rel = rel.strip().replace("\\", "/")
         if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or "\x00" in rel:
+            return None
+        try:
+            refuse_windows_path(rel)        # a device name or alternate stream is no workspace file
+        except PathConfinementError:
             return None
         p = (self.root / rel).resolve()
         if not is_within(p, self.root) or p.suffix.lower() != ".pxl":

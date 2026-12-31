@@ -89,11 +89,11 @@ def test_report_files_by_extension(tmp_path, bars):
     out = tmp_path / "out"
     assert invoke(BAR_PIPELINE, "--dataset", bars, "--report", out / "r.json",
                   "--report", out / "r.csv", "--report", out / "r.txt") == 0
-    doc = json.loads((out / "r.json").read_text())
+    doc = json.loads((out / "r.json").read_text(encoding="utf-8"))
     assert doc["schema"] == 1 and doc["summary"]["images"] == 9
-    rows = list(csv.DictReader((out / "r.csv").read_text().splitlines()))
+    rows = list(csv.DictReader((out / "r.csv").read_text(encoding="utf-8").splitlines()))
     assert rows[0]["input"] == "pass/bar_00_w59.png" and float(rows[0]["width_px"]) == 59
-    assert "9 images" in (out / "r.txt").read_text()
+    assert "9 images" in (out / "r.txt").read_text(encoding="utf-8")
 
 
 def test_unknown_report_format_is_refused_before_running(bars, tmp_path, capsys):

@@ -87,7 +87,7 @@ def test_json_names_the_file_only_for_statements_outside_the_pipeline(tmp_path):
         Measurement("b", 2, "", 3, "lib.pxl"),
     ))
     write_reports([str(tmp_path / "r.json")], [report])
-    entries = json.loads((tmp_path / "r.json").read_text())["results"]
+    entries = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["results"]
     assert [e["file"] for e in entries] == [None, "lib.pxl"]
     assert entries[0]["unit"] is None
 
@@ -95,14 +95,14 @@ def test_json_names_the_file_only_for_statements_outside_the_pipeline(tmp_path):
 def test_json_of_an_error_run_carries_the_message(tmp_path):
     report = make_report(verdict=Verdict.ERROR, results=(), error="[LOAD] missing")
     write_reports([str(tmp_path / "r.json")], [report])
-    data = json.loads((tmp_path / "r.json").read_text())
+    data = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert (data["verdict"], data["error"]) == ("ERROR", "[LOAD] missing")
 
 
 def test_json_never_contains_non_finite_numbers(tmp_path):
     report = make_report(results=(Measurement("x", float("nan"), "", 1, None),))
     write_reports([str(tmp_path / "r.json")], [report])
-    assert json.loads((tmp_path / "r.json").read_text())["results"][0]["value"] is None
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["results"][0]["value"] is None
 
 
 def test_csv_has_one_row_per_input_and_the_union_of_measure_names(tmp_path):
@@ -126,14 +126,14 @@ def test_csv_has_one_row_per_input_and_the_union_of_measure_names(tmp_path):
 def test_csv_keeps_the_last_value_of_a_measure_recorded_in_a_loop(tmp_path):
     report = make_report(results=(Measurement("m", 1, "", 1, None), Measurement("m", 2, "", 1, None)))
     write_reports([str(tmp_path / "r.csv")], [report])
-    with (tmp_path / "r.csv").open() as f:
+    with (tmp_path / "r.csv").open(encoding="utf-8", newline="") as f:
         assert list(csv.reader(f))[1][3] == "2"
 
 
 def test_csv_columns_never_collide_with_a_measure_called_verdict(tmp_path):
     report = make_report(results=(Measurement("verdict", 3, "", 1, None),))
     write_reports([str(tmp_path / "r.csv")], [report])
-    header = (tmp_path / "r.csv").read_text().splitlines()[0].split(",")
+    header = (tmp_path / "r.csv").read_text(encoding="utf-8").splitlines()[0].split(",")
     assert len(header) == len(set(header)) and "measure_verdict" in header
 
 
@@ -148,7 +148,7 @@ def test_text_report_is_the_summary_per_input(tmp_path):
 def test_batch_json_without_template_is_a_list_of_runs(tmp_path):
     write_reports([str(tmp_path / "r.json")], [make_report("a.png"), make_report("b.png")],
                   batch=True)
-    data = json.loads((tmp_path / "r.json").read_text())
+    data = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert [run["input"] for run in data] == ["a.png", "b.png"]
 
 
@@ -156,7 +156,7 @@ def test_templates_write_one_file_per_input(tmp_path):
     reports = [make_report(str(tmp_path / "in" / "a.png")), make_report("b.jpg")]
     write_reports([str(tmp_path / "rep" / "{stem}_{index}.json")], reports, batch=True)
     assert sorted(p.name for p in (tmp_path / "rep").iterdir()) == ["a_0.json", "b_1.json"]
-    assert json.loads((tmp_path / "rep" / "a_0.json").read_text())["input"].endswith("a.png")
+    assert json.loads((tmp_path / "rep" / "a_0.json").read_text(encoding="utf-8"))["input"].endswith("a.png")
 
 
 def test_single_run_template_uses_the_pipeline_name(tmp_path):
@@ -179,7 +179,7 @@ def test_write_is_atomic_when_the_final_rename_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", broken)
     with pytest.raises(OSError):
         write_reports([str(target)], [make_report()])
-    assert target.read_text() == "old"
+    assert target.read_text(encoding="utf-8") == "old"
     assert [p.name for p in tmp_path.iterdir()] == ["r.json"]
 
 
@@ -256,12 +256,12 @@ def test_evaluated_checks_are_counted_and_reported(tmp_path, capsys):
     assert run_cli(tmp_path, source, "--report", str(tmp_path / "r.json")) == 1
     out = capsys.readouterr().out
     assert "Verdict: FAIL (3 checks)" in out and "proves nothing" not in out
-    assert json.loads((tmp_path / "r.json").read_text())["checks_evaluated"] == 3
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["checks_evaluated"] == 3
 
 
 def test_a_failed_assert_counts_as_evaluated(tmp_path):
     run_cli(tmp_path, "SET w 5\nASSERT $w > 9\n", "--report", str(tmp_path / "r.json"))
-    assert json.loads((tmp_path / "r.json").read_text())["checks_evaluated"] == 1
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["checks_evaluated"] == 1
 
 
 def test_require_checks_turns_a_thin_pass_into_an_error(tmp_path, capsys):
@@ -269,7 +269,7 @@ def test_require_checks_turns_a_thin_pass_into_an_error(tmp_path, capsys):
     assert run_cli(tmp_path, source, "--require-checks", "2",
                    "--report", str(tmp_path / "r.json")) == 2
     assert "--require-checks 2" in capsys.readouterr().err
-    doc = json.loads((tmp_path / "r.json").read_text())
+    doc = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert doc["verdict"] == "ERROR" and "only 1 CHECK/ASSERT evaluated" in doc["error"]
     assert run_cli(tmp_path, source, "--require-checks", "1") == 0
 
@@ -287,15 +287,15 @@ def test_the_report_records_the_image_passed_in_the_input_variable(tmp_path, cap
     assert run_cli(tmp_path, source, "--var", f"input={image}",
                    "--report", str(tmp_path / "r.json"), "--report", str(tmp_path / "r.csv"),
                    "--report", str(tmp_path / "r.txt")) == 0
-    assert json.loads((tmp_path / "r.json").read_text())["input"] == str(image)
-    assert (tmp_path / "r.csv").read_text().splitlines()[1].startswith(str(image))
-    assert (tmp_path / "r.txt").read_text().startswith(f"Input: {image}")
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["input"] == str(image)
+    assert (tmp_path / "r.csv").read_text(encoding="utf-8").splitlines()[1].startswith(str(image))
+    assert (tmp_path / "r.txt").read_text(encoding="utf-8").startswith(f"Input: {image}")
 
 
 def test_the_input_variable_name_is_configurable(tmp_path):
     source = 'SET frame "f.png"\nCHECK 1 == 1\n'
     run_cli(tmp_path, source, "--input-var", "frame", "--report", str(tmp_path / "r.json"))
-    assert json.loads((tmp_path / "r.json").read_text())["input"] == "f.png"
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["input"] == "f.png"
 
 
 FORMULA = '=HYPERLINK("http://evil.example","x")'
@@ -334,4 +334,4 @@ def test_every_text_column_is_protected(tmp_path):
 def test_json_keeps_the_raw_value(tmp_path):
     report = make_report(results=(Measurement("m", FORMULA, "", 1, None),))
     write_reports([str(tmp_path / "r.json")], [report])
-    assert json.loads((tmp_path / "r.json").read_text())["results"][0]["value"] == FORMULA
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["results"][0]["value"] == FORMULA

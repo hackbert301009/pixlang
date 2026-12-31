@@ -16,7 +16,7 @@ SAMPLE = ROOT / "examples" / "sample.jpg"
 def run_example(tmp_path):
     model = models.demo.write_demo_detector(tmp_path / "models" / "demo_detector.onnx")
     out = tmp_path / "detect.png"
-    source = (EXAMPLE.read_text()
+    source = (EXAMPLE.read_text(encoding="utf-8")
               .replace("models/demo_detector.onnx", model.as_posix())
               .replace("examples/sample.jpg", SAMPLE.as_posix())
               .replace("examples/v05/out/detect.png", out.as_posix()))

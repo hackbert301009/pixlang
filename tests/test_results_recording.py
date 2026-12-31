@@ -4,6 +4,7 @@ import dataclasses
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Check, Executor, Measurement, Verdict
@@ -36,7 +37,7 @@ def test_measure_without_unit_has_an_empty_unit():
 
 def test_measure_reads_image_subjects(tmp_path):
     cv2.imwrite(str(tmp_path / "a.png"), np.zeros((6, 9), np.uint8))
-    ex = run(f'LOAD "{tmp_path / "a.png"}"\nMEASURE w width px\nMEASURE h height px')
+    ex = run(f'LOAD "{pxl_path(tmp_path / "a.png")}"\nMEASURE w width px\nMEASURE h height px')
     assert [(m.name, m.value) for m in ex.results] == [("w", 9), ("h", 6)]
 
 
@@ -76,7 +77,7 @@ def test_non_comparison_condition_has_no_operands():
 
 def test_check_reads_image_subjects_like_assert(tmp_path):
     cv2.imwrite(str(tmp_path / "a.png"), np.zeros((6, 9), np.uint8))
-    ex = run(f'LOAD "{tmp_path / "a.png"}"\nCHECK width == 9\nCHECK height == 7')
+    ex = run(f'LOAD "{pxl_path(tmp_path / "a.png")}"\nCHECK width == 9\nCHECK height == 7')
     assert [c.passed for c in ex.results] == [True, False]
     assert ex.results[1].operands == (6, 7)
 

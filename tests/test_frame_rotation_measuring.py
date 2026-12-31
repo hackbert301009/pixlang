@@ -4,6 +4,7 @@ import math
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
@@ -160,10 +161,10 @@ def test_the_template_search_window_is_refused_but_the_search_itself_is_not(tmp_
     cv2.imwrite(str(tmp_path / "t.png"), template)
     image = rotated_bar(110.0, 110.0, 30.0, 30.0, 0.0)
     path = f'"{(tmp_path / "t.png").as_posix()}"'
-    v = measure(image, f"FRAME 10 10 angle=30\n  FIND_TEMPLATE {path} 0.9\nEND\n", tmp_path=tmp_path)
+    v = measure(image, f"FRAME 10 10 angle=30\n  FIND_TEMPLATE {pxl_path(path)} 0.9\nEND\n", tmp_path=tmp_path)
     assert v["tpl_found"] == 1
     with pytest.raises(PixRuntimeError, match=r"\[FIND_TEMPLATE\] takes an axis-aligned region"):
-        measure(image, f"FRAME 10 10 angle=30\n  FIND_TEMPLATE {path} 0.9 search_x=0 search_y=0 "
+        measure(image, f"FRAME 10 10 angle=30\n  FIND_TEMPLATE {pxl_path(path)} 0.9 search_x=0 search_y=0 "
                        "search_w=50 search_h=50\nEND\n", tmp_path=tmp_path)
 
 

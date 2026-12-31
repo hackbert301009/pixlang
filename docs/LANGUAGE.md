@@ -57,6 +57,17 @@ Contents: [Lexical structure](#1-lexical-structure) ·
   GLOBAL EXPORT IMPORT FROM ALLOC BUF USE FREE LOAD_GLOB SAVE_EACH` and the lowercase expression
   words `and or not true false`.
 
+### Windows paths
+
+Write file paths with forward slashes: `LOAD "C:/data/new.png"` and
+`INCLUDE "lib/common.pxl"` work on Windows, macOS and Linux alike, because
+Windows accepts `/` wherever it accepts `\`. A backslash inside a string
+starts an escape, so `"C:\temp\new.png"` holds a tab and a newline where the
+folder and file names begin. If you want backslashes, double each one
+(`"C:\\temp\\new.png"`). The escapes are not changed for paths. A path that
+cannot be found and contains a control character gets an error that says so
+and suggests the two fixes.
+
 ## 2. Values and types
 
 | Type      | Examples                          | Notes |

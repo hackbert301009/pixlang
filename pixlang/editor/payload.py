@@ -204,6 +204,16 @@ def _display_path(file: str, root: Path) -> str:
     return p.resolve().relative_to(root).as_posix() if is_within(p, root) else p.name
 
 
+def without_root(text: str, root: Path | str, sep: str = os.sep) -> str:
+    """*text* with the workspace folder cut from the paths in it.
+
+    A path inside a message is often a repr, which doubles every Windows backslash, so both
+    spellings go.
+    """
+    prefix = f"{root}{sep}"
+    return text.replace(prefix.replace("\\", "\\\\"), "").replace(prefix, "")
+
+
 def _gate_info(kind: str, message: Any) -> dict:
     return {"kind": kind, "message": str(message), "line": None, "col": None, "file": None,
             "raw": "", "type": kind.capitalize()}
@@ -269,7 +279,7 @@ def build_run_payload(*, run_id: str, executor: CapturingExecutor, code: str,
         elif info.get("file"):
             info["file"] = _display_path(info["file"], root)
         for key in ("message", "raw"):
-            info[key] = info[key].replace(f"{root}{os.sep}", "")
+            info[key] = without_root(info[key], root)
         err = str(exc)
 
     raw_stats = executor.context.get("stats", {})

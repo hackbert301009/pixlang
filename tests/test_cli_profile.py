@@ -38,12 +38,12 @@ def test_profile_prints_a_row_per_line_with_the_slowest_lines(workdir, capsys):
 def test_without_profile_nothing_is_printed_or_written(workdir, capsys):
     assert run_cli("--report", "r.json") == 0
     assert "Profile" not in capsys.readouterr().out
-    assert "profile" not in json.loads((workdir / "r.json").read_text())
+    assert "profile" not in json.loads((workdir / "r.json").read_text(encoding="utf-8"))
 
 
 def test_a_json_report_gets_the_profile_only_when_asked(workdir):
     assert run_cli("--profile", "--report", "r.json") == 0
-    data = json.loads((workdir / "r.json").read_text())
+    data = json.loads((workdir / "r.json").read_text(encoding="utf-8"))
     rows = data["profile"]["lines"]
     assert [(r["line"], r["command"], r["calls"]) for r in rows] == [
         (1, "LOAD", 1), (3, "BLUR", 2), (5, "GRAYSCALE", 1)]
@@ -53,7 +53,7 @@ def test_a_json_report_gets_the_profile_only_when_asked(workdir):
 
 def test_the_text_report_gets_the_table(workdir):
     assert run_cli("--profile", "--report", "r.txt") == 0
-    assert "slowest: line" in (workdir / "r.txt").read_text()
+    assert "slowest: line" in (workdir / "r.txt").read_text(encoding="utf-8")
 
 
 def test_the_csv_report_is_unchanged(workdir):

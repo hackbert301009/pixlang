@@ -7,6 +7,7 @@ import os
 import time
 
 import pytest
+from helpers import symlink
 
 pytest.importorskip("flask")
 
@@ -104,7 +105,7 @@ def source(client, snap, file_id):
 
 def debug_main(client, ws, files=None, **body):
     put(ws, {"main.pxl": MAIN, "lib/filters.pxl": LIB, **(files or {})})
-    return start(client, (ws / "main.pxl").read_text(), path="main.pxl", **body)
+    return start(client, (ws / "main.pxl").read_text(encoding="utf-8"), path="main.pxl", **body)
 
 
 class TestStepping:
@@ -257,7 +258,7 @@ class TestFileBreakpoints:
     def test_conditional_breakpoint_in_an_imported_file(self, client, ws):
         put(ws, {"main.pxl": MAIN.replace("SMOOTH 2", "SMOOTH 2\nSMOOTH 5"),
                  "lib/filters.pxl": LIB})
-        snap = start(client, (ws / "main.pxl").read_text(), path="main.pxl",
+        snap = start(client, (ws / "main.pxl").read_text(encoding="utf-8"), path="main.pxl",
                      stop_on_entry=False,
                      file_breakpoints={LIB_ID: [{"line": 4, "condition": "$k == 5"}]})
         assert where(snap) == (LIB_ID, 4)
@@ -362,7 +363,7 @@ class TestConfinement:
     def test_an_import_through_a_symlink_is_refused(self, client, ws):
         target = self.outside(ws)
         (ws / "lib").mkdir()
-        (ws / "lib" / "evil.pxl").symlink_to(target)
+        symlink(target, ws / "lib" / "evil.pxl")
         snap = self.run_to_end(client, 'FROM "lib/evil.pxl" IMPORT secret\nSET a secret()\n')
         assert "outside the editor workspace" in snap["result"]["error"]
         assert source(client, snap, "ws:lib/evil.pxl").status_code == 404
@@ -371,7 +372,7 @@ class TestConfinement:
     @pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
     def test_a_symlinked_file_is_never_served_even_when_asked_for_by_name(self, client, ws):
         target = self.outside(ws)
-        (ws / "evil.pxl").symlink_to(target)
+        symlink(target, ws / "evil.pxl")
         snap = debug_main(client, ws)
         for fid in ("ws:evil.pxl", "ro1:evil.pxl"):
             r = source(client, snap, fid)

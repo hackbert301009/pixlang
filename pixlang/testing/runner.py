@@ -90,7 +90,7 @@ def run_dataset(pipeline: Path, dataset: Path, *,
         store = GoldenStore(golden, max_diff=max_diff, max_changed_pct=max_changed_pct,
                             update=update_golden, artifacts=artifacts)
         _require_distinct_stems(samples)
-    program = parse(pipeline.read_text(), filename=str(pipeline))
+    program = parse(pipeline.read_text(encoding="utf-8"), filename=str(pipeline))
     base = dict(variables or {})
     model_sessions: dict = {}
 

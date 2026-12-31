@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 import pytest
-from helpers import bgr
+from helpers import bgr, pxl_path
 
 from pixlang.batch import register_batch_commands
 from pixlang.commands.builtin import register_all
@@ -102,7 +102,7 @@ class TestBatch:
             'GRAYSCALE\n'
             'SAVE_EACH "out/{stem}.png"\n'
         )
-        pipeline = parse(pxl.read_text())
+        pipeline = parse(pxl.read_text(encoding="utf-8"))
         runner   = BatchRunner(pipeline, reg, pipeline_path=pxl)
         results  = runner.run()
         assert results["ok"]    == 1
@@ -117,7 +117,7 @@ class TestBatch:
 
         pxl = tmp_path / "pipe.pxl"
         pxl.write_text('LOAD_GLOB "*.jpg"\nGRAYSCALE\nSAVE_EACH "out/{stem}.png"\n')
-        pipeline = parse(pxl.read_text())
+        pipeline = parse(pxl.read_text(encoding="utf-8"))
         runner   = BatchRunner(pipeline, reg, pipeline_path=pxl)
         results  = runner.run()
         assert results["total"] == 3
@@ -141,8 +141,8 @@ class TestBatch:
         img = tmp_path / "i.jpg"
         cv2.imwrite(str(img), np.zeros((30, 30, 3), dtype=np.uint8))
         pxl = tmp_path / "p.pxl"
-        pxl.write_text(f'LOAD "{img}"\nGRAYSCALE\nSAVE "{tmp_path}/o.png"\n')
-        pipeline = parse(pxl.read_text())
+        pxl.write_text(f'LOAD "{pxl_path(img)}"\nGRAYSCALE\nSAVE "{pxl_path(tmp_path)}/o.png"\n')
+        pipeline = parse(pxl.read_text(encoding="utf-8"))
         runner   = BatchRunner(pipeline, reg, pipeline_path=pxl)
         results  = runner.run()
         assert results["total"] == 1

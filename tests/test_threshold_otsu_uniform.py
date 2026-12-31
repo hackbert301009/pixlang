@@ -1,6 +1,7 @@
 """An image with a single value has no Otsu level, so nothing is foreground."""
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
@@ -31,5 +32,5 @@ def test_empty_scene_counts_no_blobs(tmp_path):
     path = tmp_path / "empty.png"
     cv2.imwrite(str(path), np.full((40, 40), 120, np.uint8))
     ex = Executor(registry=registry)
-    ex.run(parse(f'LOAD "{path}"\nTHRESHOLD_OTSU\nBLOBS 10\n'))
+    ex.run(parse(f'LOAD "{pxl_path(path)}"\nTHRESHOLD_OTSU\nBLOBS 10\n'))
     assert ex.context["vars"]["blobs_n"] == 0

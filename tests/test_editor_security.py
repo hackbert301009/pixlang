@@ -6,6 +6,8 @@ import time
 import pytest
 
 pytest.importorskip("flask")
+from helpers import pxl_path
+
 from pixlang.editor.server import create_app  # noqa: E402
 
 TOKEN = "test-token-123"
@@ -98,10 +100,26 @@ class TestSecurity:
             assert r.status_code == 404, bad
         assert not (ws.parent / "outside.pxl").exists()
 
+    @pytest.mark.parametrize("bad", [
+        "..\\outside.pxl", "sub\\..\\..\\outside.pxl", "C:\\Windows\\x.pxl", "C:/Windows/x.pxl",
+        "C:x.pxl", "\\\\server\\share\\x.pxl", "//server/share/x.pxl", "\\\\?\\C:\\x.pxl",
+    ])
+    def test_windows_style_path_escapes_rejected(self, client, ws, bad):
+        assert client.post("/api/files/save", json={"path": bad, "code": "X"}).status_code == 400
+        assert client.post("/api/files/read", json={"path": bad}).status_code == 404
+        assert not (ws.parent / "outside.pxl").exists()
+
+    @pytest.mark.parametrize("bad", ["con.pxl", "sub/NUL.pxl", "x.pxl:stream.pxl", "sub /x.pxl", "sub./x.pxl"])
+    def test_windows_devices_and_streams_are_no_workspace_files(self, client, ws, monkeypatch, bad):
+        from pixlang.commands import confine
+        monkeypatch.setattr(confine, "_on_windows", lambda: True)
+        assert client.post("/api/files/save", json={"path": bad, "code": "X"}).status_code == 400
+        assert client.post("/api/files/read", json={"path": bad}).status_code == 404
+
     def test_include_outside_workspace_does_not_leak(self, client, tmp_path):
         secret = tmp_path / "secret.pxl"
         secret.write_text("TOPSECRET_VALUE here\n")
-        r = client.post("/api/run", json={"code": f'INCLUDE "{secret}"\n'})
+        r = client.post("/api/run", json={"code": f'INCLUDE "{pxl_path(secret)}"\n'})
         d = r.get_json()
         assert d["error"]
         assert "TOPSECRET" not in r.get_data(as_text=True)

@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import pytest
+from helpers import symlink
 from inspection_data import BAR_PIPELINE, make_bars, write_pipeline
 
 from pixlang.testing import DatasetError, run_dataset
@@ -149,9 +150,9 @@ def victim(tmp_path):
 def test_update_never_writes_through_a_symlinked_golden_file(bars, pipeline, tmp_path, victim):
     golden = tmp_path / "golden"
     (golden / "pass").mkdir(parents=True)
-    (golden / "pass" / "bar_00_w60.png").symlink_to(victim)
+    symlink(victim, golden / "pass" / "bar_00_w60.png")
     result = run_dataset(pipeline, bars, golden=golden, update_golden=True)
-    assert victim.read_text() == "precious"
+    assert victim.read_text(encoding="utf-8") == "precious"
     assert result.exit_code == 1
     assert any("symbolic link" in m for m in messages(result))
 
@@ -161,7 +162,7 @@ def test_update_never_writes_into_a_symlinked_golden_folder(bars, pipeline, tmp_
     elsewhere.mkdir()
     golden = tmp_path / "golden"
     golden.mkdir()
-    (golden / "pass").symlink_to(elsewhere, target_is_directory=True)
+    symlink(elsewhere, golden / "pass", directory=True)
     result = run_dataset(pipeline, bars, golden=golden, update_golden=True)
     assert list(elsewhere.iterdir()) == []
     assert any("symbolic link" in m for m in messages(result))
@@ -171,10 +172,10 @@ def test_artifacts_are_not_written_through_symlinks(bars, tmp_path, victim):
     golden, artifacts = tmp_path / "golden", tmp_path / "artifacts"
     run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True)
     (artifacts / "pass").mkdir(parents=True)
-    (artifacts / "pass" / "bar_00_w60.actual.png").symlink_to(victim)
+    symlink(victim, artifacts / "pass" / "bar_00_w60.actual.png")
     dim = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 2\n", "dim.pxl")
     result = run_dataset(dim, bars, golden=golden, artifacts=artifacts)
-    assert victim.read_text() == "precious"
+    assert victim.read_text(encoding="utf-8") == "precious"
     assert result.exit_code == 1 and any("symbolic link" in m for m in messages(result))
 
 
@@ -183,7 +184,7 @@ def test_artifact_folder_symlink_is_not_followed(bars, tmp_path):
     run_dataset(write_pipeline(tmp_path, "LOAD $input\n"), bars, golden=golden, update_golden=True)
     artifacts.mkdir()
     elsewhere.mkdir()
-    (artifacts / "pass").symlink_to(elsewhere, target_is_directory=True)
+    symlink(elsewhere, artifacts / "pass", directory=True)
     dim = write_pipeline(tmp_path, "LOAD $input\nCONVERT_SCALE 1 2\n", "dim.pxl")
     run_dataset(dim, bars, golden=golden, artifacts=artifacts)
     assert list(elsewhere.iterdir()) == []

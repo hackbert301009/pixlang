@@ -7,7 +7,7 @@ from unittest import mock
 import cv2
 import numpy as np
 import pytest
-from helpers import reference_match, same_bits
+from helpers import peak_growth_kib, reference_match, same_bits
 from hypothesis import given
 from strategies import blend_cases, edge_image, property_settings
 
@@ -182,17 +182,14 @@ def test_live_buffer_limit_is_checked_before_the_result_is_allocated():
 
 def test_peak_memory_is_a_few_times_the_image():
     """Whole-image float copies cost 28 times a colour image; banding keeps the extra near one."""
-    script = (
-        "import numpy as np, resource, sys\n"
+    setup = (
+        "import numpy as np\n"
         "from pixlang.commands import registry\n"
         "rng = np.random.default_rng(0)\n"
         "cur = rng.integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n"
-        "sav = rng.integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n"
-        "before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss\n"
-        "registry.invoke(sys.argv[1], cur, ['a', 0.5], {'checkpoints': {'a': (sav, {})}})\n"
-        "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before)\n")
+        "sav = rng.integers(0, 256, (2000, 2500, 3), dtype=np.uint8)\n")
     for name in ("BLEND", "OVERLAY"):
-        grown_kib = int(subprocess.run([sys.executable, "-c", script, name], capture_output=True, text=True,
-                                       check=True).stdout)
+        grown_kib = peak_growth_kib(
+            setup, f"registry.invoke('{name}', cur, ['a', 0.5], {{'checkpoints': {{'a': (sav, {{}})}}}})")
         image_kib = 2000 * 2500 * 3 // 1024
         assert grown_kib < 3 * image_kib

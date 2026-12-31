@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.commands.limits import ArrayLimits, check_array, enforce, read_image_size
@@ -76,7 +77,7 @@ def test_png_bomb_is_rejected_from_its_header(tmp_path):
     bomb = png_header_only(tmp_path / "bomb.png", 30000, 30000)
     assert read_image_size(str(bomb)) == (30000, 30000)
     with pytest.raises(RuntimeError, match="exceeds the limit"):
-        run_code(f'LOAD "{bomb}"')
+        run_code(f'LOAD "{pxl_path(bomb)}"')
 
 
 def test_headers_of_common_formats(tmp_path):
@@ -91,10 +92,10 @@ def test_headers_of_common_formats(tmp_path):
 def test_load_glob_checks_the_header_too(tmp_path):
     png_header_only(tmp_path / "bomb.png", 30000, 30000)
     with pytest.raises(RuntimeError, match="exceeds the limit"):
-        run_code(f'LOAD_GLOB "{tmp_path}/*.png"')
+        run_code(f'LOAD_GLOB "{pxl_path(tmp_path)}/*.png"')
 
 
 def test_normal_pipeline_is_unaffected(tmp_path):
     cv2.imwrite(str(tmp_path / "a.png"), np.zeros((50, 60, 3), np.uint8))
-    out = run_code(f'LOAD "{tmp_path / "a.png"}"\nRESIZE 120 100')
+    out = run_code(f'LOAD "{pxl_path(tmp_path / "a.png")}"\nRESIZE 120 100')
     assert out.shape[:2] == (100, 120)

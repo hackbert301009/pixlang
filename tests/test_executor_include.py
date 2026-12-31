@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.batch import register_batch_commands
 from pixlang.commands.builtin import register_all
@@ -40,10 +41,10 @@ class TestExecutorInclude:
         main = tmp_path / "main.pxl"
         cv2.imwrite(str(tmp_path / "img.jpg"),
                     np.zeros((50, 50, 3), dtype=np.uint8))
-        main.write_text(f'LOAD "{tmp_path}/img.jpg"\nINCLUDE "sub.pxl"\n')
+        main.write_text(f'LOAD "{pxl_path(tmp_path)}/img.jpg"\nINCLUDE "sub.pxl"\n')
 
         ex = Executor(registry=reg, pipeline_path=main)
-        ex.run(parse(main.read_text()))
+        ex.run(parse(main.read_text(encoding="utf-8")))
         assert executed
 
     def test_include_shares_context(self, tmp_path, reg):
@@ -63,22 +64,22 @@ class TestExecutorInclude:
         cv2.imwrite(str(tmp_path / "img.jpg"),
                     np.zeros((50, 50, 3), dtype=np.uint8))
         main.write_text(
-            f'SET shared_val 42\nLOAD "{tmp_path}/img.jpg"\nINCLUDE "sub.pxl"\n'
+            f'SET shared_val 42\nLOAD "{pxl_path(tmp_path)}/img.jpg"\nINCLUDE "sub.pxl"\n'
         )
 
         ex = Executor(registry=reg, pipeline_path=main)
-        ex.run(parse(main.read_text()))
+        ex.run(parse(main.read_text(encoding="utf-8")))
         assert seen_vars == [42]
 
     def test_include_missing_file_raises(self, tmp_path, reg):
         main = tmp_path / "main.pxl"
         cv2.imwrite(str(tmp_path / "img.jpg"),
                     np.zeros((50, 50, 3), dtype=np.uint8))
-        main.write_text(f'LOAD "{tmp_path}/img.jpg"\nINCLUDE "ghost.pxl"\n')
+        main.write_text(f'LOAD "{pxl_path(tmp_path)}/img.jpg"\nINCLUDE "ghost.pxl"\n')
 
         ex = Executor(registry=reg, pipeline_path=main)
         with pytest.raises(RuntimeError, match="File not found"):
-            ex.run(parse(main.read_text()))
+            ex.run(parse(main.read_text(encoding="utf-8")))
 
     def test_include_nested_two_levels(self, tmp_path, reg):
         """INCLUDE inside an INCLUDEd file works (two levels deep)."""
@@ -98,8 +99,8 @@ class TestExecutorInclude:
         main = tmp_path / "main.pxl"
         cv2.imwrite(str(tmp_path / "img.jpg"),
                     np.zeros((30, 30, 3), dtype=np.uint8))
-        main.write_text(f'LOAD "{tmp_path}/img.jpg"\nINCLUDE "middle.pxl"\n')
+        main.write_text(f'LOAD "{pxl_path(tmp_path)}/img.jpg"\nINCLUDE "middle.pxl"\n')
 
         ex = Executor(registry=reg, pipeline_path=main)
-        ex.run(parse(main.read_text()))
+        ex.run(parse(main.read_text(encoding="utf-8")))
         assert len(calls) == 1

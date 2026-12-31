@@ -3,6 +3,7 @@ coordinates written out by hand; its results stay in image coordinates."""
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
 from pixlang.executor import Executor
@@ -128,9 +129,9 @@ def textured_scene(tmp_path):
 
 def test_template_search_window_is_relative_to_the_frame(tmp_path):
     scene, tpl = textured_scene(tmp_path)
-    load = f'LOAD "{scene}"\n'
-    inside = run(load + f'FRAME 40 30\n  FIND_TEMPLATE "{tpl}" 0.9 0 0 60 40\nEND').context["vars"]
-    outside = run(load + f'FIND_TEMPLATE "{tpl}" 0.9 40 30 60 40').context["vars"]
+    load = f'LOAD "{pxl_path(scene)}"\n'
+    inside = run(load + f'FRAME 40 30\n  FIND_TEMPLATE "{pxl_path(tpl)}" 0.9 0 0 60 40\nEND').context["vars"]
+    outside = run(load + f'FIND_TEMPLATE "{pxl_path(tpl)}" 0.9 40 30 60 40').context["vars"]
     assert inside["tpl_found"] == 1
     assert (inside["tpl_x"], inside["tpl_y"]) == (outside["tpl_x"], outside["tpl_y"])
     assert (inside["tpl_x"], inside["tpl_y"]) == pytest.approx((50, 40), abs=0.1)
@@ -138,13 +139,13 @@ def test_template_search_window_is_relative_to_the_frame(tmp_path):
 
 def test_a_search_window_left_out_still_covers_the_whole_image(tmp_path):
     scene, tpl = textured_scene(tmp_path)
-    v = run(f'LOAD "{scene}"\nFRAME 40 30\n  FIND_TEMPLATE "{tpl}" 0.9\nEND').context["vars"]
+    v = run(f'LOAD "{pxl_path(scene)}"\nFRAME 40 30\n  FIND_TEMPLATE "{pxl_path(tpl)}" 0.9\nEND').context["vars"]
     assert v["tpl_found"] == 1 and v["tpl_x"] == pytest.approx(50, abs=0.1)
 
 
 def test_frame_from_a_located_template_places_the_measurement(tmp_path):
     scene, tpl = textured_scene(tmp_path)
-    source = (f'LOAD "{scene}"\nFIND_TEMPLATE "{tpl}" 0.9\nASSERT $tpl_found == 1\n'
+    source = (f'LOAD "{pxl_path(scene)}"\nFIND_TEMPLATE "{pxl_path(tpl)}" 0.9\nASSERT $tpl_found == 1\n'
               "FRAME $tpl_x $tpl_y\n  CROP 5 5 10 8\nEND")
     inside = pixels(run(source))
     expected = cv2.imread(scene, cv2.IMREAD_GRAYSCALE)[45:53, 55:65]

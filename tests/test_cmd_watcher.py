@@ -4,6 +4,7 @@ import os
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands.builtin import register_all
 from pixlang.commands.registry import CommandRegistry
@@ -81,14 +82,14 @@ def test_plugin_file_tracked_and_loader_reused(tmp_path, reg):
         "    @registry.register('MYCMD', source='t')\n"
         "    def _m(image):\n        return image\n"
     )
-    pxl.write_text(f'LOAD "{tmp_path / "i.png"}"\nMYCMD\n')
+    pxl.write_text(f'LOAD "{pxl_path(tmp_path / "i.png")}"\nMYCMD\n')
     w = Watcher(pxl, reg, lint=False, trust_plugins=True)
     assert w.run_once() is True
     assert w.run_once() is True          # second run: no ConflictError
     assert plug in w.watched_files
-    bump(plug, plug.read_text().replace("MYCMD", "MYCMD2"))
+    bump(plug, plug.read_text(encoding="utf-8").replace("MYCMD", "MYCMD2"))
     assert w._changed()
-    pxl.write_text(f'LOAD "{tmp_path / "i.png"}"\nMYCMD2\n')
+    pxl.write_text(f'LOAD "{pxl_path(tmp_path / "i.png")}"\nMYCMD2\n')
     assert w.run_once() is True
     assert "MYCMD2" in reg and "MYCMD" not in reg
 
@@ -96,7 +97,7 @@ def test_plugin_file_tracked_and_loader_reused(tmp_path, reg):
 def test_variables_injected(tmp_path, reg):
     cv2.imwrite(str(tmp_path / "i.png"), np.zeros((8, 8, 3), np.uint8))
     pxl = tmp_path / "p.pxl"
-    pxl.write_text(f'LOAD "{tmp_path / "i.png"}"\nBLUR $k\n')
+    pxl.write_text(f'LOAD "{pxl_path(tmp_path / "i.png")}"\nBLUR $k\n')
     assert Watcher(pxl, reg, lint=False, variables={"k": 3}).run_once() is True
 
 

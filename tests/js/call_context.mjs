@@ -1,9 +1,10 @@
 // Run by tests/test_editor_named_arguments.py: how the editor reads the arguments of a call.
 import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
 
 const { splitTokens, splitArguments, joinContinuations, freeParameters, parseParameters,
   argumentAt, parameterFor, signatureLabel } =
-  await import(process.argv[2]);
+  await import(pathToFileURL(process.argv[2]).href);
 
 assert.deepEqual(splitTokens('RESIZE 10 20'), ["RESIZE", "10", "20"]);
 assert.deepEqual(splitTokens('SAVE "my out.png"'), ["SAVE", '"my out.png"']);

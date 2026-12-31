@@ -37,12 +37,14 @@ for interactive top-level help and `run`.
 from __future__ import annotations
 
 import argparse
+import errno
 import io
 import os
 import shutil
 import sys
 import traceback
 from pathlib import Path
+from typing import NoReturn
 
 from pixlang._style import Style, is_tty
 from pixlang.display import escape_controls
@@ -261,16 +263,38 @@ def main(argv=None):
         sys.exit(2)
     try:
         handler()
+        sys.stdout.flush()      # output that fits the buffer would otherwise fail at interpreter exit
     except BrokenPipeError:
-        # `pixlang commands | head`: the reader left. Point stdout at devnull so the flush
-        # at interpreter exit does not fail again, and exit like a process killed by SIGPIPE.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        sys.exit(BROKEN_PIPE_EXIT)
+        _leave_closed_stdout()
     except Exception as exc:        # CLI boundary: a crash must not look like a FAIL verdict (exit 1)
+        if _is_closed_pipe_error(exc):
+            _leave_closed_stdout()
         from pixlang.executor.results import EXIT_ERROR
         if getattr(args, "verbose", False):
             traceback.print_exception(type(exc), exc, exc.__traceback__)
         _error(f"Unexpected {type(exc).__name__}: {exc}", EXIT_ERROR)
+
+
+def _is_closed_pipe_error(exc: Exception) -> bool:
+    """Windows reports a write to a pipe nobody reads as EINVAL, where POSIX raises BrokenPipeError.
+
+    A failed file operation carries the file name; a failed write to a stream does not, so this
+    does not mistake a bad output path for a closed pipe.
+    """
+    return (sys.platform == "win32" and isinstance(exc, OSError)
+            and exc.errno == errno.EINVAL and exc.filename is None)
+
+
+def _leave_closed_stdout() -> NoReturn:
+    """`pixlang commands | head`: the reader left. Exit like a process killed by SIGPIPE.
+
+    Stdout is pointed at the null device first, so the flush at interpreter exit has nowhere
+    to fail again.
+    """
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, sys.stdout.fileno())
+    os.close(devnull)
+    sys.exit(BROKEN_PIPE_EXIT)
 
 
 def parse_var(spec: str, code: int = 1):
@@ -592,7 +616,7 @@ def _parse_for_json(path: Path):
     from pixlang import parse
     from pixlang.linter.engine import Diagnostic, Severity
     try:
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
     except OSError as e:
         _error(f"Cannot read {path}: {e}", 1)
     try:
@@ -861,10 +885,10 @@ Edit `pipeline.plugins.py`. It is loaded because `pixlang.toml` sets
 `[plugins] trust_local = true`.
 """
 
-    (root / "pipeline.pxl").write_text(pipeline_content)
-    (root / "pipeline.plugins.py").write_text(plugin_content)
-    (root / "pixlang.toml").write_text(toml_content)
-    (root / "README.md").write_text(readme_content)
+    (root / "pipeline.pxl").write_text(pipeline_content, encoding="utf-8")
+    (root / "pipeline.plugins.py").write_text(plugin_content, encoding="utf-8")
+    (root / "pixlang.toml").write_text(toml_content, encoding="utf-8")
+    (root / "README.md").write_text(readme_content, encoding="utf-8")
 
     print(f"  {S.green}✓{S.reset}  Project '{name}' created at {S.cyan}./{slug}/{S.reset}\n")
     print(f"  {S.dim}Structure:{S.reset}")
@@ -963,7 +987,7 @@ def _parse_or_die(path: Path, code: int = 1):
     from pixlang.parser.errors import PixSyntaxError
     from pixlang.watcher.engine import format_syntax_error
     try:
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
     except OSError as e:
         _error(f"Cannot read {path}: {e}", code)
     try:

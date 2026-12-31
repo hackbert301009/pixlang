@@ -22,6 +22,7 @@ U16_FORMATS = {".png", ".tif", ".tiff", ".pgm", ".ppm", ".pnm", ".jp2"}
 # Extensions worth offering in an "unsupported format" message; the build decides which encode
 WRITE_CANDIDATES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".jp2",
                     ".ppm", ".pgm", ".pbm", ".exr", ".hdr", ".pfm", ".sr", ".ras")
+CONTROL_LIMIT = 0x20     # characters below a space: tab, newline, carriage return, NUL, ...
 NO_ALPHA_FORMATS = {".jpg", ".jpeg", ".jpe", ".ppm", ".pgm", ".pnm"}
 
 
@@ -149,8 +150,24 @@ def where(path: Union[str, os.PathLike[str]]) -> str:
     given = Path(path)
     absolute = Path(os.path.abspath(given))
     if given.is_absolute():
-        return repr(str(absolute))
-    return f"{str(absolute)!r}; relative paths start at the current directory {os.getcwd()!r}"
+        text = repr(str(absolute))
+    else:
+        text = f"{str(absolute)!r}; relative paths start at the current directory {os.getcwd()!r}"
+    return text + backslash_hint(path)
+
+
+def backslash_hint(path: Union[str, os.PathLike[str]]) -> str:
+    """A sentence for a path with a control character, which a Windows path in a string produces.
+
+    The escapes for tab and newline turn a path such as C:, temp, new.png written with single
+    backslashes into one with control characters; the error would otherwise show only a path
+    that looks almost right.
+    """
+    if not any(ord(ch) < CONTROL_LIMIT for ch in os.fspath(path)):
+        return ""
+    return ("; the path contains a control character (a tab, newline or similar), which usually "
+            "means a backslash path written in a string: use forward slashes, which work on "
+            "Windows too, or double each backslash")
 
 
 def unreadable_reason(path: Union[str, os.PathLike[str]]) -> str:
@@ -215,6 +232,17 @@ def supported_write_extensions() -> tuple:
     return tuple(ext for ext in WRITE_CANDIDATES if encode_image(ext, probe) is not None)
 
 
+def make_parent_folder(cmd: str, path: Path) -> None:
+    """Create the folder *path* goes into, naming the path (and the likely cause) when that fails."""
+    try:
+        if path.parent and not path.parent.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+    except (OSError, ValueError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
+        raise OSError(f"[{cmd}] Cannot create the folder for {str(path)!r} ({reason})"
+                      f"{backslash_hint(path)}") from None
+
+
 def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
     """imwrite with parent-dir creation, depth adaptation and clear errors."""
     p = Path(path)
@@ -234,8 +262,7 @@ def write_image(cmd: str, path: str, img: np.ndarray) -> Path:
         out = to_u8(out)
     if ext in NO_ALPHA_FORMATS and out.ndim == 3 and out.shape[2] == 4:
         out = out[:, :, :3]
-    if p.parent and not p.parent.exists():
-        p.parent.mkdir(parents=True, exist_ok=True)
+    make_parent_folder(cmd, p)
     try:
         ok, buf = cv2.imencode(ext, out)
     except cv2.error as exc:

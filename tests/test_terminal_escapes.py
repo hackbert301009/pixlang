@@ -6,6 +6,7 @@ from dataclasses import replace
 import cv2
 import numpy as np
 import pytest
+from helpers import write_named
 
 from pixlang import cli
 from pixlang.display import escape_controls, escape_name, short_repr
@@ -47,7 +48,7 @@ def test_the_run_summary_escapes_measures_messages_and_units(tmp_path, capsys):
     out = capsys.readouterr().out
     assert no_raw_escape(out.replace("\x1b[9", "").replace("\x1b[0", "").replace("\x1b[1", ""))
     assert "\\x1b]52;c;Zm9v\\x07" in out
-    doc = json.loads((tmp_path / "r.json").read_text())
+    doc = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert doc["results"][0]["value"] == OSC52                  # files keep the raw value
     assert doc["checks"][0]["message"].startswith("bad " + CLEAR)
 
@@ -103,7 +104,7 @@ def hostile_dataset(tmp_path):
     data = make_bars(tmp_path / "d", good=(60,), bad=())
     source = next((data / "pass").iterdir())
     for name in HOSTILE_NAMES:
-        (data / "pass" / name).write_bytes(source.read_bytes())
+        write_named(data / "pass" / name, source.read_bytes())
     return data
 
 

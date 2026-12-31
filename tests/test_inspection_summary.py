@@ -87,9 +87,9 @@ def test_cli_prints_timing_on_stderr_and_keeps_it_out_of_stdout_and_report_files
     captured = capsys.readouterr()
     assert "slowest 5 images" in captured.err and "total time" in captured.err
     assert "slowest" not in captured.out and "total time" not in captured.out
-    assert "slowest" not in text.read_text() and "total time" not in text.read_text()
-    assert "seconds" not in report.read_text()
-    assert "  pass/  5 images, 5 as expected" in text.read_text()
+    assert "slowest" not in text.read_text(encoding="utf-8") and "total time" not in text.read_text(encoding="utf-8")
+    assert "seconds" not in report.read_text(encoding="utf-8")
+    assert "  pass/  5 images, 5 as expected" in text.read_text(encoding="utf-8")
 
 
 def test_exit_codes_are_unchanged_by_the_summary(tmp_path, bars):

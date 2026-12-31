@@ -53,6 +53,6 @@ def digest(path: Path) -> str:
     return hashlib.sha256(dump(tree).encode()).hexdigest()[:16]
 
 
-@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: str(p.relative_to(ROOT)))
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.relative_to(ROOT).as_posix())
 def test_example_parses_to_recorded_tree(path):
-    assert digest(path) == DIGESTS[str(path.relative_to(ROOT))]
+    assert digest(path) == DIGESTS[path.relative_to(ROOT).as_posix()]

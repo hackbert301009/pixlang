@@ -1,11 +1,15 @@
 """Per-command timing and memory of a run: the collector, its table and the executor hook."""
+from types import SimpleNamespace
+
 import cv2
 import numpy as np
 import pytest
+from helpers import pxl_path
 
 from pixlang.commands import registry
+from pixlang.executor import profile as profile_module
 from pixlang.executor.engine import Executor
-from pixlang.executor.profile import MIB, Profiler, format_table, profile_dict
+from pixlang.executor.profile import MIB, Profiler, format_table, peak_rss_bytes, profile_dict
 from pixlang.parser import parse
 
 PIXELS = np.zeros((10, 20, 3), np.uint8)
@@ -15,6 +19,26 @@ def fake_peak(*values):
     """A peak-RSS probe that returns *values* in turn, then the last one for good."""
     queue = list(values)
     return lambda: queue.pop(0) if len(queue) > 1 else queue[0]
+
+
+def pretend_getrusage(monkeypatch, platform, ru_maxrss):
+    probe = SimpleNamespace(RUSAGE_SELF=0, getrusage=lambda who: SimpleNamespace(ru_maxrss=ru_maxrss))
+    monkeypatch.setattr(profile_module, "resource", probe)
+    monkeypatch.setattr(profile_module.sys, "platform", platform)
+
+
+@pytest.mark.parametrize("platform,reported,expected", [
+    ("linux", 2048, 2048 * 1024),            # KiB
+    ("darwin", 2048 * 1024, 2048 * 1024),    # bytes
+])
+def test_the_peak_is_in_bytes_whatever_unit_the_platform_reports(monkeypatch, platform, reported, expected):
+    pretend_getrusage(monkeypatch, platform, reported)
+    assert peak_rss_bytes() == expected
+
+
+def test_there_is_no_peak_without_getrusage(monkeypatch):
+    monkeypatch.setattr(profile_module, "resource", None)
+    assert peak_rss_bytes() is None
 
 
 def record(profiler, line, name, ms, image=PIXELS, file=None):
@@ -129,7 +153,7 @@ class TestExecutor:
         return ex, profiler.snapshot()
 
     def test_each_registry_command_is_recorded_by_line(self, source):
-        _, profile = self.run(f'LOAD "{source}"\nREPEAT 3\nBLUR 3\nEND\nGRAYSCALE')
+        _, profile = self.run(f'LOAD "{pxl_path(source)}"\nREPEAT 3\nBLUR 3\nEND\nGRAYSCALE')
         rows = {r.line: (r.command, r.calls, r.shape) for r in profile.lines}
         assert rows == {1: ("LOAD", 1, (16, 24, 3)), 3: ("BLUR", 3, (16, 24, 3)),
                         5: ("GRAYSCALE", 1, (16, 24))}
@@ -138,11 +162,11 @@ class TestExecutor:
     def test_it_is_off_by_default(self, source):
         ex = Executor(registry)
         assert ex.profiler is None
-        ex.run(parse(f'LOAD "{source}"'))
+        ex.run(parse(f'LOAD "{pxl_path(source)}"'))
         assert ex.report().profile is None
 
     def test_the_report_carries_the_profile_when_there_is_one(self, source):
-        ex, profile = self.run(f'LOAD "{source}"')
+        ex, profile = self.run(f'LOAD "{pxl_path(source)}"')
         assert ex.report().profile == profile
 
     def test_a_failing_command_is_not_recorded(self):
@@ -154,7 +178,7 @@ class TestExecutor:
 
     def test_commands_of_the_entry_file_carry_no_file_name(self, source, tmp_path):
         entry = tmp_path / "main.pxl"
-        code = f'LOAD "{source}"\nBLUR 3'
+        code = f'LOAD "{pxl_path(source)}"\nBLUR 3'
         entry.write_text(code)
         profiler = Profiler(peak_rss=fake_peak(0))
         ex = Executor(registry, profiler=profiler, pipeline_path=entry)

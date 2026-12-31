@@ -8,7 +8,9 @@ through it before the command sees the value.
 from __future__ import annotations
 
 import os
-from pathlib import Path
+import re
+import sys
+from pathlib import Path, PureWindowsPath
 from typing import Iterable, List, Optional, Union
 
 # Parameters with these names must be declared, whether or not the command is
@@ -23,6 +25,13 @@ PATH_PARAM_NAMES = frozenset({
 PATH_MODES = ("read", "write", "glob", "template")
 
 _GLOB_CHARS = "*?["
+
+# Names Windows opens as devices, with or without an extension ("con.png" is the console)
+WINDOWS_DEVICE_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"{kind}{n}" for kind in ("COM", "LPT") for n in "123456789\u00b9\u00b2\u00b3"})
+
+_TEMPLATE_FIELD = re.compile(r"\{[^{}]*\}")
 
 
 class PathConfinementError(PermissionError):
@@ -42,6 +51,48 @@ def is_utf8_path(path: Union[str, os.PathLike[str]]) -> bool:
     return True
 
 
+def _on_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def windows_path_problem(text: str, *, network_allowed: bool = False) -> Optional[str]:
+    """Why Windows would read *text* as more than a file in a folder, or ``None``.
+
+    This looks at the text as written, because the dangerous cases act before any check on the
+    resolved path can: resolving ``\\\\server\\share`` already contacts the server (and offers it
+    the user's credentials), and ``con.png`` or ``COM1`` opens a device. *network_allowed*
+    lets a two-slash path through, for one that lies in a folder the embedder itself chose.
+    """
+    if not network_allowed and text.replace("/", "\\").startswith("\\\\"):
+        return "network and device paths (starting with two slashes) are not allowed"
+    parsed = PureWindowsPath(text)
+    names = parsed.parts[1:] if parsed.drive or parsed.root else parsed.parts
+    for name in names:
+        if ":" in name:
+            return f"{name!r} names an alternate data stream"
+        if name not in (".", "..") and name != name.rstrip(" ."):
+            return f"{name!r} ends in a dot or a space, which Windows drops, so it names another file"
+        if name.split(".", 1)[0].rstrip(" ").upper() in WINDOWS_DEVICE_NAMES:
+            return f"{name!r} is a reserved device name"
+    return None
+
+
+def refuse_windows_path(text: str, roots: Iterable[Path] = (), *, template: bool = False) -> None:
+    """Raise :class:`PathConfinementError` for a path Windows would read as a device, share or stream.
+
+    A path that starts with one of *roots* may be on a network share, because the embedder
+    chose that folder (a workspace can live on one).
+    """
+    if not _on_windows():
+        return
+    written = PureWindowsPath(text)
+    inside = any(written.is_relative_to(PureWindowsPath(str(root))) for root in roots)
+    problem = windows_path_problem(_TEMPLATE_FIELD.sub("x", text) if template else text,
+                                   network_allowed=inside)
+    if problem:
+        raise PathConfinementError(f"path {text!r} is not allowed on Windows: {problem}")
+
+
 def confine(path: Union[str, os.PathLike[str]], roots: Iterable[Path], mode: str = "read",
             *, base: Optional[Path] = None, area: str = "the allowed directories") -> Path:
     """Resolve *path* (symlinks included) and make sure it lies under one of *roots*.
@@ -56,6 +107,8 @@ def confine(path: Union[str, os.PathLike[str]], roots: Iterable[Path], mode: str
         raise PathConfinementError(f"path {text!r} contains a NUL byte")
     if not is_utf8_path(text):
         raise PathConfinementError(f"path {text!r} is not valid UTF-8; rename the file")
+    roots = list(roots)
+    refuse_windows_path(text, roots)
     candidate = Path(text)
     if base is not None and not candidate.is_absolute():
         candidate = Path(base) / candidate
@@ -95,6 +148,7 @@ class PathGuard:
 
     def resolve(self, value: str, mode: str) -> str:
         """The confined form of a declared path argument, ready for the command."""
+        refuse_windows_path(value, self.read_roots + self.write_roots, template=mode == "template")
         if mode == "write":
             return str(confine(value, self.write_roots, "write",
                                base=self.write_base, area=self.area))

@@ -1,7 +1,8 @@
 // Run by tests/test_editor_client_state.py: completion names from command declarations.
 import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
 
-const { declaredNames } = await import(process.argv[2]);
+const { declaredNames } = await import(pathToFileURL(process.argv[2]).href);
 
 const commands = [
   { name: "STATS", params: [{ name: "prefix", default: '"stats"' }],

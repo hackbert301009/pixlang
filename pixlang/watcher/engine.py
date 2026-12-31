@@ -64,7 +64,7 @@ def scan_dependencies(path: Path, _seen: Optional[Set[Path]] = None) -> List[Pat
     seen = _seen if _seen is not None else set()
     out: List[Path] = []
     try:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return out
     for line in text.splitlines():
@@ -81,7 +81,7 @@ def scan_dependencies(path: Path, _seen: Optional[Set[Path]] = None) -> List[Pat
 
 def scan_loads(path: Path) -> List[Path]:
     try:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return []
     found = []
@@ -193,7 +193,7 @@ class Watcher:
             self._print(f"  {st.red}✗  File not found: {self.pipeline_path}{st.reset}\n")
             return False
 
-        source = self.pipeline_path.read_text()
+        source = self.pipeline_path.read_text(encoding="utf-8")
 
         try:
             pipeline = parse(source)
