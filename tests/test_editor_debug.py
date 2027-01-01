@@ -280,6 +280,7 @@ class TestLifecycle:
         assert snap["state"] == "error"
         assert snap["result"]["error_info"]["kind"] == "syntax"
         assert snap["result"]["error_info"]["line"]
+        wait_threads_gone()        # the watchdog wakes on the finish event and ends a moment later
         assert not debug_threads()
 
     def test_finished_session_still_readable(self, client):

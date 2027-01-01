@@ -753,12 +753,14 @@ def _coerce(cmd: str, pname: str, tname: str, value: Any) -> Any:
     if isinstance(value, bool):
         raise fail()
     if tname == "float":
-        if isinstance(value, (int, float)):
-            return float(value)
         try:
-            return float(str(value).strip())
+            number = float(value) if isinstance(value, (int, float)) else float(str(value).strip())
         except ValueError:
             raise fail() from None
+        # a NaN from a missing measurement would otherwise flow into the filter and blank the image
+        if not math.isfinite(number):
+            raise fail(" (a finite number is needed; a missing measurement is NaN, test it first)")
+        return number
     # int
     if isinstance(value, int):
         return value

@@ -789,7 +789,9 @@ def _channels(img: np.ndarray) -> int:
 
 
 def _match_channels(img: np.ndarray, n: int) -> np.ndarray:
-    """Convert *img* to n channels (1, 3 or 4) keeping its dtype."""
+    """Convert *img* to n channels (1, 3 or 4) keeping its dtype; one channel comes back as (h, w)."""
+    if img.ndim == 3 and img.shape[2] == 1:
+        img = img[:, :, 0]
     c = _channels(img)
     if c == n:
         return img

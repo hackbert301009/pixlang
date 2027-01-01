@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import fnmatch
+import io
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,7 +70,8 @@ def load_expectations(path: Path) -> List[Expectation]:
 
 
 def _parse_csv(path: Path, text: str) -> List[Expectation]:
-    reader = csv.DictReader(text.splitlines())
+    # the csv module knows the row ends; splitlines would also cut at U+2028 and inside quoted cells
+    reader = csv.DictReader(io.StringIO(text, newline=""))
     header = [name.strip() for name in reader.fieldnames or []]
     missing = [c for c in COLUMNS if c not in header]
     if missing:

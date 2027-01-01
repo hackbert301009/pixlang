@@ -48,6 +48,8 @@ MAX_DYNAMIC_SIDE = 1280
 MAX_CANDIDATES = 3000            # kept for NMS, best first, so a noisy tensor stays cheap
 MAX_DETECTIONS = 300
 TOP_CLASSES = 5
+# a probability that rounding pushed just past 0 or 1 is still a probability, not a logit
+RANGE_TOLERANCE = 1e-6
 CLASS_RANKS = 3                  # ranked classes CLASSIFY_TO_VARS writes, best first
 CONFIDENCE_DIGITS = 4
 NORMALISED_TOLERANCE = 1e-3
@@ -331,7 +333,8 @@ def read_labels(path: str) -> List[str]:
     if len(raw) > MAX_LABEL_BYTES:
         raise CommandError("INFER", f"the labels file {path!r} is larger than "
                                     f"{MAX_LABEL_BYTES // 1024} KiB; it should hold one class name per line")
-    lines = text.splitlines()
+    # str.splitlines also breaks at U+2028, \x0b, \x1c and others, which would shift every later class number
+    lines = re.split(r"\r?\n", text)
     if len(lines) > MAX_LABEL_LINES:
         raise CommandError("INFER", f"the labels file {path!r} has more than {MAX_LABEL_LINES} lines")
     names = [line.strip() for line in lines]
@@ -444,11 +447,14 @@ def _confidences(scores: np.ndarray) -> np.ndarray:
 
     The sum is not a usable test: multi-label (sigmoid) outputs do not sum to 1, and
     quantised or fp16 probabilities drift from it. Non-finite scores stay NaN.
+
+    Logits that happen to all lie in 0..1 (``[0.2, 0.9]``) cannot be told from probabilities and
+    are kept as they are, which overstates their confidence; put a softmax into the model graph.
     """
     if not np.all(np.isfinite(scores)):
         return np.full(scores.shape, math.nan)
-    if scores.min() >= 0 and scores.max() <= 1:
-        return scores
+    if scores.min() >= -RANGE_TOLERANCE and scores.max() <= 1 + RANGE_TOLERANCE:
+        return np.clip(scores, 0.0, 1.0)
     exp = np.exp(scores - scores.max())
     return exp / exp.sum()
 
@@ -699,7 +705,10 @@ def register(r: CommandRegistry) -> None:
         Works on the score vector INFER read (the labels come from INFER's labels
         file, else class_<id>). Scores inside 0..1 are used as they are
         (probabilities, sigmoid outputs, quantised values); a vector with any
-        score outside 0..1 is taken as logits and gets a softmax. Sets
+        score outside 0..1 (by more than 1e-6) is taken as logits and gets a
+        softmax. Logits that all happen to lie in 0..1 cannot be told apart and
+        are kept as probabilities, which can overstate the confidence: end the
+        model with a softmax to be sure. Sets
         $<prefix>_label, $<prefix>_conf (the confidence) and $<prefix>_index (the class number) for the best class,
         and, for the three best classes, $<prefix>_1_label, $<prefix>_1_conf,
         $<prefix>_1_index, $<prefix>_2_label, $<prefix>_2_conf, $<prefix>_2_index,

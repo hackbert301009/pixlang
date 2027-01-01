@@ -52,7 +52,7 @@ from pixlang.parser.ast_nodes import (
     walk_expr,
     walk_statements,
 )
-from pixlang.parser.errors import PixLinkError, format_diagnostic
+from pixlang.parser.errors import PixLinkError, format_diagnostic, read_source
 
 ENTRY_KEY = "<input>"
 MIB = 1024 * 1024
@@ -265,7 +265,7 @@ class Linker:
         problem = oversize_message(path)
         if problem:
             raise PixLinkError(f"[LNK019] {problem}", file=str(path))
-        source = path.read_text(encoding="utf-8")
+        source = read_source(path)
         pipeline = parse(source, filename=str(path))
         return self.link_pipeline(pipeline, path=path, splice_includes=True,
                                   raise_on_error=raise_on_error, source=source)
@@ -321,7 +321,7 @@ class Linker:
         if problem:
             self._error("LNK019", problem, node)
             return None
-        return target.read_text(encoding="utf-8")
+        return read_source(target)
 
     def _warn(self, code: str, msg: str, node: Any = None, file=None, line=0, col=0):
         if node is not None:
@@ -331,7 +331,7 @@ class Linker:
     def _compile(self, pipeline: Pipeline, key: str, path: Optional[Path],
                  splice_includes: bool, source: Optional[str]) -> ObjectUnit:
         if source is None and path is not None and path.exists():
-            source = path.read_text(encoding="utf-8")
+            source = read_source(path)
         digest = hashlib.sha256((source or "").encode("utf-8")).hexdigest()
         unit = ObjectUnit(key=key, path=path, sha256=digest, source=source or "",
                           pipeline=pipeline)

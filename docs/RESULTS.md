@@ -219,7 +219,9 @@ program, or all of them inside branches that did not run) a second line says
 `--require-checks N` on `run` and `batch` turns a PASS with fewer than N
 evaluated checks into an ERROR (exit 2, the message names both numbers); a
 rejected part stays FAIL. A measurement that is NaN is printed as `NaN` with a
-`!` note, written as `null` in JSON and as an empty CSV cell. Control characters in values and messages (other than tab
+`!` note, written as `null` in JSON and as an empty CSV cell. A `CHECK` or `ASSERT` with a NaN among its evaluated operands
+fails whatever the operator and however deep in `not` / `and` / `or` the NaN sits; an `IF`, `ELIF` or `WHILE`
+with one is false. Control characters in values and messages (other than tab
 and newline) are shown as `\x1b`-style text on the console, never sent to the terminal;
 the JSON report keeps them. Colours
 are used only on a terminal and never when `NO_COLOR` is set. Errors are

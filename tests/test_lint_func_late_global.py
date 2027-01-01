@@ -52,3 +52,17 @@ def test_a_variable_given_on_the_command_line_is_defined():
 def test_a_call_that_comes_after_a_func_that_defined_it_is_fine():
     src = ("FUNC MK()\nMEASURE k 1\nENDFUNC\n" + FUNC + "SHOW\nSET k 3\n")
     assert [d.line for d in lint(src)] == [8]
+
+
+def test_a_call_whose_own_statement_is_the_only_definition_is_reported():
+    (diag,) = lint("FUNC GET()\nRETURN $g\nENDFUNC\nSET g GET()\n")
+    assert diag.line == 5 and "$g" in diag.message
+
+
+def test_a_measure_of_the_call_is_the_only_definition_too():
+    (diag,) = lint("FUNC GET()\nRETURN $g\nENDFUNC\nMEASURE g GET()\n")
+    assert diag.line == 5
+
+
+def test_an_earlier_definition_still_silences_the_own_statement_case():
+    assert lint("SET g 1\nFUNC GET()\nRETURN $g\nENDFUNC\nSET g GET()\n") == []

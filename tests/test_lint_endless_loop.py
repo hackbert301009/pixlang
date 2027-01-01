@@ -54,3 +54,17 @@ def test_condition_that_is_constant_false_is_not_this_rule():
 
 def test_nested_loop_variable_counts_as_a_change():
     assert px020("WHILE $c < 3\n  FOR c = 1 TO 2\n    BLUR 3\n  END\nEND\n") == []
+
+
+@pytest.mark.parametrize("cond", ["true", "1 == 1", "2 > 1", "not false", "true and 1", "1 < 2 < 3", "-1"])
+def test_a_constant_true_condition_of_any_shape_never_ends(cond):
+    assert len(px020(f"WHILE {cond}\n  BLUR 3\nEND\n")) == 1
+
+
+@pytest.mark.parametrize("cond", ["false", "1 == 2", "0", "not true", "true and 0", "2 < 1", "1 / 0"])
+def test_a_constant_false_or_unevaluable_condition_is_not_reported(cond):
+    assert px020(f"WHILE {cond}\n  BLUR 3\nEND\n") == []
+
+
+def test_a_constant_true_condition_with_a_break_is_fine():
+    assert px020("WHILE true\n  BREAK\nEND\n") == []

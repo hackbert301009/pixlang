@@ -39,6 +39,7 @@ MISSING = math.nan               # not measured; every ordinary comparison with 
 MISSING_REASONS_KEY = "missing_reasons"
 GAUSSIAN_RADIUS_SIGMAS = 3
 MAX_SUBPIXEL_OFFSET = 0.5
+COLLINEAR_RATIO = 0.01          # minor over major spread of an outline that counts as one line
 SQUARE_TOLERANCE_PX = 0.5        # sides this close are a square: the long side is then arbitrary
 PIXEL_HALF = 0.5
 EDGE_POLARITIES = ("any", "dark_to_bright", "bright_to_dark")
@@ -451,6 +452,11 @@ def register(r):
         pts = _largest_blob("FIT_CIRCLE", image).reshape(-1, 2).astype(np.float64)
         if len(pts) < 3:
             raise CommandError("FIT_CIRCLE", "the blob has fewer than 3 outline points")
+        # points on one line fit a circle of enormous radius with a large error, not a circle
+        spread = np.linalg.svd(pts - pts.mean(axis=0), compute_uv=False)
+        if spread[1] < COLLINEAR_RATIO * spread[0]:
+            raise CommandError("FIT_CIRCLE", "the outline is not circular enough to fit "
+                                             "(its points lie on a line)")
         # Algebraic fit x^2 + y^2 + a*x + b*y + c = 0, solved linearly.
         design = np.column_stack((pts, np.ones(len(pts))))
         target = -(pts ** 2).sum(axis=1)

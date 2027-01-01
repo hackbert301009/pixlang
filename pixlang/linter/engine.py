@@ -76,6 +76,7 @@ from pixlang.parser.ast_nodes import (
     ForBlock,
     FrameBlock,
     FuncDef,
+    GlobalStmt,
     IfBlock,
     ImportStmt,
     IncludeStmt,
@@ -98,6 +99,7 @@ from pixlang.parser.ast_nodes import (
     walk_expr,
     walk_statements,
 )
+from pixlang.parser.errors import read_source
 
 
 class Severity(enum.Enum):
@@ -141,7 +143,7 @@ class _Ctx:
     """Pre-computed facts shared by the rules."""
 
     def __init__(self, pipeline: Pipeline, registry, config_vars: Iterable[str],
-                 path: Optional[Path]):
+                 path: Optional[Path], _stack: tuple = ()):
         self.pipeline = pipeline
         self.registry = registry
         self.path = path
@@ -161,6 +163,31 @@ class _Ctx:
                 else:
                     self.aliases.add(s.alias or Path(s.path).stem)
         self.main_body = [s for s in self.main if not isinstance(s, (FuncDef, ImportStmt))]
+        self.foreign: Dict[str, tuple] = {}
+        self._load_imports(path, _stack)
+
+    def _load_imports(self, cur: Optional[Path], stack: tuple) -> None:
+        """Best effort: the FUNCs of imported files that sit next to this one, for what their calls write."""
+        from pixlang.parser import parse
+        for stmt in self.main:
+            if not isinstance(stmt, ImportStmt):
+                continue
+            base = Path(stmt.file).parent if stmt.file else (cur.parent if cur else None)
+            target = (base / stmt.path).resolve() if base is not None else None
+            if target is None or not target.is_file() or str(target) in stack:
+                continue
+            try:
+                module = _Ctx(parse(read_source(target), filename=str(target)),
+                              self.registry, (), target, stack + (str(target),))
+            except SyntaxError:
+                continue
+            if stmt.names:
+                for name in stmt.names:
+                    self.foreign[name] = (module, name)
+            else:
+                alias = stmt.alias or Path(stmt.path).stem
+                for name in module.funcs:
+                    self.foreign[f"{alias}.{name}"] = (module, name)
 
     def _expand(self, stmts: List[Any], cur: Optional[Path], stack: List[str]) -> List[Any]:
         """Resolve INCLUDEs (best effort) so rules see included commands."""
@@ -176,7 +203,7 @@ class _Ctx:
                     continue
                 try:
                     commands, size = self._includes.statements_of(
-                        str(target), target.read_text(encoding="utf-8"))
+                        str(target), read_source(target))
                 except SyntaxError:
                     self.unresolved_include = True
                     out.append(stmt)
@@ -194,8 +221,12 @@ class _Ctx:
     def func_effects(self, name: str, registry, seen: tuple = ()) -> tuple:
         """``(sure, some)``: variables a call of FUNC *name* writes on every path / on some path.
 
-        Command results live in the global variables, unlike SET and MEASURE inside a FUNC.
+        Command results live in the global variables, unlike SET and MEASURE inside a FUNC,
+        which are local unless the name was declared with GLOBAL.
         """
+        if name in self.foreign and name not in seen:
+            module, inner = self.foreign[name]
+            return module.func_effects(inner, registry)
         fn = self.funcs.get(name)
         if fn is None or name in seen:
             return frozenset(), frozenset()
@@ -314,7 +345,7 @@ def rule_px022_func_reads_global_set_later(ctx, flat, registry):
     reported: Set[tuple] = set()
     body = ctx.main_body
     for i, stmt in enumerate(body):
-        later = _defs_in(body[i + 1:], registry)
+        later = _defs_in(body[i:], registry)        # the call runs before its own statement writes
         straight = not any(True for _ in iter_child_bodies(stmt))
         for call in _calls_in(stmt, ctx) if straight else []:
             fname = _call_name(call)
@@ -393,7 +424,7 @@ class Linter:
     def lint_file(self, path) -> List[Diagnostic]:
         from pixlang.parser import parse
         path = Path(path)
-        pipeline = parse(path.read_text(encoding="utf-8"), filename=str(path.resolve()))
+        pipeline = parse(read_source(path), filename=str(path.resolve()))
         return self.lint(pipeline, path=path)
 
     def _link_diagnostics(self, pipeline: Pipeline, path: Path, search) -> List[Diagnostic]:
@@ -601,8 +632,13 @@ class _Defs:
                 self.guards.pop(name, None)
 
 
-def _join(states: List[_Defs]) -> Optional[_Defs]:
-    """The state where several paths meet; ``None`` when none of them gets there."""
+def _join(states: List[_Defs], ambient: frozenset = frozenset()) -> Optional[_Defs]:
+    """The state where several paths meet; ``None`` when none of them gets there.
+
+    *ambient* are the conditions the join itself sits under. A path that did not write a name
+    says the write is not certain even under them, so only the conditions introduced inside
+    the join stay as guards for that name.
+    """
     if not states:
         return None
     some = set().union(*(s.some for s in states))
@@ -610,6 +646,8 @@ def _join(states: List[_Defs]) -> Optional[_Defs]:
     for name in some:
         under = [s.guards.get(name, frozenset()) for s in states if name in s.some]
         guards[name] = frozenset.intersection(*under)
+        if len(under) < len(states):
+            guards[name] -= ambient
     return _Defs(set.intersection(*(s.sure for s in states)), some, guards)
 
 
@@ -654,6 +692,7 @@ class _DefinitionFlow:
         self.under: List[str] = []
         self.loops: List[dict] = []
         self.returns: List[_Defs] = []
+        self.declared_global: Set[str] = set()
         self.checking = report is not None
 
     def run(self, stmts: List[Any], state: _Defs) -> Optional[_Defs]:
@@ -701,7 +740,7 @@ class _DefinitionFlow:
                 reaching.append(out)
         if not stmt.else_body and not decided:
             reaching.append(state)
-        return _join(reaching)
+        return _join(reaching, frozenset(self.under))
 
     def _carried(self, body: List[Any]) -> Set[str]:
         return _defs_in(body, self.registry)
@@ -732,7 +771,7 @@ class _DefinitionFlow:
             out.forget(own, state)
         if not _runs_at_least_once(stmt):
             leaving.append(state)
-        return _join(leaving)
+        return _join(leaving, frozenset(self.under))
 
     def _body_pass(self, stmt: Any, state: _Defs, own: Set[str]):
         start = state.copy()
@@ -748,23 +787,30 @@ class _DefinitionFlow:
         under = frozenset(self.under)
         for name in _buffer_names(stmt, self.registry)[0]:
             state.write(_BUFFER + name, under)
-        if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
-            if not self.only_command_results:
+        if isinstance(stmt, GlobalStmt):
+            self.declared_global.update(stmt.names)
+        elif isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
+            if self._writes_caller(stmt.var_name):
                 state.write(stmt.var_name, under)
         elif isinstance(stmt, MeasureStmt):
-            if not self.only_command_results:
+            if self._writes_caller(stmt.name):
                 state.write(stmt.name, under)
         elif isinstance(stmt, Command):
             names, patterns = _declared_variables(stmt, self.registry)
             for name in names:
                 state.write(name, under)
             self.patterns.extend(patterns)
-            if stmt.name in self.ctx.funcs:
+            if stmt.name in self.ctx.funcs or stmt.name in self.ctx.foreign:
                 self._apply_func(stmt.name, state, under)
         for value in statement_exprs(stmt):
             for node in walk_expr(value):
-                if isinstance(node, Call) and node.func in self.ctx.funcs:
+                if isinstance(node, Call) and (node.func in self.ctx.funcs
+                                               or node.func in self.ctx.foreign):
                     self._apply_func(node.func, state, under)
+
+    def _writes_caller(self, name: str) -> bool:
+        """Whether a SET / MEASURE of *name* is seen by the caller, when analysing a FUNC for its effects."""
+        return not self.only_command_results or name in self.declared_global
 
     def _apply_func(self, name: str, state: _Defs, under: frozenset) -> None:
         sure, some = self.ctx.func_effects(name, self.registry, self.seen)
@@ -863,9 +909,19 @@ def rule_px005_undefined_variable(ctx, flat, registry):
     reported: Set[str] = set()
     _DefinitionFlow(ctx, registry, [], diags.append, reported, hint).run(
         ctx.main_body, _Defs(set(ctx.config_vars), set(ctx.config_vars)))
+    declared = {name for fn in ctx.funcs.values() for stmt in walk_statements(fn.body)
+                if isinstance(stmt, GlobalStmt) for name in stmt.names}
     for fn in ctx.funcs.values():
-        known = set(fn.params) | all_globals | _defs_in(fn.body, registry)
-        _DefinitionFlow(ctx, registry, list(patterns), diags.append, reported, hint).run(
+        # what the body sets counts from the statement that sets it, so a read before it is found
+        known = set(fn.params) | all_globals | declared
+        later = _defs_in(fn.body, registry)
+
+        def body_hint(name: str, later=later) -> str:
+            if name in later:
+                return " (it is SET later in this FUNC — move the SET up)"
+            return hint(name)
+
+        _DefinitionFlow(ctx, registry, list(patterns), diags.append, reported, body_hint).run(
             fn.body, _Defs(set(known), set(known)))
     return diags
 
@@ -1203,6 +1259,33 @@ def _constant_number(arg: Any) -> Optional[float]:
     return None
 
 
+def _constant_truth(node: Any) -> Optional[bool]:
+    """Whether a condition made only of literals is true or false; ``None`` when it is not constant."""
+    from pixlang import memory
+
+    def value(n: Any) -> Any:
+        if isinstance(n, Literal):
+            return n.value
+        if isinstance(n, Unary) and n.op in ("-", "+", "~", "not"):
+            return memory.unary(n.op, value(n.operand)) if n.op != "not" else not memory.truth(value(n.operand))
+        if isinstance(n, Binary):
+            left = value(n.left)
+            if n.op == "and":
+                return value(n.right) if memory.truth(left) else left
+            if n.op == "or":
+                return left if memory.truth(left) else value(n.right)
+            return memory.binop(n.op, left, value(n.right))
+        if isinstance(n, Chain):
+            operands = [value(o) for o in n.operands]
+            return all(memory.compare(op, a, b) for op, a, b in zip(n.ops, operands, operands[1:]))
+        raise LookupError("not constant")
+
+    try:
+        return bool(memory.truth(value(node)))
+    except (LookupError, TypeError, ValueError, ZeroDivisionError, OverflowError):
+        return None
+
+
 def _variables_read(stmts: Iterable[Any]) -> Set[str]:
     names: Set[str] = set()
     for stmt in stmts:
@@ -1381,8 +1464,8 @@ def rule_px020_endless_while(ctx, flat, registry):
         if not nodes or not all(isinstance(n, _PLAIN_CONDITION) for n in nodes):
             continue
         names = {n.var_name for n in nodes if isinstance(n, VarRef)}
-        constant = _constant_number(stmt.cond)
-        if constant == 0 or (not names and constant is None):
+        constant = _constant_truth(stmt.cond)
+        if constant is False or (not names and constant is None):
             continue
         if _body_could_change(stmt.body, names, ctx, registry):
             continue
