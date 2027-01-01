@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 from pixlang._style import Style
 from pixlang.executor.results import EXIT_PASS, Verdict
 from pixlang.parser import PixAssertionError, PixRuntimeError
+from pixlang.parser.errors import read_source
 
 if TYPE_CHECKING:
     from pixlang.commands.registry import CommandRegistry
@@ -65,7 +66,7 @@ def scan_dependencies(path: Path, _seen: Optional[Set[Path]] = None) -> List[Pat
     out: List[Path] = []
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return out
     for line in text.splitlines():
         for rel in _DEP_RE.findall(strip_comment(line)):
@@ -82,7 +83,7 @@ def scan_dependencies(path: Path, _seen: Optional[Set[Path]] = None) -> List[Pat
 def scan_loads(path: Path) -> List[Path]:
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return []
     found = []
     for line in text.splitlines():
@@ -193,10 +194,8 @@ class Watcher:
             self._print(f"  {st.red}✗  File not found: {self.pipeline_path}{st.reset}\n")
             return False
 
-        source = self.pipeline_path.read_text(encoding="utf-8")
-
         try:
-            pipeline = parse(source)
+            pipeline = parse(read_source(self.pipeline_path))
         except (SyntaxError, RecursionError) as e:
             self._print(f"  {st.red}✗  {format_syntax_error(e, self.pipeline_path)}{st.reset}\n")
             return False

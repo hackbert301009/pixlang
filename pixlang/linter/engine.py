@@ -96,6 +96,7 @@ from pixlang.parser.ast_nodes import (
     walk_expr,
     walk_statements,
 )
+from pixlang.parser.errors import read_source
 
 
 class Severity(enum.Enum):
@@ -172,9 +173,9 @@ class _Ctx:
             if target is None or not target.is_file() or str(target) in stack:
                 continue
             try:
-                module = _Ctx(parse(target.read_text(encoding="utf-8"), filename=str(target)),
+                module = _Ctx(parse(read_source(target), filename=str(target)),
                               self.registry, (), target, stack + (str(target),))
-            except (SyntaxError, UnicodeDecodeError):
+            except SyntaxError:
                 continue
             if stmt.names:
                 for name in stmt.names:
@@ -198,7 +199,7 @@ class _Ctx:
                     out.append(stmt)
                     continue
                 try:
-                    sub = parse(target.read_text(encoding="utf-8"), filename=str(target))
+                    sub = parse(read_source(target), filename=str(target))
                 except SyntaxError:
                     self.unresolved_include = True
                     out.append(stmt)
@@ -414,7 +415,7 @@ class Linter:
     def lint_file(self, path) -> List[Diagnostic]:
         from pixlang.parser import parse
         path = Path(path)
-        pipeline = parse(path.read_text(encoding="utf-8"), filename=str(path.resolve()))
+        pipeline = parse(read_source(path), filename=str(path.resolve()))
         return self.lint(pipeline, path=path)
 
     def _link_diagnostics(self, pipeline: Pipeline, path: Path, search) -> List[Diagnostic]:

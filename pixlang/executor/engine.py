@@ -112,6 +112,7 @@ from pixlang.parser.errors import (
     PixSyntaxError,
     SourceLoc,
     format_loc,
+    read_source,
 )
 
 from .frames import OriginStack
@@ -945,7 +946,7 @@ class Executor:
         if self.verbose:
             print(f"  ⤵  INCLUDE {stmt.path}")
 
-        sub = _parse(inc_path.read_text(encoding="utf-8"), filename=key)
+        sub = _parse(read_source(inc_path), filename=key)
         stmts = self._get_linker().extend(self.program, self._frame.unit, sub, key)
         self._include_stack.append(key)
         try:

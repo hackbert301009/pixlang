@@ -615,12 +615,11 @@ def _parse_for_json(path: Path):
     """The parsed pipeline, or a one-item diagnostic list when it does not parse."""
     from pixlang import parse
     from pixlang.linter.engine import Diagnostic, Severity
+    from pixlang.parser.errors import read_source
     try:
-        source = path.read_text(encoding="utf-8")
+        return parse(read_source(path), filename=str(path))
     except OSError as e:
         _error(f"Cannot read {path}: {e}", 1)
-    try:
-        return parse(source, filename=str(path))
     except SyntaxError as e:
         return [Diagnostic("PARSE", Severity.ERROR, getattr(e, "msg", None) or str(e),
                            line=e.lineno or 1, col=e.offset or 0, file=e.filename or str(path))]
@@ -984,14 +983,12 @@ def _require_file(filepath, code: int = 2):
 
 def _parse_or_die(path: Path, code: int = 1):
     from pixlang import parse
-    from pixlang.parser.errors import PixSyntaxError
+    from pixlang.parser.errors import PixSyntaxError, read_source
     from pixlang.watcher.engine import format_syntax_error
     try:
-        source = path.read_text(encoding="utf-8")
+        return parse(read_source(path), filename=str(path))
     except OSError as e:
         _error(f"Cannot read {path}: {e}", code)
-    try:
-        return parse(source, filename=str(path))
     except (SyntaxError, RecursionError) as e:
         if isinstance(e, SyntaxError) and not e.filename:
             e.filename = str(path)
