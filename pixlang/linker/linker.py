@@ -27,12 +27,14 @@ functions.
 """
 from __future__ import annotations
 
+import copy
 import difflib
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from pixlang.commands.cancel import check_cancel
 from pixlang.commands.confine import PathConfinementError
 from pixlang.commands.functions import BUILTIN_FUNCTIONS
 from pixlang.parser import parse
@@ -60,6 +62,12 @@ MIB = 1024 * 1024
 MAX_LINKED_UNITS = 2000
 MAX_IMPORTS_PER_UNIT = 200
 
+# A file that includes the next one ten times doubles nothing, it multiplies:
+# a few hundred bytes of files expand to billions of statements. The limits
+# count what INCLUDE splices in (before it is copied), not the bytes on disk.
+MAX_INCLUDE_SPLICES = 5000
+MAX_INCLUDE_STATEMENTS = 200_000
+
 # Four times the editor's limit on the pipeline it is given: a library this big
 # is not a pipeline, and the editor serves a linked file's text as JSON.
 MAX_LINKED_FILE_BYTES = 2 * 1024 * 1024
@@ -67,6 +75,42 @@ MAX_LINKED_FILE_BYTES = 2 * 1024 * 1024
 # Imports and includes are followed recursively, so the chain length is bounded
 # well below Python's recursion limit rather than caught when it is hit.
 MAX_LINK_DEPTH = 100
+
+
+class IncludeBudget:
+    """What one program's INCLUDEs may expand to, and the files parsed so far.
+
+    The linker and the linter's own include expansion share it, so both stop at the same point.
+    """
+
+    def __init__(self) -> None:
+        self.parsed: Dict[str, Tuple[List[Any], int]] = {}   # file -> (statements, statement count)
+        self.splices = 0
+        self.statements = 0
+        self.exhausted = False
+
+    def statements_of(self, key: str, text: str) -> Tuple[List[Any], int]:
+        """The parsed statements of an included file (parsed once) and how many there are in all."""
+        cached = self.parsed.get(key)
+        if cached is None:
+            commands = parse(text, filename=key).commands
+            cached = self.parsed[key] = (commands, sum(1 for _ in walk_statements(commands)))
+        return cached
+
+    def charge(self, size: int, chain: Sequence[str]) -> Optional[str]:
+        """Count one splice of *size* statements; a message once a limit is passed, else ``None``."""
+        if self.exhausted:
+            return ""
+        self.splices += 1
+        self.statements += size
+        if self.splices <= MAX_INCLUDE_SPLICES and self.statements <= MAX_INCLUDE_STATEMENTS:
+            return None
+        self.exhausted = True
+        what = (f"{MAX_INCLUDE_SPLICES} INCLUDE expansions" if self.splices > MAX_INCLUDE_SPLICES
+                else f"{MAX_INCLUDE_STATEMENTS} included statements")
+        shown = " → ".join(Path(c).name for c in chain)
+        return (f"INCLUDE expands to more than {what} in one program (limit reached at {shown}); "
+                "put repeated work in a FUNC instead of including a file again and again")
 
 
 def oversize_message(path: Path) -> Optional[str]:
@@ -205,10 +249,12 @@ class Linker:
     """
 
     def __init__(self, registry=None, search_paths: Optional[Sequence[Path]] = None,
-                 guard=None):
+                 guard=None, ctx=None):
         self.registry = registry
+        self.ctx = ctx          # execution context; carries the cancel event the editor sets
         self.search_paths = [Path(p) for p in (search_paths or [])]
         self.guard = guard      # optional pixlang.commands.confine.PathGuard
+        self._includes = IncludeBudget()
 
     def link(self, path, raise_on_error: bool = True) -> LinkedProgram:
         """Compile *path* and everything it imports/includes into a program."""
@@ -232,6 +278,7 @@ class Linker:
         program = LinkedProgram(entry=key)
         self._diags = program.diagnostics
         self._unit_limit_reported = False
+        self._includes = IncludeBudget()
         entry = self._compile(pipeline, key, Path(path).resolve() if path else None,
                               splice_includes, source)
         program.units[key] = entry
@@ -352,8 +399,15 @@ class Linker:
                 text = self._read(target, stmt)
                 if text is None:
                     continue
-                sub = parse(text, filename=tkey)
-                spliced = self._splice(sub.commands, target, stack + [tkey], top_level, unit)
+                check_cancel(self.ctx)
+                commands, size = self._includes.statements_of(tkey, text)
+                over = self._includes.charge(size, stack + [tkey])
+                if over is not None:
+                    if over:
+                        self._error("LNK020", over, stmt)
+                    continue
+                # _splice rewrites nested bodies in place, and every copy keeps its own origin
+                spliced = self._splice(copy.deepcopy(commands), target, stack + [tkey], top_level, unit)
                 if not top_level:
                     for s in spliced:
                         if isinstance(s, (FuncDef, ImportStmt)):

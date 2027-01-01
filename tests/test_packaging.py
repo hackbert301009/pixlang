@@ -56,7 +56,7 @@ def test_installed_editor_serves_its_page_scripts_and_examples(wheel, tmp_path):
         "import sys\n"
         "site, work = sys.argv[1:]\n"
         "assert s.__file__.startswith(site), s.__file__\n"
-        "app = s.create_app(work, token='t')\n"
+        "app = s.create_app(work, token='t', require_launch_secret=False)\n"
         "c = app.test_client(); c.environ_base['HTTP_X_PIXLANG_TOKEN'] = 't'\n"
         "assert c.get('/').status_code == 200\n"
         "assert c.get('/static/vendor/cm6.js').status_code == 200\n"

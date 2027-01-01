@@ -476,6 +476,19 @@ instead. A read that finds nothing there is tried again in the workspace
 folder. The bundled examples read from the folder that holds `examples/`, and
 their output goes into the workspace.
 
+### Files the editor may write
+
+Inside the workspace the editor still refuses to write some files, because the
+tools around it run or trust them: a path with a component that starts with a
+dot (`.git`, `.vscode`, `.github`, `.env`; checked as written and after symbolic
+links), `pixlang.toml`, `CMakeLists.txt`, `requirements.txt`, and every type a
+command does not document. `SAVE`, `SAVE_EACH` and `HISTOGRAM_SAVE` write
+`.png .jpg .jpeg .bmp .tif .tiff .webp`; `SAVE_RAW` writes `.bin` and `.raw`;
+`EXPORT_C_ARRAY` writes `.h`, `.c` and `.txt`. Names compare in lower case. A
+plugin command declares its types with `register(..., paths={"path": "write"},
+extensions=(".csv",))`; without `extensions` it gets the picture types. The
+limits exist only in the editor: `pixlang run` writes wherever you tell it.
+
 ### Image geometry notes
 
 * `ROTATE 90` and `ROTATE 270` swap width and height in the default `crop`
@@ -642,6 +655,7 @@ including file, as before.
 | LNK017 | error    | more than 2000 files linked in one program |
 | LNK018 | error    | import or INCLUDE chain nested more than 100 files deep |
 | LNK019 | error    | a linked file (`IMPORT`, `INCLUDE`, the entry file) larger than 2 MiB |
+| LNK020 | error    | `INCLUDE` expands to more than 5000 inclusions or 200 000 statements in one program |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
@@ -822,8 +836,16 @@ error that names the limit:
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
 | Linked files | 2000, 200 imports per file, 2 MiB per file | `IMPORT`, `FROM`, `INCLUDE` (LNK016, LNK017, LNK019) |
+| Generated text | 1 GiB per file (twice the per-array byte limit; the editor may set less) | `EXPORT_C_ARRAY`: refused from the image size before anything is written; written in bands, cancellable |
+| Glob walk | 100 000 folders looked through, 1 000 000 matches, 2 separate `**` parts in a pattern (consecutive `**` count once); `**` does not enter linked folders | `LOAD_GLOB`, `pixlang batch` |
+| Include expansion | 5000 inclusions and 200 000 spliced statements per program, counted over the whole include tree (a file included ten times by ten files counts a hundred times) | `INCLUDE` when linking and linting (LNK020) |
 
 A value above a limit is an error, never silently clamped.
+
+`LOAD_GLOB` matches linked files but `**` does not descend into a linked folder, so a link that
+points back up (`img/up -> ..`) cannot make a pattern run forever; name the linked folder in the
+pattern (`img/up/*.png`) to read through it. Results are sorted as before and hidden names match only
+a pattern part that starts with a dot.
 
 ### Measuring time and memory
 
@@ -1401,6 +1423,12 @@ every image of a batch; it is loaded again when the file changes. No model is
 shipped with PixLang. `python scripts/make_demo_onnx.py models/demo_detector.onnx`
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
+
+A model may keep its weights in a separate file (ONNX external data). onnxruntime
+before 1.24.1 reads that file from any path the model names, so in the editor `INFER`
+refuses such a model while an older onnxruntime is installed (Python 3.9 and 3.10 cannot
+get 1.24.1); run it with `pixlang run`, use Python 3.11 or newer, or save the model with
+its weights inside. Models without external data are not affected.
 
 **A model is code, not data.** onnxruntime executes the graph, so run only
 models you trust. What PixLang bounds: the model path is confined to the

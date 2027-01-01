@@ -10,7 +10,7 @@ import functools
 import os
 import tempfile
 from pathlib import Path
-from typing import Optional, Union
+from typing import Iterable, Optional, Union
 
 import cv2
 import numpy as np
@@ -217,6 +217,27 @@ def write_bytes_atomic(path: Union[str, os.PathLike[str]], data: bytes) -> Path:
     try:
         with os.fdopen(handle, "wb") as out:
             out.write(data)
+        os.replace(temp_name, target)
+        done = True
+    finally:
+        if not done:
+            Path(temp_name).unlink(missing_ok=True)
+    return target
+
+
+def write_text_atomic(path: Union[str, os.PathLike[str]], chunks: Iterable[str]) -> Path:
+    """Write the text in *chunks* like :func:`write_bytes_atomic`, one chunk at a time.
+
+    *chunks* is consumed lazily, so a generator can produce a file far larger than memory and stop
+    (by raising) halfway: the temp file goes and the file at *path* stays as it was.
+    """
+    target = Path(path)
+    handle, temp_name = tempfile.mkstemp(dir=target.parent, prefix=".pixlang.", suffix=".tmp")
+    done = False
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            for chunk in chunks:
+                out.write(chunk)
         os.replace(temp_name, target)
         done = True
     finally:

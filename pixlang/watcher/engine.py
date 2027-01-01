@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 
 from pixlang._style import Style
+from pixlang.display import escape_controls
 from pixlang.executor.results import EXIT_PASS, Verdict
 from pixlang.parser import PixAssertionError, PixRuntimeError
 
@@ -149,7 +150,7 @@ class Watcher:
         """Block forever, re-running pipeline on file changes. Ctrl-C to stop."""
         st = self._style
         self._print(f"\n{st.cyan}{st.bold}  PixLang Watch Mode{st.reset}")
-        self._print(f"{st.dim}  Watching: {self.pipeline_path}{st.reset}")
+        self._print(f"{st.dim}  Watching: {escape_controls(str(self.pipeline_path))}{st.reset}")
         self._print(f"{st.dim}  Interval: {self.interval}s  —  Ctrl-C to stop{st.reset}\n")
 
         self._execute()
@@ -190,7 +191,7 @@ class Watcher:
         self._snapshot_mtimes()
 
         if not self.pipeline_path.exists():
-            self._print(f"  {st.red}✗  File not found: {self.pipeline_path}{st.reset}\n")
+            self._print(f"  {st.red}✗  File not found: {escape_controls(str(self.pipeline_path))}{st.reset}\n")
             return False
 
         source = self.pipeline_path.read_text(encoding="utf-8")
@@ -308,10 +309,10 @@ def format_syntax_error(e: BaseException, path: Optional[Path] = None) -> str:
     """``file:line:col: message`` using SyntaxError attributes when present."""
     if isinstance(e, RecursionError):
         where = f"{path}: " if path else ""
-        return f"{where}pipeline is nested too deeply (recursion limit reached)"
+        return escape_controls(f"{where}pipeline is nested too deeply (recursion limit reached)")
     filename = getattr(e, "filename", None) or (str(path) if path else None)
     lineno = getattr(e, "lineno", None)
     offset = getattr(e, "offset", None)
     msg = getattr(e, "msg", None) or str(e)
     loc = ":".join(str(x) for x in (filename, lineno, offset) if x)
-    return f"{loc}: {msg}" if loc else str(msg)
+    return escape_controls(f"{loc}: {msg}" if loc else str(msg))

@@ -45,6 +45,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, TextIO, Tuple
 
+from pixlang.display import escape_controls
+
 if TYPE_CHECKING:
     from pixlang.commands.registry import CommandRegistry
 
@@ -217,8 +219,8 @@ class PluginLoader:
         return self.stream if self.stream is not None else sys.stderr
 
     def _warn(self, manifest: PluginManifest) -> None:
-        print(f"pixlang: warning: plugin '{manifest.name}' ({manifest.source_path}) "
-              f"failed to load: {manifest.error}", file=self._out())
+        print(escape_controls(f"pixlang: warning: plugin '{manifest.name}' ({manifest.source_path}) "
+                              f"failed to load: {manifest.error}"), file=self._out())
 
     def _hint(self, path: Path, what: str) -> None:
         key = str(path.resolve())
@@ -227,8 +229,8 @@ class PluginLoader:
         if key in self._hinted:
             return
         self._hinted.add(key)
-        print(f"pixlang: hint: {what} '{path}' was not loaded (untrusted code); "
-              f"{TRUST_HINT}.", file=self._out())
+        print(escape_controls(f"pixlang: hint: {what} '{path}' was not loaded (untrusted code); "
+                              f"{TRUST_HINT}."), file=self._out())
 
     @property
     def skipped_keys(self) -> set:

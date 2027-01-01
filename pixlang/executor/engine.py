@@ -62,7 +62,7 @@ from pixlang.commands.registry import (
     translate_geometry,
 )
 from pixlang.commands.templates import TemplateError
-from pixlang.display import clip, short_repr
+from pixlang.display import clip, escape_controls, short_repr
 from pixlang.executor.interpolation import interpolate
 from pixlang.memory import Ref
 from pixlang.parser.ast_nodes import (
@@ -323,7 +323,7 @@ class Executor:
         if self._linker is None:
             from pixlang.linker import Linker
             paths = cfg.link_search_paths if cfg else []
-            self._linker = Linker(self.registry, paths, guard=self.path_guard)
+            self._linker = Linker(self.registry, paths, guard=self.path_guard, ctx=self.context)
         return self._linker
 
     def _check_defaults(self) -> None:
@@ -572,7 +572,7 @@ class Executor:
             ok = self._truth(self._eval(c), c)
             if self.verbose:
                 tick = "✓" if ok else "✗"
-                print(f"  {tick}  IF {_cond_text(c)}  → "
+                print(f"  {tick}  IF {escape_controls(_cond_text(c))}  → "
                       f"{'True — executing body' if ok else 'False'}")
             if ok:
                 self._exec_block(body)
@@ -780,7 +780,7 @@ class Executor:
                 args.append(default)     # an omitted optional path is still a path
             if index < len(args):
                 try:
-                    args[index] = guard.resolve(str(args[index]), mode)
+                    args[index] = guard.resolve(str(args[index]), mode, info.write_extensions)
                 except PathConfinementError as exc:
                     raise PathConfinementError(f"[{info.name}] {exc}") from None
         return args
@@ -940,7 +940,7 @@ class Executor:
         if problem:
             raise self._error(f"[INCLUDE] {problem}", stmt)
         if self.verbose:
-            print(f"  ⤵  INCLUDE {stmt.path}")
+            print(f"  ⤵  INCLUDE {escape_controls(str(stmt.path))}")
 
         sub = _parse(inc_path.read_text(encoding="utf-8"), filename=key)
         stmts = self._get_linker().extend(self.program, self._frame.unit, sub, key)
@@ -1053,7 +1053,7 @@ class Executor:
         if self.verbose:
             tick = "✓" if passed else "✗"
             got = f"  (actual={display_value(actual, operands)})" if actual is not None else ""
-            print(f"  {tick}  ASSERT {desc}{got}  {'OK' if passed else 'FAIL'}")
+            print(f"  {tick}  ASSERT {escape_controls(desc)}{got}  {'OK' if passed else 'FAIL'}")
 
         if not passed:
             message = self._interpolate(stmt.message, stmt)
@@ -1084,7 +1084,7 @@ class Executor:
         self._assign(stmt.name, value)
         self._record(Measurement(stmt.name, value, stmt.unit, stmt.line, stmt.file))
         if self.verbose:
-            print(f"  {'≡':2} MEASURE {stmt.name:<20} = {short_repr(value)} {stmt.unit}".rstrip())
+            print(f"  {'≡':2} MEASURE {stmt.name:<20} = {short_repr(value)} {escape_controls(stmt.unit)}".rstrip())
 
     def _do_check(self, stmt: CheckStmt) -> None:
         passed, operands, unusable = self._judge(stmt.cond, stmt)
@@ -1098,7 +1098,7 @@ class Executor:
         self._record(Check(text, passed, message, self._recorded_operands(operands),
                            stmt.line, stmt.file))
         if self.verbose:
-            print(f"  {'✓' if passed else '✗'}  CHECK {text}  {'OK' if passed else 'FAIL'}")
+            print(f"  {'✓' if passed else '✗'}  CHECK {escape_controls(text)}  {'OK' if passed else 'FAIL'}")
 
     def _do_verdict(self, stmt: VerdictStmt) -> None:
         if not stmt.reject:
@@ -1106,7 +1106,7 @@ class Executor:
         message = self._interpolate(stmt.message, stmt) or None
         self._record(Check("VERDICT FAIL", False, message, (), stmt.line, stmt.file))
         if self.verbose:
-            print(f"  ✗  VERDICT FAIL  {message or ''}".rstrip())
+            print(f"  ✗  VERDICT FAIL  {escape_controls(message or '')}".rstrip())
 
     def _do_roi(self, stmt: RoiBlock) -> None:
         """Execute body commands on a cropped region, then paste result back."""

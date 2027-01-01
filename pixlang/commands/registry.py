@@ -33,7 +33,7 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Seque
 import numpy as np
 
 from .binding import ArgumentError, ParamSlot, bind_arguments
-from .confine import PATH_MODES, PATH_PARAM_NAMES
+from .confine import DEFAULT_WRITE_EXTENSIONS, PATH_MODES, PATH_PARAM_NAMES
 from .frames import POSITION_PARAM_NAMES, ROTATION_MODES, Frame, Point, as_number, whole_pixels
 
 PRESERVES_GEOMETRY = "preserves"
@@ -114,6 +114,12 @@ class CommandInfo:
     points: Optional[Tuple[Point, ...]] = None   # image positions, see CommandRegistry.register
     choices: Dict[str, Tuple[str, ...]] = field(default_factory=dict)   # parameter -> accepted words
     rotation: Optional[str] = None   # how the command follows a rotated FRAME, see CommandRegistry.register
+    extensions: Optional[Tuple[str, ...]] = None   # file types a write path may have, see CommandRegistry.register
+
+    @property
+    def write_extensions(self) -> Tuple[str, ...]:
+        """The file types an embedded run may write with this command."""
+        return self.extensions if self.extensions is not None else DEFAULT_WRITE_EXTENSIONS
 
     def __repr__(self):
         return f"<CommandInfo {self.name!r} from={self.source!r}>"
@@ -347,12 +353,20 @@ class CommandRegistry:
                  buffers: Sequence[str] = (),
                  points: Optional[Sequence[Sequence[Optional[str]]]] = None,
                  choices: Optional[Mapping[str, Sequence[str]]] = None,
-                 rotation: Optional[str] = None):
+                 rotation: Optional[str] = None,
+                 extensions: Optional[Sequence[str]] = None):
         """Decorator factory — @registry.register('CMD', source='my_plugin')
 
         ``paths`` maps parameter names to how the command uses them
         (``read``, ``write``, ``glob`` or ``template``). Embedders that
         restrict file access rely on it.
+
+        ``extensions`` lists the file types (``(".bin", ".raw")``) a ``write`` or
+        ``template`` path of the command may name when an embedder such as the editor
+        confines the run; the default is the picture formats, so a command that writes
+        anything else must say so. The executor refuses other types there, because a file
+        the run plants (a script, ``pixlang.toml``) is run by the tools around the editor.
+        A developer's own ``pixlang run`` is not restricted.
 
         ``geometry`` says whether output pixels stay at the coordinates of the
         input pixels (``"preserves"``: filters, colour and depth changes,
@@ -392,6 +406,7 @@ class CommandRegistry:
         if geometry not in GEOMETRY_MODES:
             raise ValueError(f"[PixLang Registry] {name}: geometry must be one of "
                              f"{', '.join(GEOMETRY_MODES)}, got {geometry!r}")
+        written_ext = _check_extensions(name, extensions, paths or {})
         if rotation is not None and rotation not in ROTATION_MODES:
             raise ValueError(f"[PixLang Registry] {name}: rotation must be one of "
                              f"{', '.join(ROTATION_MODES)}, got {rotation!r}")
@@ -422,7 +437,7 @@ class CommandRegistry:
                 accepts_ctx=accepts_ctx, signature=sig,
                 category=cat, origin=origin, shadowed=existing, paths=declared,
                 geometry=geometry, defines=written, buffers=slots,
-                points=positions, choices=words, rotation=rotation,
+                points=positions, choices=words, rotation=rotation, extensions=written_ext,
             )
             return fn
         return decorator
@@ -594,6 +609,26 @@ def _check_paths(name: str, sig: Optional[inspect.Signature],
             raise ValueError(f"[PixLang Registry] {name}: variadic parameter '{pname}' "
                              "cannot be a path")
     return dict(paths)
+
+
+def _check_extensions(cmd: str, extensions: Optional[Sequence[str]],
+                      paths: Dict[str, str]) -> Optional[Tuple[str, ...]]:
+    if extensions is None:
+        return None
+    if isinstance(extensions, str):
+        raise ValueError(f"[PixLang Registry] {cmd}: extensions must be a sequence, "
+                         f"got the string {extensions!r}")
+    if not set(paths.values()) & {"write", "template"}:
+        raise ValueError(f"[PixLang Registry] {cmd}: extensions only apply to a command with a "
+                         "write or template path")
+    listed = tuple(extensions)
+    for ext in listed:
+        if not ext.startswith(".") or ext != ext.lower() or len(ext) < 2:
+            raise ValueError(f"[PixLang Registry] {cmd}: extension {ext!r} must be lower case "
+                             "and start with a dot, like '.png'")
+    if not listed:
+        raise ValueError(f"[PixLang Registry] {cmd}: extensions is empty")
+    return listed
 
 
 def _check_points(cmd: str, sig: Optional[inspect.Signature],
