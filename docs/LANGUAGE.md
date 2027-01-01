@@ -1415,6 +1415,12 @@ shipped with PixLang. `python scripts/make_demo_onnx.py models/demo_detector.onn
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
 
+A model may keep its weights in a separate file (ONNX external data). onnxruntime
+before 1.24.1 reads that file from any path the model names, so in the editor `INFER`
+refuses such a model while an older onnxruntime is installed (Python 3.9 and 3.10 cannot
+get 1.24.1); run it with `pixlang run`, use Python 3.11 or newer, or save the model with
+its weights inside. Models without external data are not affected.
+
 **A model is code, not data.** onnxruntime executes the graph, so run only
 models you trust. What PixLang bounds: the model path is confined to the
 workspace in the editor; a model whose *declared* output shape already needs
