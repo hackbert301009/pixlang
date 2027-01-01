@@ -623,8 +623,13 @@ class _Defs:
                 self.guards.pop(name, None)
 
 
-def _join(states: List[_Defs]) -> Optional[_Defs]:
-    """The state where several paths meet; ``None`` when none of them gets there."""
+def _join(states: List[_Defs], ambient: frozenset = frozenset()) -> Optional[_Defs]:
+    """The state where several paths meet; ``None`` when none of them gets there.
+
+    *ambient* are the conditions the join itself sits under. A path that did not write a name
+    says the write is not certain even under them, so only the conditions introduced inside
+    the join stay as guards for that name.
+    """
     if not states:
         return None
     some = set().union(*(s.some for s in states))
@@ -632,6 +637,8 @@ def _join(states: List[_Defs]) -> Optional[_Defs]:
     for name in some:
         under = [s.guards.get(name, frozenset()) for s in states if name in s.some]
         guards[name] = frozenset.intersection(*under)
+        if len(under) < len(states):
+            guards[name] -= ambient
     return _Defs(set.intersection(*(s.sure for s in states)), some, guards)
 
 
@@ -724,7 +731,7 @@ class _DefinitionFlow:
                 reaching.append(out)
         if not stmt.else_body and not decided:
             reaching.append(state)
-        return _join(reaching)
+        return _join(reaching, frozenset(self.under))
 
     def _carried(self, body: List[Any]) -> Set[str]:
         return _defs_in(body, self.registry)
@@ -755,7 +762,7 @@ class _DefinitionFlow:
             out.forget(own, state)
         if not _runs_at_least_once(stmt):
             leaving.append(state)
-        return _join(leaving)
+        return _join(leaving, frozenset(self.under))
 
     def _body_pass(self, stmt: Any, state: _Defs, own: Set[str]):
         start = state.copy()
