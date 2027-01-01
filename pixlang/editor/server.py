@@ -47,6 +47,7 @@ from pixlang.commands.confine import PathConfinementError, PathGuard, is_within,
 from pixlang.commands.registry import CommandInfo, CommandRegistry, split_param_docs
 from pixlang.executor.capture import CapturingExecutor
 from pixlang.executor.profile import Profiler
+from pixlang.linker import MAX_LINKED_FILE_BYTES, oversize_message
 from pixlang.linter import Linter
 from pixlang.parser import parse as pxl_parse
 from pixlang.parser.ast_nodes import (
@@ -627,6 +628,23 @@ class _StrictJsonProvider(DefaultJSONProvider):
         return super().dumps(_finite(obj), **kwargs)
 
 
+class TooLarge(ValueError):
+    """A file is larger than the editor serves."""
+
+
+def read_capped(path: Path) -> str:
+    """The text of *path*, or :class:`TooLarge` when it exceeds the linker's file limit.
+
+    The read itself stops one byte past the limit, so a file that grows between a size check
+    and the read cannot fill memory either.
+    """
+    with path.open("rb") as handle:
+        data = handle.read(MAX_LINKED_FILE_BYTES + 1)
+    if len(data) > MAX_LINKED_FILE_BYTES:
+        raise TooLarge(oversize_message(path) or f"'{path.name}' is too large")
+    return data.decode("utf-8")
+
+
 def _err(msg: str, status: int) -> Any:
     return jsonify({"error": msg}), status
 
@@ -1149,7 +1167,9 @@ def _add_file_routes(app: Flask, st: _EditorState) -> None:
         if p is None:
             return _err("File not found or outside the workspace", 404)
         try:
-            return jsonify({"path": ws.rel(p), "code": p.read_text(encoding="utf-8")})
+            return jsonify({"path": ws.rel(p), "code": read_capped(p)})
+        except TooLarge as exc:
+            return _err(f"Cannot open {exc}", 413)
         except (OSError, UnicodeDecodeError) as exc:
             return _err(f"Could not read file: {exc.__class__.__name__}", 400)
 
@@ -1185,7 +1205,11 @@ def _add_example_routes(app: Flask, st: _EditorState) -> None:
         examples = []
         for p in sorted(ex_dir.glob("*.pxl")):
             desc = ""
-            for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                text = read_capped(p)
+            except TooLarge:
+                text = ""       # the listing must not stall on a file the editor would not open
+            for line in text.splitlines():
                 stripped = line.strip()
                 if stripped.startswith("#"):
                     d = stripped.lstrip("#").strip().strip("─").strip()
@@ -1201,7 +1225,10 @@ def _add_example_routes(app: Flask, st: _EditorState) -> None:
         path = ex_dir / f"{safe}.pxl"
         if not path.is_file():
             return jsonify({"error": f"Example '{safe}' not found"}), 404
-        return jsonify({"code": path.read_text(encoding="utf-8"), "name": safe})
+        try:
+            return jsonify({"code": read_capped(path), "name": safe})
+        except TooLarge as exc:
+            return _err(f"Cannot open {exc}", 413)
 
 
 def _add_workspace_state_routes(app: Flask, st: _EditorState) -> None:
