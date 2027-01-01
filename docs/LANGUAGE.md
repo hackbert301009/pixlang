@@ -823,6 +823,7 @@ error that names the limit:
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
 | Linked files | 2000, 200 imports per file, 2 MiB per file | `IMPORT`, `FROM`, `INCLUDE` (LNK016, LNK017, LNK019) |
+| Generated text | 1 GiB per file (twice the per-array byte limit; the editor may set less) | `EXPORT_C_ARRAY`: refused from the image size before anything is written; written in bands, cancellable |
 | Glob walk | 100 000 folders looked through, 1 000 000 matches, 2 separate `**` parts in a pattern (consecutive `**` count once); `**` does not enter linked folders | `LOAD_GLOB`, `pixlang batch` |
 | Include expansion | 5000 inclusions and 200 000 spliced statements per program, counted over the whole include tree (a file included ten times by ten files counts a hundred times) | `INCLUDE` when linking and linting (LNK020) |
 

@@ -22,6 +22,7 @@ MIB = 1024 * 1024
 
 MAX_KERNEL_SIDE = 255
 MAX_ITERATIONS = 1000
+TEXT_FACTOR = 2         # a C header spends 4 to 6 characters per byte of pixels; twice the per-array limit leaves room for every format
 MAX_BLOBS = 10_000      # the per-blob Python loop costs ~10 us each and builds one dict or array per blob
 
 
@@ -30,6 +31,11 @@ class ArrayLimits:
     max_pixels: int = 64_000_000
     max_bytes: int = 512 * MIB
     max_total_bytes: int = 2048 * MIB      # every live buffer and temporary of the run together
+    max_text_bytes: Optional[int] = None   # a text file a command generates from an image; None: twice max_bytes
+
+    def export_limit(self) -> int:
+        """Largest generated text file, in bytes."""
+        return self.max_bytes * TEXT_FACTOR if self.max_text_bytes is None else self.max_text_bytes
 
 
 DEFAULT_LIMITS = ArrayLimits()
@@ -146,6 +152,15 @@ def check_elements(cmd: str, what: str, count: int, itemsize: int) -> None:
         raise CommandError(
             cmd, f"{what} would hold {int(count):,} values ({nbytes / MIB:,.0f} MiB), more than the "
                  f"limit of {limits.max_pixels:,} values / {limits.max_bytes // MIB} MiB per array")
+
+
+def check_text_output(cmd: str, what: str, nbytes: int) -> None:
+    """Raise when generated text of *nbytes* (*what* says what it is) would pass the output limit."""
+    limit = _current.get().export_limit()
+    if nbytes > limit:
+        raise CommandError(
+            cmd, f"{what} would be {_size_text(nbytes)} of text, more than the limit of "
+                 f"{_size_text(limit)}; use a smaller image, or SAVE_RAW for the bytes themselves")
 
 
 def check_image_file(cmd: str, path: str) -> None:
