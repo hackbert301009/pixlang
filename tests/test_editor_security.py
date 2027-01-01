@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
 
@@ -22,7 +23,7 @@ def ws(tmp_path):
 
 @pytest.fixture
 def app(ws):
-    a = create_app(ws, token=TOKEN, run_timeout=5.0)
+    a = create_app(ws, token=TOKEN, run_timeout=5.0, require_launch_secret=False)
     a.config["TESTING"] = True
     return a
 
@@ -161,3 +162,37 @@ class TestTimeout:
             time.sleep(0.5)
             d2 = c.post("/api/run", json={"code": ""}).get_json()
             assert d2["error"] is None
+
+
+class TestFileSizeCap:
+    def test_a_huge_pipeline_file_is_refused_before_it_is_read(self, client, ws, monkeypatch):
+        from pixlang.linker import MAX_LINKED_FILE_BYTES
+        (ws / "big.pxl").write_bytes(b"#" * (MAX_LINKED_FILE_BYTES + 1))
+        reads = []
+        real = Path.read_text
+        monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self) or real(self, *a, **k))
+        r = client.post("/api/files/read", json={"path": "big.pxl"})
+        assert r.status_code == 413
+        assert "MiB" in r.get_json()["error"] and "big.pxl" in r.get_json()["error"]
+        assert "#" * 100 not in r.get_data(as_text=True)
+        assert reads == []
+
+    def test_a_file_at_the_limit_is_served(self, client, ws):
+        from pixlang.linker import MAX_LINKED_FILE_BYTES
+        (ws / "edge.pxl").write_bytes(b"#" * MAX_LINKED_FILE_BYTES)
+        r = client.post("/api/files/read", json={"path": "edge.pxl"})
+        assert r.status_code == 200 and len(r.get_json()["code"]) == MAX_LINKED_FILE_BYTES
+
+    def test_examples_are_capped_too(self, ws, tmp_path):
+        from pixlang.linker import MAX_LINKED_FILE_BYTES
+        examples = tmp_path / "examples"
+        examples.mkdir()
+        (examples / "small.pxl").write_text("# small one\nLOAD \"a.png\"\n", encoding="utf-8")
+        (examples / "huge.pxl").write_bytes(b"# x\n" + b"#" * (MAX_LINKED_FILE_BYTES + 1))
+        app = create_app(ws, token=TOKEN, examples_dir=examples, require_launch_secret=False)
+        with app.test_client() as c:
+            c.environ_base["HTTP_X_PIXLANG_TOKEN"] = TOKEN
+            assert c.get("/api/examples/huge").status_code == 413
+            assert c.get("/api/examples/small").status_code == 200
+            listed = {e["name"]: e["description"] for e in c.get("/api/examples").get_json()["examples"]}
+        assert listed == {"huge": "", "small": "small one"}

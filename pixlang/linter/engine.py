@@ -58,6 +58,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.frames import Frame
 from pixlang.commands.functions import BUILTIN_FUNCTIONS
+from pixlang.display import escape_controls
 from pixlang.linker import IncludeBudget
 from pixlang.parser.ast_nodes import (
     AllocStmt,
@@ -119,7 +120,7 @@ class Diagnostic:
         loc  = f"line {self.line}  " if self.line else ""
         if self.file and self.line:
             loc = f"{Path(self.file).name}:{self.line}  "
-        return f"  {icon}  [{self.code}] {loc}{self.message}"
+        return escape_controls(f"  {icon}  [{self.code}] {loc}{self.message}")   # for a terminal; .message stays raw
 
 
 def _diag(code: str, sev: Severity, msg: str, node: Any = None) -> Diagnostic:
@@ -1030,7 +1031,8 @@ def rule_px011_unknown_commands(ctx, flat, registry):
                 diags.append(_diag(
                     "PX011", Severity.WARNING,
                     f"Unknown command '{cmd.name}'; it may come from {files}, which is not "
-                    f"trusted and was not loaded. Run with --trust-plugins or set "
+                    f"trusted or was switched off with --no-plugins, and was not loaded. "
+                    f"Run with --trust-plugins or set "
                     f"`[plugins] trust_local = true` in pixlang.toml to check it.", cmd))
                 continue
             pool = list(registry.list_commands()) + list(ctx.funcs)

@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Sequence
 
+from pixlang.display import escape_controls
+
 
 @dataclass(frozen=True)
 class SourceLoc:
@@ -74,17 +76,21 @@ def format_diagnostic(
     source: Optional[str] = None,
     notes: Sequence[str] = (),
 ) -> str:
-    """Render ``file:line:col: severity: message`` + source line + caret."""
-    out = [f"{format_loc(file, line, col)}: {severity}: {message}"]
+    """Render ``file:line:col: severity: message`` + source line + caret.
+
+    Every part comes from a file the user may not have written, and the result goes to a
+    terminal, so control characters are written out.
+    """
+    out = [escape_controls(f"{format_loc(file, line, col)}: {severity}: {message}")]
     text = source_line(file, line, source)
     if text is not None:
-        out.append(f"    {text}")
+        out.append(f"    {escape_controls(text)}")
         if col:
             # Keep tabs so the caret lines up with the echoed source line
-            pad = "".join("\t" if ch == "\t" else " " for ch in text[: col - 1])
+            pad = "".join("\t" if ch == "\t" else " " for ch in escape_controls(text[: col - 1]))
             out.append(f"    {pad}^")
     for note in notes:
-        out.append(f"  note: {note}")
+        out.append(escape_controls(f"  note: {note}"))
     return "\n".join(out)
 
 

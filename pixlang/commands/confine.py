@@ -11,7 +11,7 @@ import os
 import re
 import sys
 from pathlib import Path, PureWindowsPath
-from typing import Iterable, List, Optional, Union
+from typing import Iterable, List, Optional, Sequence, Union
 
 # Parameters with these names must be declared, whether or not the command is
 # a built-in: it is how a new INFER-style command cannot slip past the guard.
@@ -32,6 +32,15 @@ WINDOWS_DEVICE_NAMES = frozenset(
     | {f"{kind}{n}" for kind in ("COM", "LPT") for n in "123456789\u00b9\u00b2\u00b3"})
 
 _TEMPLATE_FIELD = re.compile(r"\{[^{}]*\}")
+
+# What an embedded run may write unless the command declares more (``extensions=`` on
+# ``register``): pictures only, so a plugin's new writer is safe before anyone thinks of it.
+DEFAULT_WRITE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp")
+
+# Files the tools around the editor run or trust even though their extension is one a command
+# may write (CMake executes CMakeLists.txt, pip installs what requirements.txt names)
+NEVER_WRITTEN_NAMES = frozenset({"cmakelists.txt", "requirements.txt", "constraints.txt",
+                                 "pixlang.toml"})
 
 
 class PathConfinementError(PermissionError):
@@ -146,19 +155,26 @@ class PathGuard:
         self.fallback_dir = Path(fallback_dir) if fallback_dir is not None else None
         self.area = area
 
-    def resolve(self, value: str, mode: str) -> str:
-        """The confined form of a declared path argument, ready for the command."""
+    def resolve(self, value: str, mode: str,
+                extensions: Sequence[str] = DEFAULT_WRITE_EXTENSIONS) -> str:
+        """The confined form of a declared path argument, ready for the command.
+
+        *extensions* are the file types the command may write; only write and template
+        paths use them.
+        """
         refuse_windows_path(value, self.read_roots + self.write_roots, template=mode == "template")
         if mode == "write":
-            return str(confine(value, self.write_roots, "write",
-                               base=self.write_base, area=self.area))
+            resolved = confine(value, self.write_roots, "write",
+                               base=self.write_base, area=self.area)
+            self._check_written(value, resolved, extensions)
+            return str(resolved)
         if mode == "read":
             return str(confine(self._read_start(value), self.read_roots, "read",
                                base=self.base_dir, area=self.area))
         if mode == "glob":
             return self._glob(value)
         if mode == "template":
-            self._template(value)
+            self._template(value, extensions)
             return value
         raise ValueError(f"unknown path mode {mode!r}")
 
@@ -191,9 +207,59 @@ class PathGuard:
         confine(os.path.dirname(full[:cut]) or ".", self.read_roots, "dir", area=self.area)
         return full
 
-    def _template(self, template: str) -> None:
+    def _check_written(self, value: str, resolved: Path, extensions: Sequence[str]) -> None:
+        """Refuse a write to a hidden folder or file, or to a type the command does not produce.
+
+        Both spellings are checked: the resolved target (a symlink named ``a.png`` that leads to
+        ``pixlang.toml``) and, for a relative path, the name as written (a symlinked folder
+        must not make ``.git`` look like ``g``). Names are compared in lower case because
+        Windows and macOS see ``PIXLANG.TOML`` as ``pixlang.toml``.
+        """
+        roots = [Path(r).resolve() for r in self.write_roots]
+        home = next((r for r in roots if resolved.is_relative_to(r)), None)
+        parts = list(resolved.relative_to(home).parts) if home is not None else [resolved.name]
+        written = Path(value)
+        if not written.is_absolute():
+            parts += [p for p in written.parts if p not in (".", "..")]
+        self._refuse_hidden(value, parts)
+        for name in {resolved.name, written.name}:
+            self._refuse_type(value, name, extensions)
+
+    def _refuse_hidden(self, value: str, parts: Sequence[str]) -> None:
+        for part in parts:
+            if part.startswith("."):
+                raise PathConfinementError(
+                    f"path {value!r} is refused in {self.area}: {part!r} starts with a dot, and "
+                    f"dot folders and files (.git, .vscode, .env) configure tools that run "
+                    f"code. Write to a visible name, or run the pipeline with `pixlang run`")
+
+    def _refuse_type(self, value: str, name: str, extensions: Sequence[str]) -> None:
+        lowered = name.lower()
+        suffix = os.path.splitext(lowered)[1]
+        if lowered in NEVER_WRITTEN_NAMES or suffix not in extensions:
+            raise PathConfinementError(
+                f"path {value!r} is refused in {self.area}: this command writes "
+                f"{', '.join(extensions)} files only, because other types (pixlang.toml, "
+                f"*.py, *.pxl, scripts, configuration) are run or trusted by the tools around "
+                f"the editor. Use one of those extensions, or run the pipeline with `pixlang run`")
+
+    def _template(self, template: str, extensions: Sequence[str]) -> None:
         literal = template.split("{", 1)[0]
         if ".." in Path(template).parts:
             raise PathConfinementError(f"path {template!r} is outside {self.area}")
+        self._check_template_name(template, extensions)
         if Path(literal).is_absolute():
             confine(os.path.dirname(literal), self.write_roots, "dir", area=self.area)
+
+    def _check_template_name(self, template: str, extensions: Sequence[str]) -> None:
+        """The literal parts of a template; what a field becomes is checked once it is rendered."""
+        marked = _TEMPLATE_FIELD.sub("\0", template)
+        parts = [p for p in re.split(r"[\\/]", marked) if p]
+        self._refuse_hidden(template, [p.replace("\0", "x") for p in parts
+                                       if p.startswith(".")])
+        last = parts[-1] if parts else ""
+        dot = last.rfind(".")
+        if dot >= 0 and "\0" not in last[dot:]:
+            self._refuse_type(template, last.replace("\0", "x"), extensions)
+        elif dot < 0 and "\0" not in last:
+            self._refuse_type(template, last, extensions)

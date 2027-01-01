@@ -32,7 +32,7 @@ The package holds only `extension.js`, `lib/`, `data/commands.json`, the grammar
 | `pixlang.path` | `pixlang` | The executable that lints. A bare name is looked up on `PATH`; use a full path for a virtual environment. Machine scope: a workspace cannot set it. |
 | `pixlang.lint.enabled` | `true` | Run `pixlang lint` on open and save. |
 
-When the executable cannot be found you get one message per session and linting stays off; everything else keeps working. Linting is also off in an untrusted workspace, because `pixlang lint` reads the project's `pixlang.toml`. The command **PixLang: Lint This File** runs it on demand. It reads the file from disk, so unsaved edits show up after a save.
+When the executable cannot be found you get one message per session and linting stays off; everything else keeps working. Linting is also off in an untrusted workspace, because `pixlang lint` reads the project's `pixlang.toml`. The extension never lets a plugin run: it always passes `--no-plugins`, so a command from a project's `*.plugins.py` shows up as a PX011 warning that names the file instead of being loaded. A bare `pixlang.path` is resolved against `PATH` only (on Windows the working directory is not searched, so a `pixlang.exe` next to a downloaded pipeline is ignored), and a report that is not the documented shape is ignored (at most 5000 findings are shown). The command **PixLang: Lint This File** runs it on demand. It reads the file from disk, so unsaved edits show up after a save.
 
 ## Colours
 

@@ -15,6 +15,7 @@ from conftest import launch_chromium, playwright_api
 pytest.importorskip("flask")
 sync_api = playwright_api()
 
+from helpers import launch_url_for  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 
 from pixlang.editor.server import create_app  # noqa: E402
@@ -47,7 +48,7 @@ def base_url(workspace):
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
+    yield launch_url_for(server, app)
     server.shutdown()
 
 

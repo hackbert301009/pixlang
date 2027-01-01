@@ -35,6 +35,9 @@ CATEGORIES.update({
 })
 
 SESSIONS_KEY = "_onnx_sessions"
+FIRST_SAFE_ORT = (1, 24, 1)          # first release that rejects external-data paths outside the model's folder
+EXTERNAL_DATA_KEY = b"location"      # the key of an initializer's external-data entry
+SCAN_CHUNK_BYTES = 1 << 20
 INSTALL_HINT = ("onnxruntime is not installed. Install it with 'pip install onnxruntime' "
                 "(from a source checkout: 'pip install -e \".[ml]\"')")
 ORT_LOG_ERRORS_ONLY = 3
@@ -129,6 +132,42 @@ def _import_onnxruntime():
     return onnxruntime, errors
 
 
+def _version_tuple(text: str) -> Tuple[int, ...]:
+    parts = []
+    for piece in text.split(".")[:3]:
+        digits = re.match(r"\d+", piece)
+        if digits is None:
+            break
+        parts.append(int(digits.group()))
+    return tuple(parts)
+
+
+def _refuse_external_data(ort, model: str, path: Path) -> None:
+    """Stop a model in the editor from naming a data file outside the workspace.
+
+    onnxruntime before 1.24.1 follows the ``location`` of an initializer's external data to
+    any path, so a model inside the workspace could feed a file from anywhere into a result
+    the pipeline then shows. A model can only do that when the file holds the key
+    ``location``, so the scan leaves every other model usable on an old onnxruntime.
+    """
+    if _version_tuple(ort.__version__) >= FIRST_SAFE_ORT:
+        return
+    with open(path, "rb") as handle:
+        tail = b""
+        while True:
+            chunk = handle.read(SCAN_CHUNK_BYTES)
+            if not chunk:
+                return
+            if EXTERNAL_DATA_KEY in tail + chunk:
+                break
+            tail = chunk[-len(EXTERNAL_DATA_KEY):]
+    raise CommandError(
+        "INFER", f"{model!r} refers to external data, and onnxruntime {ort.__version__} would read "
+                 f"it from any path; the editor needs onnxruntime "
+                 f"{'.'.join(map(str, FIRST_SAFE_ORT))} or newer for such a model (Python 3.11 "
+                 f"or newer) or a model that holds its weights itself. `pixlang run` still runs it")
+
+
 def _session(ctx: dict, model: str):
     ort, ort_errors = _import_onnxruntime()
     path = Path(model)
@@ -140,6 +179,8 @@ def _session(ctx: dict, model: str):
     cached = cache.get(key)
     if cached is not None and cached[0] == stamp:
         return cached[1], ort_errors
+    if ctx.get("path_guard") is not None:
+        _refuse_external_data(ort, model, path)
     options = ort.SessionOptions()
     options.log_severity_level = ORT_LOG_ERRORS_ONLY
     # Folding runs at load time, before any output shape can be checked; older

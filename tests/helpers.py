@@ -24,6 +24,15 @@ def pxl_path(path) -> str:
     return Path(path).as_posix()
 
 
+def launch_url_for(server, app) -> str:
+    """The address of a running werkzeug *server* with the editor's launch secret in its fragment.
+
+    The page answers 403 without it; the browser turns it into the session cookie and reloads.
+    """
+    secret = app.config["PIXLANG_LAUNCH_SECRET"]
+    return f"http://127.0.0.1:{server.server_port}/#launch={secret}"
+
+
 def bgr(h: int, w: int, seed: int = 0) -> np.ndarray:
     """Seeded random 3-channel uint8 image; the size is always explicit."""
     return np.random.default_rng(seed).integers(0, 256, (h, w, 3), dtype=np.uint8)

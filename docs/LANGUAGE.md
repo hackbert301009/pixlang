@@ -476,6 +476,19 @@ instead. A read that finds nothing there is tried again in the workspace
 folder. The bundled examples read from the folder that holds `examples/`, and
 their output goes into the workspace.
 
+### Files the editor may write
+
+Inside the workspace the editor still refuses to write some files, because the
+tools around it run or trust them: a path with a component that starts with a
+dot (`.git`, `.vscode`, `.github`, `.env`; checked as written and after symbolic
+links), `pixlang.toml`, `CMakeLists.txt`, `requirements.txt`, and every type a
+command does not document. `SAVE`, `SAVE_EACH` and `HISTOGRAM_SAVE` write
+`.png .jpg .jpeg .bmp .tif .tiff .webp`; `SAVE_RAW` writes `.bin` and `.raw`;
+`EXPORT_C_ARRAY` writes `.h`, `.c` and `.txt`. Names compare in lower case. A
+plugin command declares its types with `register(..., paths={"path": "write"},
+extensions=(".csv",))`; without `extensions` it gets the picture types. The
+limits exist only in the editor: `pixlang run` writes wherever you tell it.
+
 ### Image geometry notes
 
 * `ROTATE 90` and `ROTATE 270` swap width and height in the default `crop`
@@ -1410,6 +1423,12 @@ every image of a batch; it is loaded again when the file changes. No model is
 shipped with PixLang. `python scripts/make_demo_onnx.py models/demo_detector.onnx`
 writes a synthetic detector that returns the same person and dog whatever the
 image, for trying the commands; `examples/v05/detect.pxl` uses it.
+
+A model may keep its weights in a separate file (ONNX external data). onnxruntime
+before 1.24.1 reads that file from any path the model names, so in the editor `INFER`
+refuses such a model while an older onnxruntime is installed (Python 3.9 and 3.10 cannot
+get 1.24.1); run it with `pixlang run`, use Python 3.11 or newer, or save the model with
+its weights inside. Models without external data are not affected.
 
 **A model is code, not data.** onnxruntime executes the graph, so run only
 models you trust. What PixLang bounds: the model path is confined to the

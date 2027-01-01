@@ -61,10 +61,19 @@ def test_lint_still_reports_an_unknown_command_without_a_plugin(project):
     assert r.returncode == 1 and "Unknown command 'CUSTOM_CMD'" in r.stdout
 
 
-def test_lint_no_plugins_ignores_the_plugin_file(project):
+def test_lint_no_plugins_never_runs_the_plugin_file_and_says_so(project):
     (project / "pixlang.toml").write_text("[plugins]\ntrust_local = true\n")
+    (project / "p.plugins.py").write_text("open('RAN', 'w').close()\n" + PLUGIN)
     r = cli("lint", "p.pxl", "--no-plugins", cwd=project)
-    assert r.returncode == 1 and "PX011" in r.stdout
+    assert not (project / "RAN").exists()
+    assert "PX011" in r.stdout and "CUSTOM_CMD" in r.stdout and "p.plugins.py" in r.stdout
+    assert "--no-plugins" in r.stdout and "was not loaded" in r.stdout
+
+
+def test_lint_no_plugins_still_calls_a_missing_command_unknown_without_a_plugin_file(project):
+    (project / "p.plugins.py").unlink()
+    r = cli("lint", "p.pxl", "--no-plugins", cwd=project)
+    assert r.returncode == 1 and "Unknown command 'CUSTOM_CMD'" in r.stdout
 
 
 def test_plugins_lists_the_local_plugin_of_a_pipeline(project):

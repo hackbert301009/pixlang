@@ -177,7 +177,7 @@ def _expand_input(spec: str, source: str, index: int, base: Optional[Path]) -> s
 
 def write_atomic(target: str, text: str, guard: Optional[PathGuard] = None) -> Path:
     """Write *text* so a reader never sees half a file: temp file, then rename."""
-    path = Path(guard.resolve(target, "write")) if guard is not None else Path(target)
+    path = Path(guard.resolve(target, "write", REPORT_EXTENSIONS)) if guard is not None else Path(target)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     done = False
@@ -294,3 +294,4 @@ def _render_text(reports: Sequence[RunReport], as_list: bool) -> str:
 
 
 _RENDERERS = {".json": _render_json, ".csv": _render_csv, ".txt": _render_text}
+REPORT_EXTENSIONS = tuple(_RENDERERS)

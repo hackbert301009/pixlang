@@ -8,6 +8,8 @@ const { execFile } = require("node:child_process");
 
 const data = require("./data/commands.json");
 const { createLanguage, diagnosticsFromReport } = require("./lib/language");
+const { resolveExecutable } = require("./lib/executable");
+const { lintArguments, validateReport } = require("./lib/report");
 
 const LANGUAGE_ID = "pixlang";
 const LINT_TIMEOUT_MS = 30_000;
@@ -86,8 +88,8 @@ function activate(context) {
     return { executable: config.get("path") || "pixlang", enabled: config.get("lint.enabled") !== false };
   }
 
-  function showReport(document, report) {
-    const found = diagnosticsFromReport(report, documentLines(document)).map((d) => {
+  function showReport(document, findings) {
+    const found = diagnosticsFromReport({ diagnostics: findings }, documentLines(document)).map((d) => {
       const diagnostic = new vscode.Diagnostic(new vscode.Range(d.line, d.start, d.line, d.end), d.message, SEVERITIES[d.severity]);
       diagnostic.code = d.code;
       diagnostic.source = "pixlang";
@@ -105,16 +107,18 @@ function activate(context) {
   }
 
   function lint(document) {
-    const { executable, enabled } = settings();
+    const { executable: configured, enabled } = settings();
     if (document.languageId !== LANGUAGE_ID || document.uri.scheme !== "file") return;
     if (!enabled || !vscode.workspace.isTrusted || executableMissing) return;
+    const executable = resolveExecutable(configured, process.env, process.platform);
+    if (executable === null) return reportMissing(configured);
     const stamp = (latest.get(document.uri.toString()) || 0) + 1;
     latest.set(document.uri.toString(), stamp);
-    execFile(executable, ["lint", document.uri.fsPath, "--format", "json"], {
+    execFile(executable, lintArguments(document.uri.fsPath), {
       cwd: path.dirname(document.uri.fsPath), timeout: LINT_TIMEOUT_MS, maxBuffer: LINT_OUTPUT_LIMIT, windowsHide: true,
     }, (error, stdout, stderr) => {
       if (latest.get(document.uri.toString()) !== stamp) return;
-      if (error && error.code === "ENOENT") return reportMissing(executable);
+      if (error && error.code === "ENOENT") return reportMissing(configured);
       let report;
       try {
         report = JSON.parse(stdout);
@@ -122,7 +126,12 @@ function activate(context) {
         output.appendLine(`pixlang lint ${document.uri.fsPath} gave no report: ${(stderr || String(error || parseError)).trim()}`);
         return;
       }
-      showReport(document, report);
+      const findings = validateReport(report);
+      if (findings === null) {
+        output.appendLine(`pixlang lint ${document.uri.fsPath} gave a report of an unexpected shape; ignored`);
+        return;
+      }
+      showReport(document, findings);
     });
   }
 

@@ -443,12 +443,12 @@ pixlang/
 
 ```bash
 pip install -e ".[editor]"       # once, from the checkout (installs flask)
-pixlang editor                      # http://localhost:7478/
+pixlang editor                      # prints http://localhost:7478/#launch=<code>; open that address
 pixlang editor --workspace ./proj   # confine file access to a directory
 pixlang editor --timeout 60 --no-plugins
 ```
 
-- **Workspace:** the editor can read, write and run files anywhere below the workspace, so start it in a project folder. It warns on stderr when the workspace is your home directory or `/`. The `/api/workspace/save` and `/load` endpoints keep one JSON file, `~/.pixlang_editor_workspace.json`, shared by every workspace and editor instance (the bundled page does not use them).
+- **Workspace:** a pipeline run in the editor can read any file below the workspace (and the bundled examples) and run `.pxl` files and plugins from there, so start it in a project folder and open only pipelines you trust. What a run may *write* is narrower: no path with a component that starts with a dot (`.git`, `.vscode`, `.env`), and only the types the command documents (`SAVE` pictures, `SAVE_RAW` `.bin`/`.raw`, `EXPORT_C_ARRAY` `.h`/`.c`/`.txt`), never `pixlang.toml`, scripts, configuration or other `.pxl` files; a `.pxl` is saved only through the editor's own save. `pixlang run` on the command line has no such limits. It warns on stderr when the workspace is your home directory or `/`. The `/api/workspace/save` and `/load` endpoints keep one JSON file, `~/.pixlang_editor_workspace.json`, shared by every workspace and editor instance (the bundled page does not use them).
 - **Editor:** syntax highlighting, autocomplete (commands with argument snippets, keywords, `$variables` including those commands write such as `$cal_n`, buffers, `FUNC` names), hover docs for commands and for every argument (type, default, unit, choices), signature help while typing a call, live lint markers and search (CodeMirror 6).
 - **Running:** `Ctrl/Cmd+Enter` or *Auto* re-run. The preview supports zoom/pan, a before/after compare slider and a strip of every `CHECKPOINT`/buffer.
 - **Feedback:** Problems panel (lint + runtime errors with line/col, click to jump), Output and per-command Timing.
@@ -457,8 +457,8 @@ pixlang editor --timeout 60 --no-plugins
 - **Files:** open/save `.pxl` files in the workspace (`Ctrl/Cmd+S`), bundled examples (the `.pxl` files directly in `examples/`; the ones in `examples/v05/` open from the workspace), `Ctrl/Cmd+K` command palette, dark and light theme.
 
 Relative `LOAD`/`SAVE`/`INCLUDE` paths resolve against the opened file's folder. `pixlang run` differs: file arguments such as `LOAD` and `SAVE` start in the current directory, `INCLUDE` and `LOAD_GLOB` in the pipeline's folder ([details](docs/LANGUAGE.md#where-relative-paths-point)).
-The server listens on 127.0.0.1 only; API calls need a per-session token, foreign origins are rejected,
-file access is confined to the workspace and runs time out. Front-end dependencies are vendored —
+The server listens on 127.0.0.1 only, but every local user can connect to that address, so the page (which carries the API token) is served only to a browser that presents the launch code in the address `pixlang editor` prints (`http://localhost:7478/#launch=...`). The code sits in the fragment, which the browser never sends in a request, so it stays out of logs and `Referer`; the page trades it once for an HttpOnly, SameSite=Strict session cookie and removes it from the address bar. Opening `http://localhost:7478/` by hand, or after a restart with the old address, shows a locked page that says so. API calls need the per-session token, foreign origins are rejected,
+file access is confined to the workspace and runs time out. The address appears in your terminal and in the argument list of the browser launcher for a moment, so on a shared machine start the editor with `--no-browser` and paste the address yourself. Front-end dependencies are vendored —
 to rebuild them see `pixlang/editor/static/vendor/BUILD.md`.
 
 ---
