@@ -1193,6 +1193,11 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   `det_best_conf`, `det_best_x`, `det_best_y`, `det_best_w` and `det_best_h` are
   NaN and `det_best_label` is `""` (a string has no NaN), so a `CHECK` on a box
   fails and `$det_count` tells the pipeline why.
+  A NaN or infinite value for a float parameter of any command (`ROTATE $cal_dist`,
+  `GAMMA`, `THRESHOLD`, `CALIPER` sigma and threshold, ...) is an error that names
+  the command and the parameter, as integer parameters always were; it used to
+  flow into the filter and blank the image with a PASS. Test `$cal_n` or
+  `$tpl_found` first.
 * **Calibration.** `CALIBRATE` / `CALIBRATE_FROM` define `mm_per_px` and
   `px_per_mm`. A command that measures a length (`CALIPER`) also writes a
   `..._mm` variable while `mm_per_px` is defined; blob analysis writes

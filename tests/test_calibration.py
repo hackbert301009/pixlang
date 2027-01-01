@@ -27,9 +27,15 @@ def test_calibrate_does_not_need_an_image_and_passes_it_through():
     assert out is img
 
 
-@pytest.mark.parametrize("bad", [0, -0.1, math.inf, math.nan])
-def test_calibrate_rejects_non_positive_or_non_finite_scales(bad):
+@pytest.mark.parametrize("bad", [0, -0.1])
+def test_calibrate_rejects_non_positive_scales(bad):
     with pytest.raises(ValueError, match=r"\[CALIBRATE\] mm_per_px must be > 0"):
+        invoke("CALIBRATE", bad)
+
+
+@pytest.mark.parametrize("bad", [math.inf, math.nan])
+def test_calibrate_rejects_non_finite_scales(bad):
+    with pytest.raises(TypeError, match=r"\[CALIBRATE\] parameter 'mm_per_px'.*finite"):
         invoke("CALIBRATE", bad)
 
 
