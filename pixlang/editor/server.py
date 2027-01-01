@@ -642,7 +642,8 @@ def read_capped(path: Path) -> str:
         data = handle.read(MAX_LINKED_FILE_BYTES + 1)
     if len(data) > MAX_LINKED_FILE_BYTES:
         raise TooLarge(oversize_message(path) or f"'{path.name}' is too large")
-    return data.decode("utf-8")
+    # The editor's line endings are LF whatever the file holds: the page and `read_text` always were.
+    return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _err(msg: str, status: int) -> Any:

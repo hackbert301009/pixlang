@@ -129,6 +129,11 @@ class TestFiles:
         d = client.post("/api/files/read", json={"path": "a/b.pxl"}).get_json()
         assert d["code"] == "GRAYSCALE\n"
 
+    def test_a_file_with_windows_line_endings_is_read_with_lf(self, client, ws):
+        (Path(ws) / "crlf.pxl").write_bytes(b"A\r\nB\rC\n")
+        d = client.post("/api/files/read", json={"path": "crlf.pxl"}).get_json()
+        assert d["code"] == "A\nB\nC\n"
+
     def test_create_refuses_overwrite(self, client):
         client.post("/api/files/save", json={"path": "x.pxl", "code": "A"})
         r = client.post("/api/files/save", json={"path": "x.pxl", "code": "B", "create": True})
