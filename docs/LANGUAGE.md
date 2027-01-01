@@ -1175,10 +1175,20 @@ editor's autocomplete know `$cal_n` after `CALIPER` and not before.
   `FIND_TEMPLATE` reports `tpl_found = 0` and NaN positions. Every ordinary
   comparison with NaN is false, but `!=` and `not (a > 6)` would be true, so a
   `CHECK` or `ASSERT` whose evaluated operands include a NaN always fails with
-  `operand is not a number: cal_dist_mm (no edge pair was found)`. `MEASURE`
-  of a NaN records it (JSON `null`, CSV empty cell, `NaN` on the console with a
-  warning marker) and does not change the verdict by itself; `IF` with a NaN
-  is simply false. `FRAME` with a NaN origin is an error that names the
+  `operand is not a number: cal_dist_mm (no edge pair was found)`. That holds
+  wherever the NaN sits: a variable, a buffer element, a function result or an
+  arithmetic result, inside `not`, `and`, `or`, nested or chained comparisons.
+  An operand that short-circuiting does not evaluate (`true or $m > 1`) is not
+  looked at. `MEASURE` of a NaN records it (JSON `null`, CSV empty cell, `NaN`
+  on the console with a warning marker) and does not change the verdict by
+  itself. `IF`, `ELIF` and `WHILE` follow the same rule with the opposite
+  outcome: a condition whose evaluated operands include a NaN is false for
+  every operator, so `IF $m != 1`, `IF not ($m > 1)` and `IF $m` do not run
+  their branch and `WHILE $m != 1` does not loop; test `$cal_n` or
+  `$tpl_found` to branch on a missing result. What a called `FUNC` reads inside
+  its own body does not count, only the values it returns. Only scalar NaN
+  counts; a buffer that holds NaN compares element by element as before.
+  `FRAME` with a NaN origin is an error that names the
   variable. `DETECTIONS_TO_VARS` follows the same rule: with nothing detected
   `det_best_conf`, `det_best_x`, `det_best_y`, `det_best_w` and `det_best_h` are
   NaN and `det_best_label` is `""` (a string has no NaN), so a `CHECK` on a box

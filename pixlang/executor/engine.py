@@ -569,7 +569,7 @@ class Executor:
                           right=stmt.cmp_value, line=stmt.line, col=stmt.col, file=stmt.file)
         branches = [(cond, stmt.body)] + [(c.cond, c.body) for c in stmt.elifs]
         for c, body in branches:
-            ok = self._truth(self._eval(c), c)
+            ok = self._holds(c)
             if self.verbose:
                 tick = "✓" if ok else "✗"
                 print(f"  {tick}  IF {_cond_text(c)}  → "
@@ -617,7 +617,7 @@ class Executor:
         cap = self.max_loop_iterations or self.DEFAULT_MAX_LOOP_ITERATIONS
         n = 0
         with self._loop_scope():
-            while self._truth(self._eval(stmt.cond), stmt.cond):
+            while self._holds(stmt.cond):
                 n += 1
                 if n > cap:
                     raise self._error(
@@ -868,12 +868,15 @@ class Executor:
         saved_image = self.image
         self._frames.append(frame)
         result = None
+        # what the body reads is its own business; the caller's condition is judged on the returned value
+        caller_reads, self._nan_reads = self._nan_reads, None
         try:
             self._exec_block(fn.body)
         except _ReturnSignal as ret:
             result = ret.value
         finally:
             self._frames.pop()
+            self._nan_reads = caller_reads
         if fn.is_command:
             if result is not None:
                 self.image = self._as_image(result, node)
@@ -983,7 +986,8 @@ class Executor:
         so a report can show the actual value next to its limits. The third
         item says why the condition cannot be trusted when a NaN took part:
         `!=` and `not (a > 6)` are true for NaN, so such a condition fails
-        whatever it evaluates to.
+        whatever it evaluates to. The NaN is noted where a value is compared or
+        tested, so it is seen however deep in `not` / `and` / `or` it sits.
         """
         outer, self._nan_reads = self._nan_reads, []
         try:
@@ -991,12 +995,22 @@ class Executor:
         finally:
             reads, self._nan_reads = self._nan_reads, outer
         names = list(dict.fromkeys(reads))
-        for value, operand in zip(operands, nodes):
-            if _is_nan(value) and not isinstance(operand, (VarRef, BareIdent)):
-                names.append(expr_source(operand))
         if not names:
             return passed, operands, None
         return False, operands, self._not_a_number(dict.fromkeys(names))
+
+    def _holds(self, cond: Any) -> bool:
+        """Truth of an IF / ELIF / WHILE condition; false whenever a NaN took part.
+
+        The same rule CHECK applies, so that `IF $m != 1` and `IF not ($m > 1)`
+        do not run for a measurement that is missing.
+        """
+        outer, self._nan_reads = self._nan_reads, []
+        try:
+            value = self._truth(self._eval(cond), cond)
+        finally:
+            reads, self._nan_reads = self._nan_reads, outer
+        return value and not reads
 
     def _not_a_number(self, names: Iterable[str]) -> str:
         reasons = self.context.get("missing_reasons", {})
@@ -1007,10 +1021,14 @@ class Executor:
         if isinstance(cond, Binary) and cond.op in memory._COMPARE:
             left = self._eval(cond.left)
             right = self._eval(cond.right)
+            self._note_nan_value(left, cond.left)
+            self._note_nan_value(right, cond.right)
             return (self._truth(memory.compare(cond.op, left, right), cond), [left, right],
                     [cond.left, cond.right])
         if isinstance(cond, Chain):
             values = [self._plain(self._eval(o), allow_ref=True) for o in cond.operands]
+            for value, operand in zip(values, cond.operands):
+                self._note_nan_value(value, operand)
             for op, a, b in zip(cond.ops, values, values[1:]):
                 try:
                     result = memory.compare(op, a, b)
@@ -1447,6 +1465,11 @@ class Executor:
         if self._nan_reads is not None and _is_nan(value):
             self._nan_reads.append(name)
 
+    def _note_nan_value(self, value: Any, node: Any) -> None:
+        """Note a NaN operand that is computed; a variable was noted when it was read."""
+        if not isinstance(node, (VarRef, BareIdent)):
+            self._note_nan(expr_source(node), value)
+
     def _ev_bare(self, node: BareIdent) -> Any:
         name = node.name
         found, value = self._lookup(name)
@@ -1515,6 +1538,9 @@ class Executor:
             right = self._plain(self._eval(node.right), allow_ref=op in ("==", "!="))
         finally:
             self._pending.pop()
+        if op in memory._COMPARE:
+            self._note_nan_value(left, node.left)
+            self._note_nan_value(right, node.right)
         try:
             if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
                 count, itemsize = memory.binop_size(op, left, right)
@@ -1525,9 +1551,11 @@ class Executor:
 
     def _ev_chain(self, node: Chain) -> Any:
         left = self._plain(self._eval(node.operands[0]), allow_ref=True)
+        self._note_nan_value(left, node.operands[0])
         result = True
         for op, operand in zip(node.ops, node.operands[1:]):
             right = self._plain(self._eval(operand), allow_ref=True)
+            self._note_nan_value(right, operand)
             try:
                 result = memory.binop(op, left, right)
             except (TypeError, ValueError) as exc:
@@ -1629,6 +1657,7 @@ class Executor:
         return value
 
     def _truth(self, value: Any, node: Any) -> bool:
+        self._note_nan_value(value, node)
         try:
             return memory.truth(value)
         except TypeError as exc:
