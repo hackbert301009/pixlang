@@ -1237,11 +1237,42 @@ middle of the region across the scan, and are NaN when the edge is missing. In a
 rotated `FRAME` (section 4) the region and its axes turn with the frame and
 `cal_pos` is the coordinate along the turned scan axis (negative for `angle=180`
 or 90, where the axis runs against the image's); the two points are what to
-draw or chain, and `cal_dist` what to check. On synthetic bars the width in a rotated frame is within 0.03
-px at random angles, 0.08 px worst case (45 degrees), also with noise of 2 and 5
-gray levels. On clean synthetic edges
-the error is below 0.02 px; with Gaussian noise of 2 and 5 gray levels it
-stays below 0.01 and 0.03 px.
+draw or chain, and `cal_dist` what to check.
+
+*Accuracy, measured* on synthetic bars drawn with 64 x 64 supersampling (16-bit,
+so rounding does not enter), 50 px long, background 40 and bar 200, a bar width
+of 30 px plus a random fraction, a random sub-pixel origin (`FRAME cx cy
+angle=a` with the bar's true centre), `direction=v`, `sigma=1`, `threshold=10`,
+24 bars per angle. The error is `cal_dist` minus the true width:
+
+| angle of the frame | mean | worst |
+|---|---|---|
+| 0 | -0.002 px | 0.012 px |
+| 90, 180, 270 | -0.035 px | 0.10 px |
+| 17, 30, 45, 123.4 | -0.02 px | 0.06 px |
+
+So a measurement is good to about 0.01 px without a frame and to about 0.1 px
+in a rotated one; at exact quarter turns with a fractional origin the width
+reads about 0.03 px too small on average, a bias that repeats and is not noise. Do not read more digits of
+`cal_dist` than the bias allows, and calibrate on a gauge measured the same
+way when an absolute error below 0.1 px matters.
+
+*Narrow bars are read too wide*, because the smoothing merges the two edge
+peaks and pushes them apart. Measured with `threshold=2`, no frame, 12 bars:
+
+| bar width | error, `sigma=1` | error, `sigma=2` |
+|---|---|---|
+| 2 px | +0.94 px | +2.50 px |
+| 3 px | +0.33 px | +1.68 px |
+| 4 px | +0.06 px | +1.05 px |
+| 6 px | 0.00 px | +0.24 px |
+| 8 px | 0.00 px | +0.01 px |
+| 12 px and wider | 0.00 px | 0.00 px |
+
+As a rule of thumb keep the bar at least `4 * sigma` pixels wide (8 px for
+`sigma=2`) for an error below 0.1 px, or lower `sigma`; a narrower bar reads wider than it is. The numbers
+were made on a fixed seed with a synthetic edge of contrast 160; real edges add
+blur and noise of their own, so check a known part.
 
 **FIT_RECT** and **FIT_CIRCLE** use the largest 8-connected blob of nonzero
 pixels of a binary mask, exactly like `BLOBS`: a gray image (more than one
@@ -1249,7 +1280,8 @@ non-zero level) is an error that points at `THRESHOLD` / `THRESHOLD_OTSU`
 (after a `ROTATE` threshold again, interpolation makes gray edges).
 `rect_angle` is the direction of the long side; for
 a square (sides within 0.5 px) it is folded into (-45, 45], the smallest
-rotation that levels it. The circle radius is that of the pixel edge.
+rotation that levels it. The circle radius is that of the pixel edge. An outline
+that lies on a line (a blob one pixel wide) is an error, not a circle.
 
 `FIT_RECT` encloses the staircase of a tilted edge, so a tilted bar comes out
 wider than it is: a 200 x 40.25 px bar (drawn eight times larger and averaged
