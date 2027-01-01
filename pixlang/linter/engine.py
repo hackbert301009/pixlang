@@ -1024,7 +1024,8 @@ def rule_px011_unknown_commands(ctx, flat, registry):
                 diags.append(_diag(
                     "PX011", Severity.WARNING,
                     f"Unknown command '{cmd.name}'; it may come from {files}, which is not "
-                    f"trusted and was not loaded. Run with --trust-plugins or set "
+                    f"trusted or was switched off with --no-plugins, and was not loaded. "
+                    f"Run with --trust-plugins or set "
                     f"`[plugins] trust_local = true` in pixlang.toml to check it.", cmd))
                 continue
             pool = list(registry.list_commands()) + list(ctx.funcs)

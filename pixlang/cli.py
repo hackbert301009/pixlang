@@ -578,8 +578,13 @@ def _cmd_lint(args):
         loader.load_entrypoints()
         loader.load_local(path)
         loader.load_directory()
-    linter   = Linter(registry, config_vars=variables,
-                      untrusted_plugins=loader.skipped if loader is not None else ())
+    unloaded = loader.skipped if loader is not None else ()
+    if args.no_plugins:
+        # a plugin file that --no-plugins keeps out is the likely home of an unknown command
+        from pixlang.plugins import local_plugin_path
+        candidate = local_plugin_path(path)
+        unloaded = [candidate] if candidate.exists() else ()
+    linter   = Linter(registry, config_vars=variables, untrusted_plugins=unloaded)
     diags    = linter.lint(pipeline, path=path)
 
     if as_json:
