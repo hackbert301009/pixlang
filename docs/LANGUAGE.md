@@ -823,9 +823,15 @@ error that names the limit:
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
 | Linked files | 2000, 200 imports per file, 2 MiB per file | `IMPORT`, `FROM`, `INCLUDE` (LNK016, LNK017, LNK019) |
+| Glob walk | 100 000 folders looked through, 1 000 000 matches, 2 separate `**` parts in a pattern (consecutive `**` count once); `**` does not enter linked folders | `LOAD_GLOB`, `pixlang batch` |
 | Include expansion | 5000 inclusions and 200 000 spliced statements per program, counted over the whole include tree (a file included ten times by ten files counts a hundred times) | `INCLUDE` when linking and linting (LNK020) |
 
 A value above a limit is an error, never silently clamped.
+
+`LOAD_GLOB` matches linked files but `**` does not descend into a linked folder, so a link that
+points back up (`img/up -> ..`) cannot make a pattern run forever; name the linked folder in the
+pattern (`img/up/*.png`) to read through it. Results are sorted as before and hidden names match only
+a pattern part that starts with a dot.
 
 ### Measuring time and memory
 
