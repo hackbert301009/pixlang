@@ -335,7 +335,7 @@ def rule_px022_func_reads_global_set_later(ctx, flat, registry):
     reported: Set[tuple] = set()
     body = ctx.main_body
     for i, stmt in enumerate(body):
-        later = _defs_in(body[i + 1:], registry)
+        later = _defs_in(body[i:], registry)        # the call runs before its own statement writes
         straight = not any(True for _ in iter_child_bodies(stmt))
         for call in _calls_in(stmt, ctx) if straight else []:
             fname = _call_name(call)
