@@ -1249,6 +1249,33 @@ def _constant_number(arg: Any) -> Optional[float]:
     return None
 
 
+def _constant_truth(node: Any) -> Optional[bool]:
+    """Whether a condition made only of literals is true or false; ``None`` when it is not constant."""
+    from pixlang import memory
+
+    def value(n: Any) -> Any:
+        if isinstance(n, Literal):
+            return n.value
+        if isinstance(n, Unary) and n.op in ("-", "+", "~", "not"):
+            return memory.unary(n.op, value(n.operand)) if n.op != "not" else not memory.truth(value(n.operand))
+        if isinstance(n, Binary):
+            left = value(n.left)
+            if n.op == "and":
+                return value(n.right) if memory.truth(left) else left
+            if n.op == "or":
+                return left if memory.truth(left) else value(n.right)
+            return memory.binop(n.op, left, value(n.right))
+        if isinstance(n, Chain):
+            operands = [value(o) for o in n.operands]
+            return all(memory.compare(op, a, b) for op, a, b in zip(n.ops, operands, operands[1:]))
+        raise LookupError("not constant")
+
+    try:
+        return bool(memory.truth(value(node)))
+    except (LookupError, TypeError, ValueError, ZeroDivisionError, OverflowError):
+        return None
+
+
 def _variables_read(stmts: Iterable[Any]) -> Set[str]:
     names: Set[str] = set()
     for stmt in stmts:
@@ -1427,8 +1454,8 @@ def rule_px020_endless_while(ctx, flat, registry):
         if not nodes or not all(isinstance(n, _PLAIN_CONDITION) for n in nodes):
             continue
         names = {n.var_name for n in nodes if isinstance(n, VarRef)}
-        constant = _constant_number(stmt.cond)
-        if constant == 0 or (not names and constant is None):
+        constant = _constant_truth(stmt.cond)
+        if constant is False or (not names and constant is None):
             continue
         if _body_could_change(stmt.body, names, ctx, registry):
             continue
