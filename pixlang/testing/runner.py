@@ -19,6 +19,7 @@ from pixlang.executor import Executor
 from pixlang.executor.reports import format_operands, format_value, report_for
 from pixlang.executor.results import RunReport, Scalar, Verdict
 from pixlang.parser import PixAssertionError, PixRuntimeError, parse
+from pixlang.parser.errors import read_source
 from pixlang.plugins import PluginLoader
 from pixlang.testing.dataset import DatasetError, Sample, collect_samples
 from pixlang.testing.expectations import Expectation, load_expectations, require_coverage
@@ -90,7 +91,7 @@ def run_dataset(pipeline: Path, dataset: Path, *,
         store = GoldenStore(golden, max_diff=max_diff, max_changed_pct=max_changed_pct,
                             update=update_golden, artifacts=artifacts)
         _require_distinct_stems(samples)
-    program = parse(pipeline.read_text(encoding="utf-8"), filename=str(pipeline))
+    program = parse(read_source(pipeline), filename=str(pipeline))
     base = dict(variables or {})
     model_sessions: dict = {}
 

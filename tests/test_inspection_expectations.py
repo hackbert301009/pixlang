@@ -102,3 +102,20 @@ def test_a_file_that_is_not_utf8_is_an_expectation_error(tmp_path):
     with pytest.raises(ExpectationError, match="not UTF-8"):
         load_expectations(path)
 
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\x0b", "\x0c", "\x85"])
+def test_a_unicode_line_separator_inside_a_quoted_name_does_not_split_the_row(tmp_path, separator):
+    path = tmp_path / "expect.csv"
+    name = f"a{separator}b.png"
+    path.write_text(f'input,measure,expected,tol\n"{name}",width_px,60,1\n', encoding="utf-8")
+    (row,) = load_expectations(path)
+    assert row.measure == "width_px" and row.expected == 60
+    assert separator in row.pattern
+
+
+def test_a_quoted_name_may_hold_a_newline(tmp_path):
+    path = tmp_path / "expect.csv"
+    path.write_bytes(b'input,measure,expected,tol\n"a\nb.png",width_px,60,1\n')
+    (row,) = load_expectations(path)
+    assert row.pattern == "a\nb.png"

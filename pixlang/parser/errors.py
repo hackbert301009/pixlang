@@ -57,7 +57,7 @@ def source_line(file: Optional[str], line: int, source: Optional[str] = None) ->
     if text is None and file:
         try:
             text = Path(file).read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return None
     if text is None:
         return None
@@ -65,6 +65,24 @@ def source_line(file: Optional[str], line: int, source: Optional[str] = None) ->
     if 1 <= line <= len(lines):
         return lines[line - 1]
     return None
+
+
+def read_source(path) -> str:
+    """The text of a pipeline file; a file that is not UTF-8 is a syntax error that names it and the byte.
+
+    PixLang writes and reads UTF-8 only, so a decode error is the user's file, not a bug.
+    """
+    path = Path(path)
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        data = path.read_bytes()
+        line = data.count(b"\n", 0, exc.start) + 1
+        col = exc.start - (data.rfind(b"\n", 0, exc.start) + 1) + 1
+        raise PixSyntaxError(
+            f"the file is not valid UTF-8 (byte 0x{data[exc.start]:02x} at offset {exc.start}); "
+            "PixLang reads pipeline files as UTF-8, so save it again in that encoding",
+            line, col, str(path), source=data.decode("utf-8", errors="replace")) from None
 
 
 def format_diagnostic(
