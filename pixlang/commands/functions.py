@@ -48,6 +48,11 @@ def _guard(fn: str, arrays, itemsize: int = 0, wider: bool = False) -> None:
     check_result(fn, count, widest, buffers)
 
 
+def _has_nan(*values) -> bool:
+    # Python's min/max/comparisons are false against NaN, so the result would depend on argument order
+    return any(isinstance(v, (float, np.floating)) and v != v for v in values)
+
+
 def _min(*args):
     _guard("min", args)
     if len(args) == 1:
@@ -60,7 +65,7 @@ def _min(*args):
         for a in args[1:]:
             out = np.minimum(out, a)
         return out
-    return min(args)
+    return math.nan if _has_nan(*args) else min(args)
 
 
 def _max(*args):
@@ -75,14 +80,16 @@ def _max(*args):
         for a in args[1:]:
             out = np.maximum(out, a)
         return out
-    return max(args)
+    return math.nan if _has_nan(*args) else max(args)
 
 
 def _clamp(v, lo, hi):
     if isinstance(v, np.ndarray):
         _guard("clamp", (v, lo, hi))
+        if v.dtype.kind in "biu" and _has_nan(lo, hi):
+            raise ValueError("clamp(): a NaN bound cannot be applied to an integer buffer")
         return np.clip(v, lo, hi).astype(v.dtype)
-    return max(lo, min(v, hi))
+    return math.nan if _has_nan(v, lo, hi) else max(lo, min(v, hi))
 
 
 def _int(v):
