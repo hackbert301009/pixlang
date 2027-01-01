@@ -9,9 +9,11 @@ import threading
 from pathlib import Path
 
 import pytest
+from helpers import launch_url_for
 
 TOKEN = "browser-test-token"
 PAGE_TIMEOUT_MS = 5000
+LOCKED_PAGE_LOG = "Failed to load resource: the server responded with a status of 403 (FORBIDDEN)"
 
 
 def browser_required() -> bool:
@@ -61,10 +63,11 @@ def serve_editor(tmp_path):
     def start(files):
         for name, content in files.items():
             (tmp_path / name).write_text(content)
-        server = make_server("127.0.0.1", 0, create_app(tmp_path, token=TOKEN), threaded=True)
+        app = create_app(tmp_path, token=TOKEN)
+        server = make_server("127.0.0.1", 0, app, threaded=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
-        return f"http://127.0.0.1:{server.server_port}"
+        return launch_url_for(server, app)
 
     yield start
     for server in servers:
@@ -84,6 +87,9 @@ def open_editor(browser, url, name, *, theme="dark", viewport=(1280, 800)):
         f"localStorage.setItem('pixlang.theme', {json.dumps(theme)});")
     page.goto(url)
     page.wait_for_selector(".cm-content", timeout=15000)
+    # the launch address first meets the locked page; Chromium logs its 403 as a console error
+    if LOCKED_PAGE_LOG in page.script_errors:
+        page.script_errors.remove(LOCKED_PAGE_LOG)
     return page
 
 

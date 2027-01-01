@@ -25,7 +25,7 @@ def ws(tmp_path):
 
 @pytest.fixture
 def client(ws):
-    app = create_app(ws, token=TOKEN, run_timeout=10.0)
+    app = create_app(ws, token=TOKEN, run_timeout=10.0, require_launch_secret=False)
     with app.test_client() as c:
         c.environ_base["HTTP_X_PIXLANG_TOKEN"] = TOKEN
         yield c

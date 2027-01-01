@@ -7,6 +7,7 @@ Creates throwaway virtual environments, so it needs network access to install th
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import re
 import socket
@@ -103,6 +104,15 @@ def fetch(url: str, token: str | None = None) -> tuple[int, str]:
         return exc.code, ""
 
 
+def launch_secret(server: subprocess.Popen) -> str:
+    """The secret in the address `pixlang editor` prints (it ends in #launch=...)."""
+    for line in server.stdout:
+        found = re.search(r"#launch=([A-Za-z0-9_-]+)", line)
+        if found:
+            return found.group(1)
+    fail("pixlang editor printed no address with a launch secret")
+
+
 def check_editor(wheel: Path, root: Path) -> None:
     bindir = make_venv(root, "editor")
     pip_install(bindir, f"pixlang[editor] @ {wheel.resolve().as_uri()}")
@@ -115,11 +125,21 @@ def check_editor(wheel: Path, root: Path) -> None:
         text=True)
     base = f"http://127.0.0.1:{port}"
     try:
+        secret = launch_secret(server)
         deadline = time.time() + STARTUP_SECONDS
         status, page = 0, ""
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
         while time.time() < deadline and server.poll() is None:
             try:
-                status, page = fetch(base + "/")
+                if fetch(base + "/")[0] != 403:
+                    fail("GET / without the launch secret did not answer 403")
+                unlock = urllib.request.Request(
+                    base + "/launch", data=json.dumps({"secret": secret}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"}, method="POST")
+                opener.open(unlock, timeout=5).close()
+                with opener.open(base + "/", timeout=5) as response:
+                    status, page = response.status, response.read().decode("utf-8", "replace")
                 break
             except OSError:
                 time.sleep(0.3)

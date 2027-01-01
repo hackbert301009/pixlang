@@ -22,7 +22,7 @@ def ws(tmp_path):
 
 @pytest.fixture
 def app(ws):
-    a = create_app(ws, token=TOKEN, run_timeout=5.0)
+    a = create_app(ws, token=TOKEN, run_timeout=5.0, require_launch_secret=False)
     a.config["TESTING"] = True
     return a
 
@@ -161,3 +161,4 @@ class TestTimeout:
             time.sleep(0.5)
             d2 = c.post("/api/run", json={"code": ""}).get_json()
             assert d2["error"] is None
+

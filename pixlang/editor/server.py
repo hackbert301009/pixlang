@@ -9,6 +9,9 @@ The editor is a local, single-user tool.  Every API call is protected by:
 * strict ``application/json`` bodies on POST       -> no "simple" CSRF forms
 * a per-process random token, injected into index.html and required in the
   ``X-PixLang-Token`` header                       -> blocks blind CSRF
+* a launch secret: the page (and with it the token) is served only to a browser
+  that holds the session cookie, which it gets by presenting the secret from the
+  URL that ``pixlang editor`` printed -> other local users get no token
 
 File operations are confined to a *workspace root* (default: the CWD the
 editor was started from).  Pipelines run in a worker thread with a deadline.
@@ -18,6 +21,7 @@ the CLI and backwards compatibility.
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
 import io
 import json
@@ -29,7 +33,7 @@ import secrets
 import threading
 import time
 import uuid
-from dataclasses import dataclass, is_dataclass
+from dataclasses import dataclass, field, is_dataclass
 from dataclasses import fields as dc_fields
 from pathlib import Path
 from typing import Any, Iterable
@@ -114,6 +118,9 @@ TOKEN_HEADER       = "X-PixLang-Token"
 MAX_CONTENT_LENGTH = 2 * 1024 * 1024        # request body cap
 MAX_CODE_CHARS     = 512 * 1024             # pipeline source cap
 MAX_LISTED_FILES   = 500
+LAUNCH_PATH        = "/launch"
+LAUNCH_FRAGMENT    = "launch"               # the page's address ends in #launch=<secret>
+MAX_SESSIONS       = 64                     # cookies handed out per editor process
 
 _ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox",
@@ -698,6 +705,26 @@ class _Workspace:
         return p, PathGuard(base, [self.root, self.ex_dir], [self.root], fallback_dir=self.root)
 
 
+def launch_url(port: int, secret: str) -> str:
+    """The address to open: the secret sits in the fragment, which a browser never sends to
+    the server, so it stays out of request logs and Referer headers."""
+    return f"http://localhost:{port}/#{LAUNCH_FRAGMENT}={secret}"
+
+
+_LOCKED_PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>PixLang editor - locked</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"></head>
+<body style="font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem">
+<h1>This editor is locked</h1>
+<p id="launch-status">The editor opens only from the address that <code>pixlang editor</code>
+printed in your terminal. It ends in <code>#launch=</code> followed by a code. Copy that whole
+address into this browser. If you closed the editor and started it again, use the new address.</p>
+<script src="/static/js/launch.js"></script>
+</body></html>
+"""
+
+
 @dataclass
 class _EditorState:
     """What the route groups of one editor app share."""
@@ -711,6 +738,21 @@ class _EditorState:
     gate: RunGate
     dbg: DebugManager
     ws: _Workspace
+    launch_secret: str | None = None
+    sessions: set[str] = field(default_factory=set)
+
+    @property
+    def cookie_name(self) -> str:
+        """Tied to the secret, so editors on two ports (same host, cookies ignore ports) keep apart."""
+        digest = hashlib.sha256((self.launch_secret or "").encode("utf-8")).hexdigest()
+        return f"pixlang_session_{digest[:10]}"
+
+    def has_session(self) -> bool:
+        if self.launch_secret is None:
+            return True
+        sent = request.cookies.get(self.cookie_name, "")
+        return any(secrets.compare_digest(sent.encode("utf-8"), known.encode("utf-8"))
+                   for known in list(self.sessions))
 
 
 def _add_request_guards(app: Flask, st: _EditorState) -> None:
@@ -740,8 +782,9 @@ def _add_request_guards(app: Flask, st: _EditorState) -> None:
             sent = request.headers.get(TOKEN_HEADER, "").encode("utf-8")
             if not secrets.compare_digest(sent, api_token.encode("utf-8")):
                 return _err("Missing or invalid editor token", 403)
-            if request.method == "POST" and request.mimetype != "application/json":
-                return _err("Content-Type must be application/json", 415)
+        if (path.startswith("/api/") or path == LAUNCH_PATH) and request.method == "POST" \
+                and request.mimetype != "application/json":
+            return _err("Content-Type must be application/json", 415)
         return None
 
     @app.after_request
@@ -762,8 +805,29 @@ def _add_request_guards(app: Flask, st: _EditorState) -> None:
 def _add_index_route(app: Flask, st: _EditorState) -> None:
     api_token = st.token
 
+    @app.route(LAUNCH_PATH, methods=["POST"])
+    def launch() -> Any:
+        if st.launch_secret is None:
+            abort(404)
+        sent = _body().get("secret")
+        if not isinstance(sent, str) or not secrets.compare_digest(
+                sent.encode("utf-8"), st.launch_secret.encode("utf-8")):
+            return _err("Wrong launch secret: use the address that `pixlang editor` printed", 403)
+        session = secrets.token_urlsafe(32)
+        if len(st.sessions) >= MAX_SESSIONS:
+            st.sessions.clear()
+        st.sessions.add(session)
+        resp = Response(status=204)
+        # no Secure flag: the editor speaks plain http on the loopback address
+        resp.set_cookie(st.cookie_name, session, httponly=True, samesite="Strict", path="/")
+        return resp
+
     @app.route("/")
     def index() -> Any:
+        if not st.has_session():
+            locked = Response(_LOCKED_PAGE, status=403, mimetype="text/html")
+            locked.headers["Cache-Control"] = "no-store"
+            return locked
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
         html = html.replace("{{PIXLANG_TOKEN}}", api_token)
         resp = Response(html, mimetype="text/html")
@@ -1182,7 +1246,9 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                plugins: bool = True,
                registry: CommandRegistry | None = None,
                examples_dir: Path | None = None,
-               debug_idle_timeout: float | None = None) -> Flask:
+               debug_idle_timeout: float | None = None,
+               require_launch_secret: bool = True,
+               launch_secret: str | None = None) -> Flask:
     """Build an editor app.
 
     workspace    — root directory for file browsing / saving (default: CWD)
@@ -1192,6 +1258,11 @@ def create_app(workspace: str | os.PathLike | None = None, *,
                    copy of the registry, never the global one)
     debug_idle_timeout — seconds a paused debug session may sit untouched
                    before it is stopped (default: 10 minutes)
+    require_launch_secret — serve the page (and its API token) only to a browser
+                   that presented the launch secret (``app.config["PIXLANG_LAUNCH_SECRET"]``,
+                   or *launch_secret*) and holds the cookie that gives; ``pixlang editor``
+                   prints the address carrying it. Turn it off only for an embedder that
+                   puts its own authentication in front of the editor.
     """
     root = Path(workspace or os.getcwd()).resolve()
     ex_dir = (examples_dir or EXAMPLES_DIR).resolve()
@@ -1202,6 +1273,8 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     app.json = _StrictJsonProvider(app)
     app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
     app.config["PIXLANG_TOKEN"] = api_token
+    secret = (launch_secret or secrets.token_urlsafe(24)) if require_launch_secret else None
+    app.config["PIXLANG_LAUNCH_SECRET"] = secret
     app.config["PIXLANG_WORKSPACE"] = root
     app.config["PIXLANG_RUN_TIMEOUT"] = float(run_timeout)
 
@@ -1217,7 +1290,8 @@ def create_app(workspace: str | os.PathLike | None = None, *,
     app.config["PIXLANG_DEBUG"] = dbg
 
     st = _EditorState(root=root, ex_dir=ex_dir, token=api_token, reg=reg, plugins=plugins,
-                      results=results, gate=gate, dbg=dbg, ws=_Workspace(root, ex_dir))
+                      results=results, gate=gate, dbg=dbg, ws=_Workspace(root, ex_dir),
+                      launch_secret=secret)
     _add_request_guards(app, st)
     _add_index_route(app, st)
     _add_language_routes(app, st)

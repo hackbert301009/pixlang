@@ -443,7 +443,7 @@ pixlang/
 
 ```bash
 pip install -e ".[editor]"       # once, from the checkout (installs flask)
-pixlang editor                      # http://localhost:7478/
+pixlang editor                      # prints http://localhost:7478/#launch=<code>; open that address
 pixlang editor --workspace ./proj   # confine file access to a directory
 pixlang editor --timeout 60 --no-plugins
 ```
@@ -457,8 +457,8 @@ pixlang editor --timeout 60 --no-plugins
 - **Files:** open/save `.pxl` files in the workspace (`Ctrl/Cmd+S`), bundled examples (the `.pxl` files directly in `examples/`; the ones in `examples/v05/` open from the workspace), `Ctrl/Cmd+K` command palette, dark and light theme.
 
 Relative `LOAD`/`SAVE`/`INCLUDE` paths resolve against the opened file's folder. `pixlang run` differs: file arguments such as `LOAD` and `SAVE` start in the current directory, `INCLUDE` and `LOAD_GLOB` in the pipeline's folder ([details](docs/LANGUAGE.md#where-relative-paths-point)).
-The server listens on 127.0.0.1 only; API calls need a per-session token, foreign origins are rejected,
-file access is confined to the workspace and runs time out. Front-end dependencies are vendored —
+The server listens on 127.0.0.1 only, but every local user can connect to that address, so the page (which carries the API token) is served only to a browser that presents the launch code in the address `pixlang editor` prints (`http://localhost:7478/#launch=...`). The code sits in the fragment, which the browser never sends in a request, so it stays out of logs and `Referer`; the page trades it once for an HttpOnly, SameSite=Strict session cookie and removes it from the address bar. Opening `http://localhost:7478/` by hand, or after a restart with the old address, shows a locked page that says so. API calls need the per-session token, foreign origins are rejected,
+file access is confined to the workspace and runs time out. The address appears in your terminal and in the argument list of the browser launcher for a moment, so on a shared machine start the editor with `--no-browser` and paste the address yourself. Front-end dependencies are vendored —
 to rebuild them see `pixlang/editor/static/vendor/BUILD.md`.
 
 ---

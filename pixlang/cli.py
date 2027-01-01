@@ -924,7 +924,7 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
             "  Or directly:             pip install \"flask>=3.0\""
         )
 
-    from pixlang.editor.server import EXAMPLES_DIR, STATIC_DIR, create_app
+    from pixlang.editor.server import EXAMPLES_DIR, STATIC_DIR, create_app, launch_url
 
     if not (STATIC_DIR / "index.html").is_file():
         _error(f"The editor's files are missing ({STATIC_DIR / 'index.html'} not found).\n"
@@ -938,11 +938,13 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
     app = create_app(workspace=ws, run_timeout=timeout, plugins=not no_plugins)
 
     S = Style()
-    print(f"  Editor    : {S.cyan}http://localhost:{port}/{S.reset}")
+    address = launch_url(port, app.config["PIXLANG_LAUNCH_SECRET"])
+    print(f"  Editor    : {S.cyan}{address}{S.reset}")
+    print(f"  {S.dim}Open exactly this address; the editor refuses a browser without the code in it.{S.reset}")
     print(f"  Workspace : {S.dim}{ws}{S.reset}")
     print(f"  Examples  : {S.dim}{EXAMPLES_DIR}{S.reset}")
     print(f"  Static    : {S.dim}{STATIC_DIR}{S.reset}")
-    print(f"  Press {S.bold}Ctrl+C{S.reset} to stop\n")
+    print(f"  Press {S.bold}Ctrl+C{S.reset} to stop\n", flush=True)
 
     if not no_browser:
         import threading
@@ -951,7 +953,7 @@ def _cmd_editor(port: int = 7478, no_browser: bool = False, workspace=None,
 
         def _open():
             _time.sleep(1.0)
-            webbrowser.open(f"http://localhost:{port}/")
+            webbrowser.open(address)
         threading.Thread(target=_open, daemon=True).start()
 
     # use_reloader=False prevents double-import of the command registry
