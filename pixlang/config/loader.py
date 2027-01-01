@@ -43,6 +43,7 @@ Discovery order (first found wins):
 """
 from __future__ import annotations
 
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -153,7 +154,7 @@ def _simple_toml_parse(path: Path) -> dict:
     data:    dict = {}
     section: dict = data
 
-    for lineno, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for lineno, raw_line in enumerate(re.split(r"\r?\n", path.read_text(encoding="utf-8")), 1):
         line = _strip_comment(raw_line).strip()
         if not line:
             continue

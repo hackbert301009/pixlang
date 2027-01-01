@@ -290,7 +290,8 @@ def read_labels(path: str) -> List[str]:
     if len(raw) > MAX_LABEL_BYTES:
         raise CommandError("INFER", f"the labels file {path!r} is larger than "
                                     f"{MAX_LABEL_BYTES // 1024} KiB; it should hold one class name per line")
-    lines = text.splitlines()
+    # str.splitlines also breaks at U+2028, \x0b, \x1c and others, which would shift every later class number
+    lines = re.split(r"\r?\n", text)
     if len(lines) > MAX_LABEL_LINES:
         raise CommandError("INFER", f"the labels file {path!r} has more than {MAX_LABEL_LINES} lines")
     names = [line.strip() for line in lines]
