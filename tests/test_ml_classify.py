@@ -217,3 +217,19 @@ def test_a_numeric_prefix_is_refused(classifier, command, prefix):
     out = registry.invoke("INFER", colour(1, 2, 3), [str(classifier)], {})
     with pytest.raises(ValueError, match=rf"\[{command}\] invalid variable prefix"):
         registry.invoke(command, out, [prefix], {"vars": {}})
+
+
+@pytest.mark.parametrize("values", [[0.9999999, 1.0000001], [1.0000005, 0.0], [-0.0000005, 1.0]])
+def test_probabilities_that_overshoot_by_rounding_are_kept(tmp_path, values):
+    v = scores_of(tmp_path, values)
+    assert v["cls_conf"] == pytest.approx(1.0, abs=1e-6)
+    assert v["cls_conf"] <= 1.0
+
+
+def test_an_overshoot_beyond_the_tolerance_is_a_logit_vector(tmp_path):
+    v = scores_of(tmp_path, [0.0, 1.00001])
+    assert v["cls_conf"] == pytest.approx(0.7311, abs=1e-3)
+
+
+def test_logits_that_all_lie_in_zero_to_one_are_kept_as_probabilities(tmp_path):
+    assert scores_of(tmp_path, [0.2, 0.9])["cls_conf"] == pytest.approx(0.9, abs=1e-4)

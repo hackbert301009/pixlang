@@ -1315,10 +1315,13 @@ this out with `$det_count` before using the box in arithmetic.
 `CLASSIFY_TO_VARS` is the same for a classifier model, whose output is a score
 vector: `INFER model conf iou labels` reads it as `classification` (scores
 inside 0..1 are kept as they are, so sigmoid and quantised probabilities stay
-what the model said; any score outside 0..1 makes the vector logits and
-applies a softmax; the class names come from the labels file, else
-`class_<id>`), and the command turns the best three into
-variables. `{prefix}_label` is the name of the best class, `{prefix}_conf` its
+what the model said, also when rounding pushed one by up to 1e-6 past 0 or 1;
+any score further outside 0..1 makes the vector logits and applies a softmax;
+the class names come from the labels file, else `class_<id>`), and the command
+turns the best three into variables. **Limit:** a vector of true logits that
+all lie in 0..1 (`[0.2, 0.9]`) cannot be told from probabilities and is kept
+as they are, so its confidence is overstated (0.9 instead of 0.67); a model
+that should be read with certainty ends in a softmax inside its graph. `{prefix}_label` is the name of the best class, `{prefix}_conf` its
 confidence (a probability for softmax output) and `{prefix}_index` its class number; `{prefix}_1_*`, `{prefix}_2_*`
 and `{prefix}_3_*` are the best, second and third (rank 1 repeats the best).
 A rank the model cannot fill (a two-class model has no third) and scores that are
