@@ -900,9 +900,19 @@ def rule_px005_undefined_variable(ctx, flat, registry):
     reported: Set[str] = set()
     _DefinitionFlow(ctx, registry, [], diags.append, reported, hint).run(
         ctx.main_body, _Defs(set(ctx.config_vars), set(ctx.config_vars)))
+    declared = {name for fn in ctx.funcs.values() for stmt in walk_statements(fn.body)
+                if isinstance(stmt, GlobalStmt) for name in stmt.names}
     for fn in ctx.funcs.values():
-        known = set(fn.params) | all_globals | _defs_in(fn.body, registry)
-        _DefinitionFlow(ctx, registry, list(patterns), diags.append, reported, hint).run(
+        # what the body sets counts from the statement that sets it, so a read before it is found
+        known = set(fn.params) | all_globals | declared
+        later = _defs_in(fn.body, registry)
+
+        def body_hint(name: str, later=later) -> str:
+            if name in later:
+                return " (it is SET later in this FUNC — move the SET up)"
+            return hint(name)
+
+        _DefinitionFlow(ctx, registry, list(patterns), diags.append, reported, body_hint).run(
             fn.body, _Defs(set(known), set(known)))
     return diags
 
