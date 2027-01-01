@@ -137,3 +137,28 @@ def test_a_mask_with_any_one_level_is_accepted(command):
     cv2.circle(img, (50, 50), 20, 7, -1)
     v, _ = fit(command, img)
     assert v
+
+
+def thin_line(kind):
+    img = np.zeros((100, 100), np.uint8)
+    if kind == "horizontal":
+        img[50, 10:60] = 255
+    elif kind == "vertical":
+        img[10:60, 50] = 255
+    else:
+        for i in range(40):
+            img[10 + i, 10 + i] = 255
+    return img
+
+
+@pytest.mark.parametrize("kind", ["horizontal", "vertical", "diagonal"])
+def test_a_one_pixel_wide_blob_is_not_circular(kind):
+    with pytest.raises(ValueError, match=r"\[FIT_CIRCLE\] the outline is not circular"):
+        fit("FIT_CIRCLE", thin_line(kind))
+
+
+def test_an_elongated_but_real_outline_still_fits():
+    img = np.zeros((200, 200), np.uint8)
+    cv2.ellipse(img, (100, 100), (60, 20), 0, 0, 360, 255, -1)
+    v, _ = fit("FIT_CIRCLE", img)
+    assert v["circle_err"] > 1.0
