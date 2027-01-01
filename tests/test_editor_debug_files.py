@@ -340,7 +340,10 @@ class TestSources:
 
 
 class TestConfinement:
-    OUTSIDE = "SET leaked 1\nEXPORT FUNC secret()\n    RETURN 4242\nENDFUNC\n"
+    # A marker that cannot turn up by chance: the snapshot holds random hex ids and timings,
+    # in which a short number such as 4242 appears about once in 400 runs.
+    MARKER = "LEAKED-SECRET-MARKER"
+    OUTSIDE = f'SET leaked 1\nEXPORT FUNC secret()\n    RETURN "{MARKER}"\nENDFUNC\n'
 
     def outside(self, ws):
         path = ws.parent / "outside.pxl"
@@ -357,7 +360,7 @@ class TestConfinement:
         self.outside(ws)
         snap = self.run_to_end(client, 'FROM "../outside.pxl" IMPORT secret\nSET a secret()\n')
         assert "outside the editor workspace" in snap["result"]["error"]
-        assert "4242" not in json.dumps(snap)
+        assert self.MARKER not in json.dumps(snap)
 
     @pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
     def test_an_import_through_a_symlink_is_refused(self, client, ws):
@@ -367,7 +370,7 @@ class TestConfinement:
         snap = self.run_to_end(client, 'FROM "lib/evil.pxl" IMPORT secret\nSET a secret()\n')
         assert "outside the editor workspace" in snap["result"]["error"]
         assert source(client, snap, "ws:lib/evil.pxl").status_code == 404
-        assert "4242" not in json.dumps(snap)
+        assert self.MARKER not in json.dumps(snap)
 
     @pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
     def test_a_symlinked_file_is_never_served_even_when_asked_for_by_name(self, client, ws):
@@ -377,7 +380,7 @@ class TestConfinement:
         for fid in ("ws:evil.pxl", "ro1:evil.pxl"):
             r = source(client, snap, fid)
             assert r.status_code == 404
-            assert "4242" not in r.get_data(as_text=True)
+            assert self.MARKER not in r.get_data(as_text=True)
 
     def test_an_include_outside_the_workspace_is_refused(self, client, ws):
         self.outside(ws)
