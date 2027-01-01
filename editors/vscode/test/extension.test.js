@@ -123,3 +123,62 @@ test("an untrusted workspace is not linted", async () => {
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(fs.existsSync(marker), false);
 });
+
+function fakeExecutable(dir, body) {
+  const exe = path.join(dir, "fake-pixlang");
+  fs.writeFileSync(exe, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return exe;
+}
+
+test("the spawned command line always carries --no-plugins", { skip: process.platform === "win32" }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pixlang-ext-"));
+  const record = path.join(dir, "argv");
+  const exe = fakeExecutable(dir, `echo "$@" > ${record}\necho '{"diagnostics":[]}'`);
+  const doc = document(path.join(dir, "a.pxl"), "BLUR 3");
+  const env = makeVscode({ path: exe, "lint.enabled": true }, [doc]);
+  loadExtension(env.vscode).activate({ subscriptions });
+  await eventually(() => fs.existsSync(record));
+  assert.match(fs.readFileSync(record, "utf8"), /^lint .*a\.pxl --format json --no-plugins\s*$/);
+});
+
+for (const [name, json] of [
+  ["null", "null"], ["a number", "7"], ["an array", "[1,2]"], ["a string", '"x"'],
+  ["no diagnostics", "{}"], ["diagnostics of the wrong type", '{"diagnostics":{"length":3}}'],
+  ["entries of the wrong type", '{"diagnostics":[null,1,"x",{"message":5}]}'],
+]) {
+  test(`a report that is ${name} does not break the extension`, { skip: process.platform === "win32" }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pixlang-ext-"));
+    const exe = fakeExecutable(dir, `echo '${json}'`);
+    const doc = document(path.join(dir, "a.pxl"), "BLUR 3");
+    const env = makeVscode({ path: exe, "lint.enabled": true }, [doc]);
+    const unhandled = [];
+    const onError = (e) => unhandled.push(e);
+    process.on("uncaughtException", onError);
+    loadExtension(env.vscode).activate({ subscriptions });
+    await new Promise((r) => setTimeout(r, 400));
+    process.off("uncaughtException", onError);
+    assert.deepEqual(unhandled, []);
+    const shown = env.diagnostics.get(doc.uri.toString()) || [];
+    assert.equal(shown.length, 0);
+  });
+}
+
+test("thousands of findings are capped", { skip: process.platform === "win32" }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pixlang-ext-"));
+  const many = JSON.stringify({ diagnostics: Array.from({ length: 20000 }, () => ({ code: "PX1", severity: "error", message: "m", line: 1, col: 0 })) });
+  fs.writeFileSync(path.join(dir, "report.json"), many);
+  const exe = fakeExecutable(dir, `cat ${path.join(dir, "report.json")}`);
+  const doc = document(path.join(dir, "a.pxl"), "BLUR 3");
+  const env = makeVscode({ path: exe, "lint.enabled": true }, [doc]);
+  loadExtension(env.vscode).activate({ subscriptions });
+  await eventually(() => env.diagnostics.has(doc.uri.toString()));
+  assert.equal(env.diagnostics.get(doc.uri.toString()).length, 5000);
+});
+
+test("a bare executable name that is not on PATH gives the friendly message", async () => {
+  const doc = document("/w/a.pxl", "BLUR 3");
+  const env = makeVscode({ path: "definitely-not-installed-pixlang", "lint.enabled": true }, [doc]);
+  loadExtension(env.vscode).activate({ subscriptions });
+  await eventually(() => env.messages.length === 1);
+  assert.match(env.messages[0], /definitely-not-installed-pixlang/);
+});
