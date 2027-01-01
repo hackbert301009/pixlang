@@ -57,6 +57,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.frames import Frame
 from pixlang.commands.functions import BUILTIN_FUNCTIONS
+from pixlang.display import escape_controls
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
@@ -117,7 +118,7 @@ class Diagnostic:
         loc  = f"line {self.line}  " if self.line else ""
         if self.file and self.line:
             loc = f"{Path(self.file).name}:{self.line}  "
-        return f"  {icon}  [{self.code}] {loc}{self.message}"
+        return escape_controls(f"  {icon}  [{self.code}] {loc}{self.message}")   # for a terminal; .message stays raw
 
 
 def _diag(code: str, sev: Severity, msg: str, node: Any = None) -> Diagnostic:

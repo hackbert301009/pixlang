@@ -547,7 +547,7 @@ def _preflight(pipeline, path: Path, loader) -> None:
         return
     S = Style(sys.stderr)
     for d in blocking:
-        print(f"  {S.red}{d.file or path}:{d.line}:{d.col}: {d.message}{S.reset}",
+        print(f"  {S.red}{escape_controls(f'{d.file or path}:{d.line}:{d.col}: {d.message}')}{S.reset}",
               file=sys.stderr)
     _error(f"{len(blocking)} problem(s) found before running "
            f"(skip this check with --no-preflight).", EXIT_ERROR)
