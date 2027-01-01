@@ -73,6 +73,7 @@ from pixlang.parser.ast_nodes import (
     ForBlock,
     FrameBlock,
     FuncDef,
+    GlobalStmt,
     IfBlock,
     ImportStmt,
     IncludeStmt,
@@ -138,7 +139,7 @@ class _Ctx:
     """Pre-computed facts shared by the rules."""
 
     def __init__(self, pipeline: Pipeline, registry, config_vars: Iterable[str],
-                 path: Optional[Path]):
+                 path: Optional[Path], _stack: tuple = ()):
         self.pipeline = pipeline
         self.registry = registry
         self.path = path
@@ -157,6 +158,31 @@ class _Ctx:
                 else:
                     self.aliases.add(s.alias or Path(s.path).stem)
         self.main_body = [s for s in self.main if not isinstance(s, (FuncDef, ImportStmt))]
+        self.foreign: Dict[str, tuple] = {}
+        self._load_imports(path, _stack)
+
+    def _load_imports(self, cur: Optional[Path], stack: tuple) -> None:
+        """Best effort: the FUNCs of imported files that sit next to this one, for what their calls write."""
+        from pixlang.parser import parse
+        for stmt in self.main:
+            if not isinstance(stmt, ImportStmt):
+                continue
+            base = Path(stmt.file).parent if stmt.file else (cur.parent if cur else None)
+            target = (base / stmt.path).resolve() if base is not None else None
+            if target is None or not target.is_file() or str(target) in stack:
+                continue
+            try:
+                module = _Ctx(parse(target.read_text(encoding="utf-8"), filename=str(target)),
+                              self.registry, (), target, stack + (str(target),))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            if stmt.names:
+                for name in stmt.names:
+                    self.foreign[name] = (module, name)
+            else:
+                alias = stmt.alias or Path(stmt.path).stem
+                for name in module.funcs:
+                    self.foreign[f"{alias}.{name}"] = (module, name)
 
     def _expand(self, stmts: List[Any], cur: Optional[Path], stack: List[str]) -> List[Any]:
         """Resolve INCLUDEs (best effort) so rules see included commands."""
@@ -185,8 +211,12 @@ class _Ctx:
     def func_effects(self, name: str, registry, seen: tuple = ()) -> tuple:
         """``(sure, some)``: variables a call of FUNC *name* writes on every path / on some path.
 
-        Command results live in the global variables, unlike SET and MEASURE inside a FUNC.
+        Command results live in the global variables, unlike SET and MEASURE inside a FUNC,
+        which are local unless the name was declared with GLOBAL.
         """
+        if name in self.foreign and name not in seen:
+            module, inner = self.foreign[name]
+            return module.func_effects(inner, registry)
         fn = self.funcs.get(name)
         if fn is None or name in seen:
             return frozenset(), frozenset()
@@ -646,6 +676,7 @@ class _DefinitionFlow:
         self.under: List[str] = []
         self.loops: List[dict] = []
         self.returns: List[_Defs] = []
+        self.declared_global: Set[str] = set()
         self.checking = report is not None
 
     def run(self, stmts: List[Any], state: _Defs) -> Optional[_Defs]:
@@ -740,23 +771,30 @@ class _DefinitionFlow:
         under = frozenset(self.under)
         for name in _buffer_names(stmt, self.registry)[0]:
             state.write(_BUFFER + name, under)
-        if isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
-            if not self.only_command_results:
+        if isinstance(stmt, GlobalStmt):
+            self.declared_global.update(stmt.names)
+        elif isinstance(stmt, SetVar) and stmt.target is None and stmt.var_name:
+            if self._writes_caller(stmt.var_name):
                 state.write(stmt.var_name, under)
         elif isinstance(stmt, MeasureStmt):
-            if not self.only_command_results:
+            if self._writes_caller(stmt.name):
                 state.write(stmt.name, under)
         elif isinstance(stmt, Command):
             names, patterns = _declared_variables(stmt, self.registry)
             for name in names:
                 state.write(name, under)
             self.patterns.extend(patterns)
-            if stmt.name in self.ctx.funcs:
+            if stmt.name in self.ctx.funcs or stmt.name in self.ctx.foreign:
                 self._apply_func(stmt.name, state, under)
         for value in statement_exprs(stmt):
             for node in walk_expr(value):
-                if isinstance(node, Call) and node.func in self.ctx.funcs:
+                if isinstance(node, Call) and (node.func in self.ctx.funcs
+                                               or node.func in self.ctx.foreign):
                     self._apply_func(node.func, state, under)
+
+    def _writes_caller(self, name: str) -> bool:
+        """Whether a SET / MEASURE of *name* is seen by the caller, when analysing a FUNC for its effects."""
+        return not self.only_command_results or name in self.declared_global
 
     def _apply_func(self, name: str, state: _Defs, under: frozenset) -> None:
         sure, some = self.ctx.func_effects(name, self.registry, self.seen)
