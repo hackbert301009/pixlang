@@ -265,7 +265,7 @@ class TestEveryPathParameterIsDeclared:
         ws, outside = dirs
         reg = CommandRegistry()
 
-        @reg.register("DUMP", source="plugin", paths={"path": "write"})
+        @reg.register("DUMP", source="plugin", paths={"path": "write"}, extensions=(".txt",))
         def dump(image, path: str):
             Path(path).write_text("x")
             return image

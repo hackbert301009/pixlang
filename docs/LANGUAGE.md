@@ -476,6 +476,19 @@ instead. A read that finds nothing there is tried again in the workspace
 folder. The bundled examples read from the folder that holds `examples/`, and
 their output goes into the workspace.
 
+### Files the editor may write
+
+Inside the workspace the editor still refuses to write some files, because the
+tools around it run or trust them: a path with a component that starts with a
+dot (`.git`, `.vscode`, `.github`, `.env`; checked as written and after symbolic
+links), `pixlang.toml`, `CMakeLists.txt`, `requirements.txt`, and every type a
+command does not document. `SAVE`, `SAVE_EACH` and `HISTOGRAM_SAVE` write
+`.png .jpg .jpeg .bmp .tif .tiff .webp`; `SAVE_RAW` writes `.bin` and `.raw`;
+`EXPORT_C_ARRAY` writes `.h`, `.c` and `.txt`. Names compare in lower case. A
+plugin command declares its types with `register(..., paths={"path": "write"},
+extensions=(".csv",))`; without `extensions` it gets the picture types. The
+limits exist only in the editor: `pixlang run` writes wherever you tell it.
+
 ### Image geometry notes
 
 * `ROTATE 90` and `ROTATE 270` swap width and height in the default `crop`

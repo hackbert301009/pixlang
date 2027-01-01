@@ -780,7 +780,7 @@ class Executor:
                 args.append(default)     # an omitted optional path is still a path
             if index < len(args):
                 try:
-                    args[index] = guard.resolve(str(args[index]), mode)
+                    args[index] = guard.resolve(str(args[index]), mode, info.write_extensions)
                 except PathConfinementError as exc:
                     raise PathConfinementError(f"[{info.name}] {exc}") from None
         return args

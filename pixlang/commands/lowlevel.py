@@ -616,7 +616,7 @@ def _register_channels(r: CommandRegistry):
 
 
 def _register_raw(r: CommandRegistry):
-    @_command(r, "SAVE_RAW", paths={"path": "write"},
+    @_command(r, "SAVE_RAW", paths={"path": "write"}, extensions=(".bin", ".raw"),
               choices={"fmt": RAW_FORMATS, "endian": ENDIANS})
     def cmd_save_raw(image, path: str, fmt: str = "rgb888", endian: str = "le"):
         """SAVE_RAW "file.bin" [gray8|rgb565|rgb888|bgr888|rgba8888] [le|be]  — headerless dump.
@@ -669,7 +669,8 @@ def _register_raw(r: CommandRegistry):
     _command(r, "LOAD_RAW", fresh=True, paths={"path": "read"},
              choices={"fmt": RAW_FORMATS, "endian": ENDIANS})(_load_raw)
 
-    @_command(r, "EXPORT_C_ARRAY", paths={"path": "write"}, choices={"fmt": RAW_FORMATS})
+    @_command(r, "EXPORT_C_ARRAY", paths={"path": "write"}, extensions=(".h", ".c", ".txt"),
+              choices={"fmt": RAW_FORMATS})
     def cmd_export_c_array(image, path: str, name: str, fmt: str = None):
         """EXPORT_C_ARRAY "file.h" <name> [fmt]  — write a C header for microcontrollers.
 

@@ -93,7 +93,7 @@ MAX_TEXT_POSITION = 2 ** 31 - 1      # OpenCV takes the text origin as a C int
 def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
              paths: Optional[dict] = None, defines: tuple = (), buffers: tuple = (),
              points: Optional[tuple] = None, choices: Optional[dict] = None,
-             rotation: Optional[str] = None):
+             rotation: Optional[str] = None, extensions: Optional[tuple] = None):
     """Register a built-in, preserving input metadata on bare-array results.
 
     ``fresh=True`` marks loaders whose result must not inherit metadata.
@@ -109,7 +109,8 @@ def _command(r: CommandRegistry, name: str, *, fresh: bool = False,
         geometry = CHANGES_GEOMETRY if name in GEOMETRY_CHANGING else PRESERVES_GEOMETRY
         r.register(name, category=CATEGORIES.get(name, ""), paths=paths,
                    geometry=geometry, defines=defines, buffers=buffers,
-                   points=points, choices=choices, rotation=rotation)(target)
+                   points=points, choices=choices, rotation=rotation,
+                   extensions=extensions)(target)
         return target
     return deco
 
