@@ -47,6 +47,7 @@ analysed; FUNC bodies are checked for variables and unknown commands.
 """
 from __future__ import annotations
 
+import copy
 import difflib
 import enum
 import re
@@ -57,6 +58,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 from pixlang.commands.binding import ArgumentError, ParamSlot, bind_arguments
 from pixlang.commands.frames import Frame
 from pixlang.commands.functions import BUILTIN_FUNCTIONS
+from pixlang.linker import IncludeBudget
 from pixlang.parser.ast_nodes import (
     AllocStmt,
     Attr,
@@ -146,6 +148,7 @@ class _Ctx:
         self.unresolved_include = False
         self.untrusted_plugins: List[Path] = []
         self._effects: Dict[str, tuple] = {}
+        self._includes = IncludeBudget()
         self.main = self._expand(pipeline.commands, path, [])
         self.funcs = {s.name: s for s in self.main if isinstance(s, FuncDef)}
         self.imported: Set[str] = set()
@@ -160,7 +163,6 @@ class _Ctx:
 
     def _expand(self, stmts: List[Any], cur: Optional[Path], stack: List[str]) -> List[Any]:
         """Resolve INCLUDEs (best effort) so rules see included commands."""
-        from pixlang.parser import parse
         out: List[Any] = []
         for stmt in stmts:
             if isinstance(stmt, IncludeStmt):
@@ -172,12 +174,18 @@ class _Ctx:
                     out.append(stmt)
                     continue
                 try:
-                    sub = parse(target.read_text(encoding="utf-8"), filename=str(target))
+                    commands, size = self._includes.statements_of(
+                        str(target), target.read_text(encoding="utf-8"))
                 except SyntaxError:
                     self.unresolved_include = True
                     out.append(stmt)
                     continue
-                out.extend(self._expand(sub.commands, target, stack + [str(target)]))
+                # the linker reports LNK020; here the include just stays unresolved
+                if self._includes.charge(size, stack + [str(target)]) is not None:
+                    self.unresolved_include = True
+                    out.append(stmt)
+                    continue
+                out.extend(self._expand(copy.deepcopy(commands), target, stack + [str(target)]))
                 continue
             out.append(stmt)
         return out
@@ -388,7 +396,6 @@ class Linter:
         return self.lint(pipeline, path=path)
 
     def _link_diagnostics(self, pipeline: Pipeline, path: Path, search) -> List[Diagnostic]:
-        import copy
 
         from pixlang.linker import Linker
         try:

@@ -323,7 +323,7 @@ class Executor:
         if self._linker is None:
             from pixlang.linker import Linker
             paths = cfg.link_search_paths if cfg else []
-            self._linker = Linker(self.registry, paths, guard=self.path_guard)
+            self._linker = Linker(self.registry, paths, guard=self.path_guard, ctx=self.context)
         return self._linker
 
     def _check_defaults(self) -> None:

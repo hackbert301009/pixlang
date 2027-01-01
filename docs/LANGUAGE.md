@@ -642,6 +642,7 @@ including file, as before.
 | LNK017 | error    | more than 2000 files linked in one program |
 | LNK018 | error    | import or INCLUDE chain nested more than 100 files deep |
 | LNK019 | error    | a linked file (`IMPORT`, `INCLUDE`, the entry file) larger than 2 MiB |
+| LNK020 | error    | `INCLUDE` expands to more than 5000 inclusions or 200 000 statements in one program |
 
 CLI: `pixlang link file.pxl [--map]` prints diagnostics (and the symbol map)
 and exits 1 on errors.
@@ -822,6 +823,7 @@ error that names the limit:
 | Morphology iterations | 1000 | `DILATE`, `ERODE` |
 | Blobs | 10 000 kept blobs | `BLOBS`, `CONNECTED_COMPONENTS` (threshold or raise `min_area` first) |
 | Linked files | 2000, 200 imports per file, 2 MiB per file | `IMPORT`, `FROM`, `INCLUDE` (LNK016, LNK017, LNK019) |
+| Include expansion | 5000 inclusions and 200 000 spliced statements per program, counted over the whole include tree (a file included ten times by ten files counts a hundred times) | `INCLUDE` when linking and linting (LNK020) |
 
 A value above a limit is an error, never silently clamped.
 
